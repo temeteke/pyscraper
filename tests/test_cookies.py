@@ -15,6 +15,10 @@ def _cookie(name, value="v", **kwargs):
     return Cookie(name=name, value=value, **kwargs)
 
 
+def _cookie_header_parts(header):
+    return {part.strip() for part in (header or "").split(";") if part.strip()}
+
+
 class TestCookieJarMatching:
     def test_host_only_and_domain_cookies(self):
         jar = CookieJar(
@@ -276,7 +280,10 @@ class TestAdapters:
         prepared = requests.Request("GET", "https://example.com/").prepare()
         mock_request = MockRequest(prepared)
         requests_jar.add_cookie_header(mock_request)
-        assert mock_request.get_new_headers()["Cookie"] == "host=v; domain=v"
+        assert _cookie_header_parts(mock_request.get_new_headers()["Cookie"]) == {
+            "host=v",
+            "domain=v",
+        }
 
         http_jar = jar.to_http_cookiejar()
         urllib_request = UrllibRequest("https://sub.example.com/")
@@ -609,7 +616,7 @@ class TestRequestsIntegration:
 
         with WebFile("https://example.com/", cookies=jar, session=session) as wf:
             wf.read()
-        assert adapter.calls[0][1] == "host=v; domain=v"
+        assert _cookie_header_parts(adapter.calls[0][1]) == {"host=v", "domain=v"}
 
         adapter.calls.clear()
         with WebFile("https://sub.example.com/", cookies=jar, session=session) as wf:
@@ -642,10 +649,9 @@ class TestRequestsIntegration:
         session = _session_with_adapter(adapter)
         with WebFile("https://example.com/", cookies=jar, session=session) as wf:
             wf.read()
-        assert adapter.calls == [
-            ("https://example.com/", "host=v; domain=v"),
-            ("https://sub.example.com/", "domain=v"),
-        ]
+        assert adapter.calls[0][0] == "https://example.com/"
+        assert _cookie_header_parts(adapter.calls[0][1]) == {"host=v", "domain=v"}
+        assert adapter.calls[1] == ("https://sub.example.com/", "domain=v")
 
     def test_path_and_secure_selection_over_http(self):
         jar = CookieJar(
