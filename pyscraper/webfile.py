@@ -10,8 +10,9 @@ import requests
 import urllib3.exceptions
 from tqdm import tqdm
 
+from pyscraper.cookies import CookieInput
 from pyscraper.errors import PyscraperError
-from pyscraper.requests import RequestsMixin
+from pyscraper.requests import RequestsMixin, _mark_httponly_from_response
 from pyscraper.utils import get_filename_from_url
 
 logger = logging.getLogger(__name__)
@@ -304,7 +305,7 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         self,
         url: str,
         headers: dict | None = None,
-        cookies: dict | None = None,
+        cookies: CookieInput = None,
         session: requests.Session = None,
         timeout: int = 30,
         directory: str = ".",
@@ -320,7 +321,7 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
 
         self.request_url = url
         self.request_headers = dict(headers) if headers else {}
-        self.request_cookies = dict(cookies) if cookies else {}
+        self._init_cookies(cookies)
         self.session = session
         self.timeout = timeout
         self.directory = directory
@@ -455,6 +456,7 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
             raise WebFileError(e) from e
 
         self.logger.debug("Response Headers: " + str(self.response.headers))
+        _mark_httponly_from_response(self.response, self.session.cookies)
 
         try:
             self.response.raise_for_status()
@@ -476,8 +478,12 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
             self.response = None
 
     def open(self):
-        self.open_session()
-        self.open_response()
+        try:
+            self.open_session()
+            self.open_response()
+        except Exception:
+            self._abort_open_session()
+            raise
         return self
 
     def close(self):

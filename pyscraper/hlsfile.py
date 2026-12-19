@@ -3,6 +3,7 @@ import hashlib
 import logging
 import os
 import shutil
+from contextlib import contextmanager
 from functools import cached_property
 from pathlib import Path
 from urllib.parse import urljoin, urlparse, urlunparse
@@ -11,6 +12,7 @@ import ffmpy
 import m3u8
 from fake_useragent import UserAgent  # noqa: F401 -- patched by tests
 
+from pyscraper.cookies import CookieInput
 from pyscraper.errors import PyscraperError
 from pyscraper.requests import RequestsMixin
 from pyscraper.utils import get_filename_from_url
@@ -82,7 +84,7 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         self,
         url,
         headers: dict | None = None,
-        cookies: dict | None = None,
+        cookies: CookieInput = None,
         session=None,
         directory=".",
         filename=None,
@@ -93,7 +95,7 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
 
         self.request_url = url
         self.request_headers = dict(headers) if headers else {}
-        self.request_cookies = dict(cookies) if cookies else {}
+        self._init_cookies(cookies)
         self.session = session
         self.directory = directory
         self.filename = filename
@@ -113,19 +115,27 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
     @cached_property
     def m3u8_obj(self):
         def get_best_playlist(url):
-            with WebFile(
+            wf = WebFile(
                 url,
                 session=self.session,
                 headers=self.request_headers,
-                cookies=self.request_cookies,
-            ) as wf:
+                cookies=self.cookie_jar,
+            )
+            try:
+                with wf as opened:
+                    try:
+                        content = opened.read().decode()
+                    except UnicodeDecodeError as e:
+                        raise HlsFileError(e) from e
+                    base_uri = opened.response.url
+                    self._base_query_string = urlparse(base_uri).query
+                    m3u8_obj = m3u8.loads(content, uri=base_uri)
+            finally:
                 try:
-                    content = wf.read().decode()
-                except UnicodeDecodeError as e:
-                    raise HlsFileError(e) from e
-                base_uri = wf.response.url
-                self._base_query_string = urlparse(base_uri).query
-                m3u8_obj = m3u8.loads(content, uri=base_uri)
+                    with self._cookie_lock:
+                        self._cookie_jar.replace(wf.cookie_jar)
+                except Exception:
+                    logger.debug("Failed to collect playlist cookies", exc_info=True)
             if m3u8_obj.playlists:
                 best = sorted(m3u8_obj.playlists, key=lambda x: x.stream_info.bandwidth)[-1]
                 variant_url = _apply_base_query_string(best.absolute_uri, self._base_query_string)
@@ -238,10 +248,52 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         return WebFile(
             _apply_base_query_string(absolute_uri, base_qs),
             headers=dict(self.headers),
-            cookies=dict(self.cookies),
+            cookies=self.cookie_jar,
             directory=temp_directory,
             filename=mapping[absolute_uri],
         )
+
+    @staticmethod
+    def _resource_is_open(web_file):
+        if getattr(web_file, "response", None) is not None:
+            return True
+        session = getattr(web_file, "session", None)
+        return session is not None and getattr(web_file, "_cookie_session", None) is session
+
+    def _prepare_resource_cookies(self, web_file):
+        if self._resource_is_open(web_file):
+            return False
+        web_file.cookie_jar = self.cookie_jar
+        return True
+
+    def _collect_resource_cookies(self, web_file, replaced):
+        with self._cookie_lock:
+            if replaced:
+                self._cookie_jar.replace(web_file.cookie_jar)
+            else:
+                self._cookie_jar.update(web_file.cookie_jar)
+
+    @contextmanager
+    def _open_resource(self, web_file):
+        replaced = self._prepare_resource_cookies(web_file)
+        try:
+            with web_file as opened:
+                yield opened
+        finally:
+            try:
+                self._collect_resource_cookies(web_file, replaced)
+            except Exception:
+                logger.debug("Failed to collect resource cookies", exc_info=True)
+
+    def _download_resource(self, web_file):
+        replaced = self._prepare_resource_cookies(web_file)
+        try:
+            web_file.download()
+        finally:
+            try:
+                self._collect_resource_cookies(web_file, replaced)
+            except Exception:
+                logger.debug("Failed to collect resource cookies", exc_info=True)
 
     def _build_web_files(self, temp_directory):
         mapping = self._uri_to_local_name
@@ -321,7 +373,7 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         chunks = []
         web_file_position = self.position
         for web_file in self.web_files:
-            with web_file as wf:
+            with self._open_resource(web_file) as wf:
                 file_size = wf.size
                 if file_size is None:
                     if web_file_position:
@@ -354,7 +406,7 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         """
         self._require_unencrypted("read_files")
         for web_file in self.web_files:
-            with web_file as wf:
+            with self._open_resource(web_file) as wf:
                 yield wf.read()
 
     def _prepare_download(
@@ -383,7 +435,7 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         total_files = len(web_files)
         with MyTqdm(total=total_files, unit="file", dynamic_ncols=True) as pbar:
             for current_file, web_file in enumerate(web_files, start=1):
-                web_file.download()
+                self._download_resource(web_file)
                 pbar.update(1)
                 if progress_callback:
                     progress_callback(current_file, total_files)
@@ -488,11 +540,17 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         Returns False for empty playlists and 4xx client errors;
         other failures propagate (same contract as WebFile.exists).
         """
+        web_file = None
+        replaced = False
         try:
-            return self.web_files[0].exists()
-        except IndexError:
+            web_file = self.web_files[0]
+            replaced = self._prepare_resource_cookies(web_file)
+            return web_file.exists()
+        except (IndexError, HlsFileError, WebFileClientError):
             return False
-        except HlsFileError:
-            return False
-        except WebFileClientError:
-            return False
+        finally:
+            if web_file is not None:
+                try:
+                    self._collect_resource_cookies(web_file, replaced)
+                except Exception:
+                    logger.debug("Failed to collect resource cookies", exc_info=True)

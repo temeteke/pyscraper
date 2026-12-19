@@ -6,14 +6,17 @@ import os
 import time
 import warnings
 from abc import ABC
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+from threading import RLock
+from urllib.parse import urlsplit
 
 import lxml.etree
 import lxml.html
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
+from pyscraper.cookies import CookieDict, CookieInput, CookieJar, coerce_cookie_jar
 from pyscraper.webpage import (
     WebPage,
     WebPageBrowserError,
@@ -172,7 +175,7 @@ class WebPagePlaywright(WebPage, ABC):
         self,
         url=None,
         params: dict | None = None,
-        cookies: dict | None = None,
+        cookies: CookieInput = None,
         headless: bool = True,
         profile: str | None = None,
         user_data_dir: str | None = None,
@@ -185,7 +188,10 @@ class WebPagePlaywright(WebPage, ABC):
         self._browser = None
         self._context = None
         self._page = None
-        self._cookies = cookies or {}
+        self._cookie_jar = coerce_cookie_jar(cookies)
+        self._cookie_lock = RLock()
+        self._storage_state_imported = False
+        self._browser_bound_unscoped_targets = set()
         self._headless = headless
         self._user_data_dir = resolve_profile(profile, user_data_dir)
         self.profile = profile
@@ -238,24 +244,184 @@ class WebPagePlaywright(WebPage, ABC):
         except PlaywrightError as e:
             raise _translate_playwright_error(e) from e
 
-    @property
-    def cookies(self):
-        if self._page is None:
-            return self._cookies
+    @staticmethod
+    def _cookie_attrs_match(candidate, expected):
+        if candidate.domain != expected.domain:
+            return False
+        if candidate.host_only != expected.host_only:
+            return False
+        if candidate.path != expected.path:
+            return False
+        if candidate.secure != expected.secure:
+            return False
+        if candidate.http_only != expected.http_only:
+            return False
+        if expected.same_site is not None and candidate.same_site != expected.same_site:
+            return False
+        if candidate.expires is None or expected.expires is None:
+            return candidate.expires is None and expected.expires is None
+        return int(candidate.expires) == int(expected.expires)
+
+    def _harvest_browser_cookies(self):
+        if self._context is None:
+            return
         try:
-            cookies = {}
-            for c in self._context.cookies():
-                cookies[c["name"]] = c["value"]
-            return cookies
+            raw_cookies = self._context.cookies()
         except PlaywrightError as e:
             raise _translate_playwright_error(e) from e
+        # A Playwright context returns all its cookies, so it is the
+        # authoritative snapshot (including updates and deletions). Unscoped
+        # cookies are kept unscoped when their bound browser copies still match.
+        incoming = CookieJar.from_playwright(raw_cookies)
+        for cookie in list(self._cookie_jar):
+            if cookie.domain is not None:
+                continue
+            targets = [
+                (name, host, path)
+                for name, host, path in self._browser_bound_unscoped_targets
+                if name == cookie.name and path == cookie.path
+            ]
+            if not targets:
+                incoming.add(cookie)
+                continue
+            candidates = []
+            matched = True
+            for _, host, _ in targets:
+                expected = replace(cookie, domain=host, host_only=True)
+                candidate = next(
+                    (
+                        item
+                        for item in incoming
+                        if item.name == expected.name
+                        and item.domain == expected.domain
+                        and item.host_only == expected.host_only
+                        and item.path == expected.path
+                    ),
+                    None,
+                )
+                if candidate is None or not self._cookie_attrs_match(candidate, expected):
+                    matched = False
+                    break
+                candidates.append(candidate)
+            if matched and len({item.value for item in candidates}) == 1:
+                updated = replace(cookie, value=candidates[0].value)
+                for candidate in candidates:
+                    incoming.remove(candidate)
+                incoming.add(updated)
+        self._cookie_jar.replace(incoming)
+        remaining_unscoped = {
+            (cookie.name, cookie.path) for cookie in incoming if cookie.domain is None
+        }
+        self._browser_bound_unscoped_targets = {
+            (name, host, path)
+            for name, host, path in self._browser_bound_unscoped_targets
+            if (name, path) in remaining_unscoped
+        }
+
+    @staticmethod
+    def _unscoped_target_key(cookie, host):
+        return (cookie.name, host.lower().rstrip("."), cookie.path)
+
+    def _bound_targets_for_url(self, url):
+        if not isinstance(url, str):
+            return set()
+        target = urlsplit(url)
+        if not target.hostname:
+            return set()
+        host = target.hostname.lower().rstrip(".")
+        return {
+            self._unscoped_target_key(cookie, host)
+            for cookie in self._cookie_jar
+            if cookie.domain is None and not cookie.is_expired()
+        }
+
+    def _apply_unscoped_cookies_for_url(self, url):
+        with self._cookie_lock:
+            if self._context is None or not isinstance(url, str):
+                return
+            target = urlsplit(url)
+            if not target.hostname:
+                return
+            host = target.hostname.lower().rstrip(".")
+            selected = [
+                cookie
+                for cookie in self._cookie_jar
+                if cookie.domain is None
+                and not cookie.is_expired()
+                and self._unscoped_target_key(cookie, host)
+                not in self._browser_bound_unscoped_targets
+            ]
+            if not selected:
+                return
+            cookie_list = CookieJar(selected).to_playwright_cookies(url=url)
+            if cookie_list:
+                self._context.add_cookies(cookie_list)
+                self._browser_bound_unscoped_targets.update(
+                    self._unscoped_target_key(cookie, host) for cookie in selected
+                )
+                return True
+            return False
+
+    def _sync_context_cookies(self):
+        if self._context is None:
+            return
+        page_url = getattr(self._page, "url", None)
+        target_url = page_url if isinstance(page_url, str) and page_url else self.request_url
+        cookie_list = self._cookie_jar.to_playwright_cookies(url=target_url)
+        self._context.clear_cookies()
+        if cookie_list:
+            self._context.add_cookies(cookie_list)
+        self._browser_bound_unscoped_targets = self._bound_targets_for_url(target_url)
+
+    def _on_cookie_view_changed(self, changed_names=None):
+        with self._cookie_lock:
+            if not changed_names:
+                return
+            if self._page is None:
+                return
+            pending = {
+                name: [c for c in self._cookie_jar if c.name == name] for name in changed_names
+            }
+            self._harvest_browser_cookies()
+            for name, cookies in pending.items():
+                self._cookie_jar.delete_name(name)
+                for cookie in cookies:
+                    self._cookie_jar.add(cookie)
+            self._sync_context_cookies()
+
+    @property
+    def cookie_jar(self):
+        with self._cookie_lock:
+            self._harvest_browser_cookies()
+            return self._cookie_jar.copy()
+
+    @cookie_jar.setter
+    def cookie_jar(self, cookies: CookieInput):
+        with self._cookie_lock:
+            new_jar = coerce_cookie_jar(cookies)
+            self._cookie_jar.replace(new_jar)
+            if self._page is not None:
+                self._sync_context_cookies()
+
+    @property
+    def cookies(self):
+        with self._cookie_lock:
+            self._harvest_browser_cookies()
+            return CookieDict(self._cookie_jar, on_change=self._on_cookie_view_changed)
 
     @cookies.setter
-    def cookies(self, cookies):
-        self._cookies = cookies
-        if self._page is not None:
-            self.close()
-            self.open()
+    def cookies(self, cookies: CookieInput):
+        self.cookie_jar = cookies
+
+    @property
+    def request_cookies(self):
+        with self._cookie_lock:
+            self._harvest_browser_cookies()
+            return CookieDict(self._cookie_jar, on_change=self._on_cookie_view_changed)
+
+    @request_cookies.setter
+    def request_cookies(self, cookies: CookieInput):
+        self.cookie_jar = cookies
 
     @property
     def user_agent(self):
@@ -307,18 +473,27 @@ class WebPagePlaywright(WebPage, ABC):
 
     @_wrap_playwright_errors
     def go(self, url, params: dict | None = None):
-        self._page.goto(merge_url_params(url, params))
+        target = merge_url_params(url, params)
+        self._apply_unscoped_cookies_for_url(target)
+        self._page.goto(target)
 
     @_wrap_playwright_errors
     def forward(self):
         self._page.go_forward()
+        # The target URL is unknown before navigation; apply cookies and
+        # reload once if any were added for the destination.
+        if self._apply_unscoped_cookies_for_url(self._page.url):
+            self._page.reload()
 
     @_wrap_playwright_errors
     def back(self):
         self._page.go_back()
+        if self._apply_unscoped_cookies_for_url(self._page.url):
+            self._page.reload()
 
     @_wrap_playwright_errors
     def refresh(self):
+        self._apply_unscoped_cookies_for_url(self._page.url)
         self._page.reload()
 
     @_wrap_playwright_errors
@@ -391,31 +566,46 @@ class WebPagePlaywright(WebPage, ABC):
         logger.debug("Getting {}".format(self.request_url))
 
         try:
-            self._playwright = sync_playwright().start()
-            self._start_browser()
-            self._setup_proxy_context()
-            self._page = self._context.new_page()
-            self._page.goto(self.request_url)
+            with self._cookie_lock:
+                self._playwright = sync_playwright().start()
+                self._start_browser()
+                self._setup_proxy_context()
+                if not self._storage_state_imported:
+                    merged = CookieJar.from_playwright(self._context.cookies())
+                    unscoped_names = {
+                        cookie.name for cookie in self._cookie_jar if cookie.domain is None
+                    }
+                    for name in unscoped_names:
+                        merged.delete_name(name)
+                    for cookie in self._cookie_jar:
+                        merged.add(cookie)
+                    self._cookie_jar.replace(merged)
+                    self._storage_state_imported = True
 
-            if self._cookies:
-                cookie_list = [
-                    {"name": k, "value": v, "url": self.request_url}
-                    for k, v in self._cookies.items()
-                ]
-                self._context.add_cookies(cookie_list)
+                cookie_list = self._cookie_jar.to_playwright_cookies(url=self.request_url)
+                self._context.clear_cookies()
+                if cookie_list:
+                    self._context.add_cookies(cookie_list)
+                self._browser_bound_unscoped_targets = self._bound_targets_for_url(
+                    self.request_url
+                )
+                self._page = self._context.new_page()
                 self._page.goto(self.request_url)
 
             return self
         except PlaywrightError as e:
             self._abort_open()
             raise _translate_playwright_error(e) from e
+        except Exception:
+            self._abort_open()
+            raise
 
     def _abort_open(self):
         """Release partial state after a failed ``open()`` without raising."""
         # close() itself can raise when handles are half-initialized;
         # swallow those so the original failure keeps its traceback.
         try:
-            self.close()
+            self._close(harvest=False)
         except Exception:
             logger.debug("Failed to clean up after open() failure", exc_info=True)
         finally:
@@ -424,25 +614,48 @@ class WebPagePlaywright(WebPage, ABC):
             self._context = None
             self._page = None
             self._persistent = False
+            self._browser_bound_unscoped_targets = set()
 
-    def close(self):
+    def _close(self, harvest=True):
         # Ownership model: a local persistent context
         # (launch_persistent_context) owns its browser via context.browser,
         # so browser.close() is redundant after context.close(). For
         # non-persistent local and remote (stateless launch-server) sessions
         # the browser must be closed explicitly to release the node-side
         # browser process.
-        if self._context is not None:
-            self._context.close()
-            self._context = None
-        if self._browser is not None and not self._persistent:
-            self._browser.close()
-            self._browser = None
-        self._page = None
-        self._persistent = False
-        if self._playwright is not None:
-            self._playwright.stop()
-            self._playwright = None
+        with self._cookie_lock:
+            try:
+                if self._context is not None:
+                    if harvest:
+                        try:
+                            self._harvest_browser_cookies()
+                        except Exception:
+                            logger.debug(
+                                "Failed to read cookies before closing context", exc_info=True
+                            )
+                    try:
+                        self._context.close()
+                    finally:
+                        self._context = None
+            finally:
+                try:
+                    if self._browser is not None and not self._persistent:
+                        try:
+                            self._browser.close()
+                        finally:
+                            self._browser = None
+                finally:
+                    self._page = None
+                    self._persistent = False
+                    self._browser_bound_unscoped_targets = set()
+                    if self._playwright is not None:
+                        try:
+                            self._playwright.stop()
+                        finally:
+                            self._playwright = None
+
+    def close(self):
+        self._close(harvest=True)
 
     def _start_browser(self):
         browser = getattr(self._playwright, self._browser_name)

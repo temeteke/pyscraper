@@ -51,6 +51,10 @@ console, see [Operations Guide](docs/operations.md).
 `WebPageChrome` and `WebPageFirefox` remain available as backward-compatible
 aliases of `WebPageSeleniumChrome` and `WebPageSeleniumFirefox`, respectively.
 
+Pass `cookies=` as a legacy `{name: value}` mapping, or as a `CookieJar` when
+domain, path, secure and expiry attributes matter; use `cookie_jar` to carry
+cookies collected during a session into a later request.
+
 ### Downloading files
 
 `WebFile` and `HlsFile` download to a temporary path and move the result to the
