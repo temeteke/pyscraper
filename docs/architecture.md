@@ -46,6 +46,11 @@ validation goes through `_ensure_open()`.
 ### File handling
 
 - `RequestsMixin` owns the HTTP session, headers, cookies, and proxy handling.
+  Cookies are stored canonically as a `pyscraper.cookies.CookieJar`
+  (attributes such as domain/path/secure/expires/host-only are retained) and
+  converted to/from requests, Selenium and Playwright formats at the edges.
+  Response cookies are harvested back into the jar so it can be passed to a
+  later acquisition.
 - `WebFile` (`WebFileMixin`, `RequestsMixin`, `FileIOBase`) handles
   downloads with range requests, progress callbacks, and seek support.
 - `HlsFile` (`HlsFileMixin`, `RequestsMixin`, `FileIOBase`) reuses the

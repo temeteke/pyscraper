@@ -1,6 +1,7 @@
 from importlib.metadata import PackageNotFoundError, version
 
 from .constants import HEADERS
+from .cookies import Cookie, CookieJar
 from .errors import PyscraperError
 from .hlsfile import HlsFile, HlsFileError
 from .webfile import (
@@ -46,6 +47,8 @@ except PackageNotFoundError:
 __all__ = [
     "CaptureSession",
     "RequestEntry",
+    "Cookie",
+    "CookieJar",
     "WebPageRequests",
     "WebPageSeleniumFirefox",
     "WebPageSeleniumChrome",

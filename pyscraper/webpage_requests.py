@@ -3,7 +3,8 @@ import logging
 import lxml.html
 import requests
 
-from pyscraper.requests import RequestsMixin
+from pyscraper.cookies import CookieInput
+from pyscraper.requests import RequestsMixin, _mark_httponly_from_response
 from pyscraper.webpage import (
     WebPage,
     WebPageConnectionError,
@@ -36,7 +37,7 @@ class WebPageRequests(RequestsMixin, WebPage):
         params: dict | None = None,
         encoding=None,
         headers: dict | None = None,
-        cookies: dict | None = None,
+        cookies: CookieInput = None,
         session=None,
         timeout=10,
     ):
@@ -45,7 +46,7 @@ class WebPageRequests(RequestsMixin, WebPage):
         super().__init__(url, params=params, encoding=encoding)
 
         self.request_headers = dict(headers) if headers else {}
-        self.request_cookies = dict(cookies) if cookies else {}
+        self._init_cookies(cookies)
         self.session = session
         self.timeout = timeout
 
@@ -114,6 +115,7 @@ class WebPageRequests(RequestsMixin, WebPage):
             raise WebPageError(e) from e
 
         logger.debug("Response Headers: " + str(self.response.headers))
+        _mark_httponly_from_response(self.response, self.session.cookies)
 
         if encoding := getattr(self, "request_encoding", None):
             self.response.encoding = encoding
@@ -124,8 +126,12 @@ class WebPageRequests(RequestsMixin, WebPage):
             self.response = None
 
     def open(self):
-        self.open_session()
-        self.open_response()
+        try:
+            self.open_session()
+            self.open_response()
+        except Exception:
+            self._abort_open_session()
+            raise
         return self
 
     def close(self):
