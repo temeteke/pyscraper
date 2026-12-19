@@ -8,6 +8,40 @@ tag.
 
 ## [Unreleased]
 
+## [4.1.0]
+
+### Added
+
+- Added `Cookie` and `CookieJar` in `pyscraper.cookies` with domain, path,
+  secure, HttpOnly, SameSite, expiry, and host-only attributes, RFC 6265-style
+  URL matching, and conversions for requests/`http.cookiejar`, Selenium, and
+  Playwright cookie formats.
+- Added `cookie_jar` accessors and `CookieDict` live compatibility views.
+  The existing `cookies` and `request_cookies` interfaces continue to accept
+  legacy mappings while preserving cookie attributes when a `CookieJar` is
+  supplied.
+- `WebFile`, `HlsFile`, `WebPageRequests`, Selenium, and Playwright backends
+  now keep a `CookieJar` as their canonical cookie store and synchronize
+  updates and deletions across sessions, browsers, and HLS resources.
+
+### Changed
+
+- Cookie matching now enforces host-only/domain, path, secure, and expiry
+  rules, including host-only handling for requests sessions and browser
+  navigation.
+- Legacy `{name: value}` mappings remain unscoped fixed cookies for HTTP
+  backends and are bound to the target URL for browser backends.
+
+### Fixed
+
+- Preserved cookie attributes across requests, Selenium, and Playwright
+  instead of normalizing them to name/value dictionaries.
+- Prevented cookies from being sent to unrelated hosts or subdomains, and
+  kept external `requests.Session` instances intact when setting cookies,
+  headers, or closing a session.
+- Reflected browser-side cookie deletion and updates, including redirects,
+  HttpOnly cookies, storage state, and Selenium cookie files.
+
 ## [4.0.0]
 
 ### Added
