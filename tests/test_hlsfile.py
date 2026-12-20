@@ -877,3 +877,140 @@ class TestHlsFileWithKey:
         assert "_has_encryption" in hls_file_with_key.__dict__
         hls_file_with_key.clear_cache()
         assert "_has_encryption" not in hls_file_with_key.__dict__
+
+
+class TestHlsFileExtensibility:
+    def test_playlist_web_file_class_can_be_replaced(self):
+        from types import SimpleNamespace
+
+        from pyscraper import Cookie, CookieJar
+
+        created = []
+
+        class RecordingPlaylistFile:
+            def __init__(self, url, session=None, headers=None, cookies=None):
+                created.append(url)
+                self.url = url
+                self.response = None
+                self.cookie_jar = CookieJar(
+                    [Cookie("playlist", "set", domain="cdn.example.com", path="/base")]
+                )
+
+            def __enter__(self):
+                self.response = SimpleNamespace(url="https://cdn.example.com/base/index.m3u8")
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def read(self):
+                return b"#EXTM3U\n#EXTINF:1,\nsegment.ts\n#EXT-X-ENDLIST\n"
+
+        class CustomHlsFile(HlsFile):
+            _web_file_class = RecordingPlaylistFile
+
+        source_url = "https://EXAMPLE.com/Playlist.m3u8?Token=AbC"
+        hls = CustomHlsFile(source_url)
+        playlist = hls.m3u8_obj
+
+        assert created == [source_url]
+        assert playlist.segments[0].absolute_uri == "https://cdn.example.com/base/segment.ts"
+        cookies = list(hls.cookie_jar)
+        assert [(c.name, c.value, c.domain, c.path) for c in cookies] == [
+            ("playlist", "set", "cdn.example.com", "/base")
+        ]
+
+    def test_fetch_playlist_hook_can_supply_cookies_without_web_file(self, mocker):
+        from pyscraper import Cookie, CookieJar
+
+        mocker.patch("pyscraper.hlsfile.WebFile", side_effect=AssertionError("WebFile used"))
+
+        class FetchingHlsFile(HlsFile):
+            calls = []
+
+            def _fetch_playlist(self, url):
+                self.calls.append(url)
+                return (
+                    "#EXTM3U\n#EXTINF:1,\nsegment.ts\n#EXT-X-ENDLIST\n",
+                    "https://cdn.example.com/list/index.m3u8",
+                    CookieJar([Cookie("fetched", "yes", domain="cdn.example.com")]),
+                )
+
+        hls = FetchingHlsFile("https://source.example/list.m3u8")
+        playlist = hls.m3u8_obj
+
+        assert FetchingHlsFile.calls == ["https://source.example/list.m3u8"]
+        assert playlist.segments[0].absolute_uri == "https://cdn.example.com/list/segment.ts"
+        assert [(c.name, c.value) for c in hls.cookie_jar] == [("fetched", "yes")]
+
+    def test_clear_cache_includes_inherited_and_subclass_cached_properties(self):
+        from functools import cached_property
+
+        class ParentHlsFile(HlsFile):
+            @cached_property
+            def parent_cache(self):
+                return object()
+
+        class ChildHlsFile(ParentHlsFile):
+            @cached_property
+            def child_cache(self):
+                return object()
+
+        hls = ChildHlsFile("https://example.com/a.m3u8")
+        hls.__dict__["m3u8_obj"] = object()
+        _ = hls.parent_cache
+        _ = hls.child_cache
+
+        hls.url = "https://example.com/b.m3u8"
+
+        assert "m3u8_obj" not in hls.__dict__
+        assert "parent_cache" not in hls.__dict__
+        assert "child_cache" not in hls.__dict__
+        assert hls.url == "https://example.com/b.m3u8"
+
+    def test_default_fetcher_collects_cookies_when_retrieval_fails(self):
+        from types import SimpleNamespace
+
+        from pyscraper import Cookie, CookieJar
+
+        class FailingPlaylistFile:
+            def __init__(self, url, session=None, headers=None, cookies=None):
+                self.cookie_jar = CookieJar(
+                    [Cookie("failed", "yes", domain="cdn.example.com", path="/")]
+                )
+
+            def __enter__(self):
+                self.response = SimpleNamespace(url="https://cdn.example.com/list.m3u8")
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def read(self):
+                raise RuntimeError("playlist read failed")
+
+        class FailingHlsFile(HlsFile):
+            _web_file_class = FailingPlaylistFile
+
+        hls = FailingHlsFile("https://source.example/list.m3u8")
+        with pytest.raises(RuntimeError, match="playlist read failed"):
+            _ = hls.m3u8_obj
+
+        assert [(c.name, c.value) for c in hls.cookie_jar] == [("failed", "yes")]
+
+    def test_clear_cache_keeps_non_cache_attributes(self):
+        from functools import cached_property
+
+        class CustomHlsFile(HlsFile):
+            @cached_property
+            def custom_cache(self):
+                return 1
+
+        hls = CustomHlsFile("https://example.com/a.m3u8")
+        hls.manual_attribute = "keep"
+        _ = hls.custom_cache
+
+        hls.clear_cache()
+
+        assert "custom_cache" not in hls.__dict__
+        assert hls.manual_attribute == "keep"

@@ -5,6 +5,7 @@ import os
 import shutil
 from contextlib import contextmanager
 from functools import cached_property
+from inspect import getattr_static
 from pathlib import Path
 from urllib.parse import urljoin, urlparse, urlunparse
 
@@ -12,7 +13,7 @@ import ffmpy
 import m3u8
 from fake_useragent import UserAgent  # noqa: F401 -- patched by tests
 
-from pyscraper.cookies import CookieInput
+from pyscraper.cookies import CookieInput, coerce_cookie_jar
 from pyscraper.errors import PyscraperError
 from pyscraper.requests import RequestsMixin
 from pyscraper.utils import get_filename_from_url
@@ -112,30 +113,66 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         self.request_url = value
         self.clear_cache()
 
+    #: File class used to retrieve playlist documents. Subclasses can replace
+    #: this without changing playlist resolution or cookie collection. ``None``
+    #: resolves the current module-level :class:`WebFile` at call time.
+    _web_file_class = None
+
+    def _make_playlist_file(self, url):
+        """Create the file object used to retrieve one playlist document."""
+        file_class = self._web_file_class
+        if file_class is None:
+            file_class = WebFile
+        return file_class(
+            url,
+            session=self.session,
+            headers=self.request_headers,
+            cookies=self.cookie_jar,
+        )
+
+    def _replace_playlist_cookies(self, cookies):
+        if cookies is None:
+            return
+        replacement = coerce_cookie_jar(cookies)
+        with self._cookie_lock:
+            self._cookie_jar.replace(replacement)
+
+    def _fetch_playlist(self, url):
+        """Retrieve a playlist and return ``(content, base_uri, cookies)``.
+
+        ``content`` is normally ``bytes``. ``base_uri`` resolves relative
+        playlist URIs. Returning a cookie jar lets the base implementation
+        replace the current jar after a custom fetch; the default fetcher also
+        collects cookies in ``finally`` so failures preserve session updates.
+        Overrides are responsible for collecting their own cookie updates when
+        they raise before returning.
+        """
+        web_file = self._make_playlist_file(url)
+        try:
+            with web_file as opened:
+                content = opened.read()
+                base_uri = opened.response.url
+            return content, base_uri, None
+        finally:
+            try:
+                self._replace_playlist_cookies(web_file.cookie_jar)
+            except Exception:
+                logger.debug("Failed to collect playlist cookies", exc_info=True)
+
     @cached_property
     def m3u8_obj(self):
         def get_best_playlist(url):
-            wf = WebFile(
-                url,
-                session=self.session,
-                headers=self.request_headers,
-                cookies=self.cookie_jar,
-            )
-            try:
-                with wf as opened:
-                    try:
-                        content = opened.read().decode()
-                    except UnicodeDecodeError as e:
-                        raise HlsFileError(e) from e
-                    base_uri = opened.response.url
-                    self._base_query_string = urlparse(base_uri).query
-                    m3u8_obj = m3u8.loads(content, uri=base_uri)
-            finally:
+            content, base_uri, cookies = self._fetch_playlist(url)
+            self._replace_playlist_cookies(cookies)
+            if base_uri is None:
+                base_uri = url
+            if not isinstance(content, str):
                 try:
-                    with self._cookie_lock:
-                        self._cookie_jar.replace(wf.cookie_jar)
-                except Exception:
-                    logger.debug("Failed to collect playlist cookies", exc_info=True)
+                    content = content.decode()
+                except UnicodeDecodeError as e:
+                    raise HlsFileError(e) from e
+            self._base_query_string = urlparse(base_uri).query
+            m3u8_obj = m3u8.loads(content, uri=base_uri)
             if m3u8_obj.playlists:
                 best = sorted(m3u8_obj.playlists, key=lambda x: x.stream_info.bandwidth)[-1]
                 variant_url = _apply_base_query_string(best.absolute_uri, self._base_query_string)
@@ -341,13 +378,15 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         return self.filepath.with_name("." + self.filepath.name)
 
     def clear_cache(self):
-        """Clear all cached properties."""
-        for name, value in type(self).__dict__.items():
-            if isinstance(value, cached_property):
-                try:
-                    delattr(self, name)
-                except AttributeError:
-                    pass
+        """Clear cached properties defined anywhere in the class hierarchy."""
+        names = set()
+        for cls in type(self).__mro__:
+            for name, value in cls.__dict__.items():
+                if isinstance(value, cached_property):
+                    names.add(name)
+        for name in names:
+            if isinstance(getattr_static(type(self), name, None), cached_property):
+                self.__dict__.pop(name, None)
         self._base_query_string = ""
 
     def _require_unencrypted(self, method):
