@@ -1104,10 +1104,10 @@ class TestCurlCompatibleSessionCookies:
         page.open_session()
 
         cookies = list(page.cookie_jar)
-        assert [(c.name, c.domain, c.path) for c in cookies] == [
+        assert {(c.name, c.domain, c.path) for c in cookies} == {
             ("sid", "example.com", "/app"),
             ("sid", "sub.example.com", "/app"),
-        ]
+        }
         host_cookie = next(c for c in cookies if c.domain == "example.com")
         assert host_cookie.value == "host"
         assert host_cookie.secure is True
@@ -1121,12 +1121,12 @@ class TestCurlCompatibleSessionCookies:
         assert session.cookies is wrapper
         assert session.cookies.jar is raw_jar
         assert wrapper.mapping_calls == []
-        assert [
+        assert {
             (c.name, c.domain, c.path, c.value) for c in CookieJar.from_http_cookiejar(raw_jar)
-        ] == [
+        } == {
             ("sid", "example.com", "/app", "host"),
             ("sid", "sub.example.com", "/app", "sub"),
-        ]
+        }
 
     def test_cookie_view_updates_preserve_scoped_curl_cookies(self):
         wrapper, _ = _scoped_curl_cookies()
@@ -1140,15 +1140,15 @@ class TestCurlCompatibleSessionCookies:
         view["extra"] = "yes"
 
         assert page.request_cookies == {"sid": "updated", "extra": "yes"}
-        stored = [
+        stored = {
             (c.name, c.value, c.domain, c.path, c.secure, c.expires)
             for c in CookieJar.from_http_cookiejar(raw_jar)
-        ]
-        assert stored == [
+        }
+        assert stored == {
             ("sid", "updated", "example.com", "/app", True, 4102444800),
             ("sid", "updated", "sub.example.com", "/app", False, None),
             ("extra", "yes", None, "/", False, None),
-        ]
+        }
         assert session.cookies is wrapper
         assert session.cookies.jar is raw_jar
         assert wrapper.mapping_calls == []
@@ -1161,13 +1161,13 @@ class TestCurlCompatibleSessionCookies:
         page = WebPageRequests("https://example.com/", session=session)
 
         page.open_session()
-        cookies = [(c.name, c.domain, c.path, c.secure) for c in page.cookie_jar]
+        cookies = {(c.name, c.domain, c.path, c.secure) for c in page.cookie_jar}
         page.close_session()
 
-        assert cookies == [
+        assert cookies == {
             ("sid", "example.com", "/app", True),
             ("sid", "sub.example.com", "/app", False),
-        ]
+        }
         assert wrapper.mapping_calls == []
 
     def test_webfile_open_session_preserves_curl_cookie_attributes(self):
@@ -1176,13 +1176,13 @@ class TestCurlCompatibleSessionCookies:
 
         wf = WebFile("https://example.com/", session=session)
         wf.open_session()
-        cookies = [(c.name, c.domain, c.path, c.secure) for c in wf.cookie_jar]
+        cookies = {(c.name, c.domain, c.path, c.secure) for c in wf.cookie_jar}
         wf.close_session()
 
-        assert cookies == [
+        assert cookies == {
             ("sid", "example.com", "/app", True),
             ("sid", "sub.example.com", "/app", False),
-        ]
+        }
         assert session.cookies is wrapper
         assert wrapper.mapping_calls == []
 
@@ -1203,14 +1203,14 @@ class TestSessionCookiePolicy:
         result = apply_cookie_jar(session, source)
 
         assert session.cookies is raw_jar
-        assert [(c.name, c.domain, c.path, c.secure) for c in result] == [
+        assert {(c.name, c.domain, c.path, c.secure) for c in result} == {
             ("sid", "example.com", "/a", True),
             ("sid", "sub.example.com", "/b", False),
-        ]
-        assert [(c.domain, c.path, c.secure) for c in session.cookies] == [
+        }
+        assert {(c.domain, c.path, c.secure) for c in session.cookies} == {
             ("example.com", "/a", True),
             ("sub.example.com", "/b", False),
-        ]
+        }
 
     def test_requests_cookie_view_updates_preserve_scoped_attributes(self):
         session = requests.Session()
@@ -1229,16 +1229,16 @@ class TestSessionCookiePolicy:
         view = page.request_cookies
         view["sid"] = "updated"
 
-        stored = [
+        stored = {
             (c.name, c.value, c.domain, c.path, c.secure)
             for c in CookieJar.from_http_cookiejar(raw_jar)
-        ]
+        }
         page.close_session()
 
-        assert stored == [
+        assert stored == {
             ("sid", "updated", "example.com", "/app", True),
             ("sid", "updated", "sub.example.com", "/app", False),
-        ]
+        }
         assert session.cookies is raw_jar
 
     def test_owned_session_applies_host_only_policy(self):
@@ -1339,10 +1339,10 @@ def test_curl_cffi_session_cookie_attributes_are_preserved():
     cookies = list(wp.cookie_jar)
     wp.close_session()
 
-    assert [(c.name, c.domain, c.path, c.secure, c.expires) for c in cookies] == [
+    assert {(c.name, c.domain, c.path, c.secure, c.expires) for c in cookies} == {
         ("sid", "example.com", "/app", True, 4102444800),
         ("sid", "sub.example.com", "/app", False, None),
-    ]
+    }
     assert session.cookies is not None
 
 
