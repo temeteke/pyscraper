@@ -18,6 +18,9 @@ pyscraper/webpage_playwright.py Playwright backend (Chromium/Firefox/WebKit)
 pyscraper/webfile.py       File downloads (range, progress, file I/O)
 pyscraper/hlsfile.py       HLS playlists, segments, FFmpeg merging
 pyscraper/requests.py      HTTP session/header management mixin
+pyscraper/cookies.py       Canonical cookie model, matching, stdlib conversion
+pyscraper/requests_cookies.py Requests-specific cookie jar and request scoping
+pyscraper/cookie_store.py  Session cookie storage adapters (jar, wrapper, mapping)
 pyscraper/utils.py         CachedGenerator, LazyList, URL helpers
 pyscraper/constants.py     Shared constants
 ```
@@ -50,7 +53,19 @@ validation goes through `_ensure_open()`.
   (attributes such as domain/path/secure/expires/host-only are retained) and
   converted to/from requests, Selenium and Playwright formats at the edges.
   Response cookies are harvested back into the jar so it can be passed to a
-  later acquisition.
+  later acquisition. `cookies.py` keeps the canonical model free of HTTP
+  client imports; requests-specific jar conversion and prepared-request
+  scoping live in `requests_cookies.py`. A shared cookie-store adapter mutates
+  the underlying cookie jar (stdlib or compatible jar-like object) rather than flattening
+  wrapper mappings, preserving scoped attributes and same-name cookies with
+  different domains or paths. Plain mappings retain names and values only.
+  `apply_cookie_jar(session, cookies)` is the public storage-only helper.
+  Sessions created and owned by pyscraper use a requests subclass that
+  applies `HostOnlyCookiePolicy` when preparing each request. Sessions
+  supplied through `session=` are borrowed transport: pyscraper reads and
+  writes their cookies without replacing `prepare_request`, changing their
+  cookie policy, or guaranteeing outbound host-only enforcement. Callers that
+  need backend-specific outbound policy retain responsibility for it.
 - `WebFile` (`WebFileMixin`, `RequestsMixin`, `FileIOBase`) handles
   downloads with range requests, progress callbacks, and seek support.
 - `HlsFile` (`HlsFileMixin`, `RequestsMixin`, `FileIOBase`) reuses the
