@@ -1073,7 +1073,7 @@ class _CurlLikeSession:
 
 
 def _scoped_curl_cookies():
-    from pyscraper.cookies import _cookie_to_http_cookie
+    from pyscraper.cookies.core import cookie_to_http_cookie
 
     jar = CookieJar(
         [
@@ -1090,7 +1090,7 @@ def _scoped_curl_cookies():
     )
     raw = HttpCookieJar()
     for cookie in jar:
-        raw.set_cookie(_cookie_to_http_cookie(cookie))
+        raw.set_cookie(cookie_to_http_cookie(cookie))
     return _CurlCookieWrapper(raw), jar
 
 
@@ -1348,6 +1348,33 @@ def test_curl_cffi_session_cookie_attributes_are_preserved():
 
 def test_legacy_scoped_requests_cookie_jar_import():
     from pyscraper.cookies import ScopedRequestsCookieJar as legacy
-    from pyscraper.requests_cookies import ScopedRequestsCookieJar as current
+    from pyscraper.cookies.requests_adapter import ScopedRequestsCookieJar as current
 
     assert legacy is current
+
+
+def test_cookie_package_public_imports():
+    from pyscraper import Cookie as TopCookie
+    from pyscraper import CookieJar as TopCookieJar
+    from pyscraper.cookies import Cookie, CookieJar
+
+    assert Cookie is TopCookie
+    assert CookieJar is TopCookieJar
+
+
+def test_cookie_core_has_no_backend_imports():
+    import ast
+    from pathlib import Path
+
+    import pyscraper.cookies.core as core
+
+    tree = ast.parse(Path(core.__file__).read_text())
+    forbidden = {"requests", "selenium", "playwright", "curl_cffi"}
+    imported = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            imported.add(node.module.split(".")[0])
+
+    assert imported.isdisjoint(forbidden)

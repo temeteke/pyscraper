@@ -8,21 +8,21 @@ from urllib.parse import urlsplit
 import requests
 from fake_useragent import UserAgent
 
-from pyscraper.cookie_store import (
+from pyscraper.cookies.core import (
+    CookieDict,
+    CookieInput,
+    CookieJar,
+    coerce_cookie_jar,
+    default_cookie_path,
+    normalize_host,
+)
+from pyscraper.cookies.requests_adapter import _scope_prepared_cookies
+from pyscraper.cookies.session_store import (
     read_session_cookie_jar,
     resolve_http_cookie_jar,
     transform_session_cookie_jar,
     write_session_cookie_jar,
 )
-from pyscraper.cookies import (
-    CookieDict,
-    CookieInput,
-    CookieJar,
-    _default_cookie_path,
-    _normalize_host,
-    coerce_cookie_jar,
-)
-from pyscraper.requests_cookies import _scope_prepared_cookies
 
 logger = logging.getLogger(__name__)
 
@@ -98,7 +98,7 @@ def _mark_httponly_from_response(response, jar):
         for resp in responses:
             resp_url = getattr(resp, "url", "") or ""
             parsed_url = urlsplit(resp_url)
-            host = _normalize_host(parsed_url.hostname)
+            host = normalize_host(parsed_url.hostname)
             for header in _get_set_cookie_headers(resp):
                 parsed = _parse_set_cookie_header(header)
                 if parsed is None:
@@ -109,9 +109,9 @@ def _mark_httponly_from_response(response, jar):
                 if isinstance(path_attr, str) and path_attr:
                     expected_path = path_attr
                 else:
-                    expected_path = _default_cookie_path(parsed_url.path or "/")
+                    expected_path = default_cookie_path(parsed_url.path or "/")
                 expected_domain = (
-                    _normalize_host(str(domain_attr).lstrip("."))
+                    normalize_host(str(domain_attr).lstrip("."))
                     if isinstance(domain_attr, str) and domain_attr
                     else host
                 )
@@ -122,7 +122,7 @@ def _mark_httponly_from_response(response, jar):
                         continue
                     if not _cookie_values_equal(cookie.value, value):
                         continue
-                    cookie_domain = _normalize_host((cookie.domain or "").lstrip("."))
+                    cookie_domain = normalize_host((cookie.domain or "").lstrip("."))
                     if cookie_domain != expected_domain:
                         continue
                     is_domain_cookie = bool(

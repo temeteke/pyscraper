@@ -23,12 +23,12 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 
-from pyscraper.cookies import (
+from pyscraper.cookies.core import (
     CookieDict,
     CookieInput,
     CookieJar,
-    _normalize_host,
     coerce_cookie_jar,
+    normalize_host,
 )
 from pyscraper.webpage import (
     WebPage,
@@ -384,7 +384,7 @@ class WebPageSelenium(WebPage, ABC):
 
     def _compute_bound_unscoped(self, url):
         parsed_url = urlsplit(url)
-        host = _normalize_host(parsed_url.hostname)
+        host = normalize_host(parsed_url.hostname)
         scheme = parsed_url.scheme.lower()
         if not host:
             return []
@@ -405,7 +405,7 @@ class WebPageSelenium(WebPage, ABC):
 
     def _register_bound_unscoped(self, url, present_keys=None):
         parsed_url = urlsplit(url)
-        host = _normalize_host(parsed_url.hostname)
+        host = normalize_host(parsed_url.hostname)
         if not host:
             return
         current_host_entries = self._compute_bound_unscoped(url)

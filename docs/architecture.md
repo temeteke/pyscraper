@@ -18,9 +18,12 @@ pyscraper/webpage_playwright.py Playwright backend (Chromium/Firefox/WebKit)
 pyscraper/webfile.py       File downloads (range, progress, file I/O)
 pyscraper/hlsfile.py       HLS playlists, segments, FFmpeg merging
 pyscraper/requests.py      HTTP session/header management mixin
-pyscraper/cookies.py       Canonical cookie model, matching, stdlib conversion
-pyscraper/requests_cookies.py Requests-specific cookie jar and request scoping
-pyscraper/cookie_store.py  Session cookie storage adapters (jar, wrapper, mapping)
+pyscraper/cookies/         Cookie model, matching, and backend adapters
+  core.py                  Canonical model and stdlib conversion
+  selenium.py              Selenium cookie conversion
+  playwright.py            Playwright cookie conversion
+  session_store.py         Session storage adapters (jar, wrapper, mapping)
+  requests_adapter.py      requests jar and prepared-request scoping
 pyscraper/utils.py         CachedGenerator, LazyList, URL helpers
 pyscraper/constants.py     Shared constants
 ```
@@ -53,9 +56,9 @@ validation goes through `_ensure_open()`.
   (attributes such as domain/path/secure/expires/host-only are retained) and
   converted to/from requests, Selenium and Playwright formats at the edges.
   Response cookies are harvested back into the jar so it can be passed to a
-  later acquisition. `cookies.py` keeps the canonical model free of HTTP
-  client imports; requests-specific jar conversion and prepared-request
-  scoping live in `requests_cookies.py`. A shared cookie-store adapter mutates
+  later acquisition. `cookies/core.py` keeps the canonical model free of
+  backend imports; requests-specific jar conversion and prepared-request
+  scoping live in `cookies/requests_adapter.py`. A shared cookie-store adapter mutates
   the underlying cookie jar (stdlib or compatible jar-like object) rather than flattening
   wrapper mappings, preserving scoped attributes and same-name cookies with
   different domains or paths. Plain mappings retain names and values only.

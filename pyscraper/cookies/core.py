@@ -17,14 +17,14 @@ from http.cookiejar import CookieJar as HttpCookieJar
 from http.cookiejar import DefaultCookiePolicy
 from ipaddress import ip_address
 from typing import Any, Literal
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 
 SameSite = Literal["lax", "strict", "none"]
 
-_SAME_SITE_TO_BROWSER = {"lax": "Lax", "strict": "Strict", "none": "None"}
+SAME_SITE_TO_BROWSER = {"lax": "Lax", "strict": "Strict", "none": "None"}
 
 
-def _normalize_host(host: Any) -> str:
+def normalize_host(host: Any) -> str:
     if not host:
         return ""
     normalized = str(host).strip().lower().rstrip(".")
@@ -33,7 +33,7 @@ def _normalize_host(host: Any) -> str:
     return normalized
 
 
-def _is_ip_domain(value: str | None) -> bool:
+def is_ip_domain(value: str | None) -> bool:
     if not value:
         return False
     try:
@@ -46,10 +46,10 @@ def _is_ip_domain(value: str | None) -> bool:
 def _host_matches(domain: str | None, host: str | None, host_only: bool) -> bool:
     if domain is None:
         return True
-    normalized_host = _normalize_host(host)
+    normalized_host = normalize_host(host)
     if not normalized_host:
         return False
-    if host_only or _is_ip_domain(domain):
+    if host_only or is_ip_domain(domain):
         return normalized_host == domain
     return normalized_host == domain or normalized_host.endswith("." + domain)
 
@@ -66,7 +66,7 @@ class HostOnlyCookiePolicy(DefaultCookiePolicy):
     @staticmethod
     def _request_host(request) -> str:
         url = request.get_full_url()
-        return _normalize_host(urlsplit(url).hostname)
+        return normalize_host(urlsplit(url).hostname)
 
     def domain_return_ok(self, domain, request):
         return not (self.is_blocked(domain) or self.is_not_allowed(domain))
@@ -81,7 +81,7 @@ class HostOnlyCookiePolicy(DefaultCookiePolicy):
         host_only = not (
             cookie.domain_specified or cookie.domain_initial_dot or domain.startswith(".")
         )
-        normalized_domain = _normalize_host(domain.lstrip("."))
+        normalized_domain = normalize_host(domain.lstrip("."))
         return _host_matches(normalized_domain, host, host_only)
 
 
@@ -234,12 +234,12 @@ def _cookie_from_http_cookie(
     )
 
 
-def _cookie_to_http_cookie(cookie: Cookie) -> HttpCookie:
+def cookie_to_http_cookie(cookie: Cookie) -> HttpCookie:
     domain = ""
     domain_specified = False
     domain_initial_dot = False
     if cookie.domain is not None:
-        if cookie.host_only or _is_ip_domain(cookie.domain):
+        if cookie.host_only or is_ip_domain(cookie.domain):
             domain = cookie.domain
         else:
             domain = "." + cookie.domain
@@ -250,7 +250,7 @@ def _cookie_to_http_cookie(cookie: Cookie) -> HttpCookie:
     if cookie.http_only:
         rest["HttpOnly"] = True
     if cookie.same_site is not None:
-        rest["SameSite"] = _SAME_SITE_TO_BROWSER[cookie.same_site]
+        rest["SameSite"] = SAME_SITE_TO_BROWSER[cookie.same_site]
 
     return HttpCookie(
         version=0,
@@ -273,39 +273,12 @@ def _cookie_to_http_cookie(cookie: Cookie) -> HttpCookie:
     )
 
 
-def _default_cookie_path(path: str) -> str:
+def default_cookie_path(path: str) -> str:
     if not path or not path.startswith("/"):
         return "/"
     if path.count("/") <= 1:
         return "/"
     return path.rsplit("/", 1)[0] or "/"
-
-
-def _selenium_host_matches(host: str | None, cookie: Cookie) -> bool:
-    if cookie.domain is None:
-        return True
-    return cookie.matches_host(host)
-
-
-def _playwright_cookie_url(scheme: str, host: str, cookie_path: str) -> str:
-    host = _normalize_host(host)
-    netloc = f"[{host}]" if ":" in host else host
-    if cookie_path == "/":
-        url_path = "/"
-    elif cookie_path.endswith("/"):
-        url_path = cookie_path + "/placeholder"
-    else:
-        url_path = cookie_path + "/placeholder"
-    path = quote(url_path, safe="/%:@!$&'()*+,;=-._~")
-    return f"{scheme}://{netloc}{path}"
-
-
-def _playwright_scheme(secure: bool, target_scheme: str | None) -> str:
-    if secure:
-        return "https"
-    if target_scheme in ("http", "https"):
-        return target_scheme
-    return "http"
 
 
 class CookieJar:
@@ -507,183 +480,44 @@ class CookieJar:
         jar = HttpCookieJar()
         jar.set_policy(HostOnlyCookiePolicy())
         for cookie in self:
-            jar.set_cookie(_cookie_to_http_cookie(cookie))
+            jar.set_cookie(cookie_to_http_cookie(cookie))
         return jar
 
     def to_requests_jar(self):
         """Compatibility wrapper for the requests cookie adapter."""
-        from pyscraper.requests_cookies import to_requests_jar
+        from .requests_adapter import to_requests_jar
 
         return to_requests_jar(self)
 
     @classmethod
     def from_selenium(cls, cookies: Iterable[Mapping[str, Any]] | None) -> CookieJar:
-        result = cls()
-        for raw in cookies or ():
-            domain = raw.get("domain")
-            host_only = True
-            if domain is not None:
-                raw_domain = str(domain).strip()
-                if not raw_domain.strip("."):
-                    continue
-                host_only = not raw_domain.startswith(".")
-            expires = raw.get("expiry", raw.get("expires"))
-            try:
-                result.add(
-                    Cookie(
-                        name=raw.get("name", ""),
-                        value=raw.get("value", ""),
-                        domain=domain,
-                        path=raw.get("path", "/"),
-                        secure=raw.get("secure", False),
-                        http_only=raw.get("httpOnly", False),
-                        same_site=raw.get("sameSite"),
-                        expires=expires,
-                        host_only=host_only,
-                    )
-                )
-            except ValueError:
-                continue
-        return result
+        """Create a jar from Selenium cookie dictionaries."""
+        from .selenium import load_selenium_cookies
+
+        return load_selenium_cookies(cookies, jar_cls=cls)
 
     def to_selenium_cookies(
         self, url: str | None = None, now: float | None = None
     ) -> list[dict[str, Any]]:
-        """Convert to Selenium ``add_cookie`` dictionaries.
+        """Compatibility wrapper for Selenium cookie conversion."""
+        from .selenium import dump_selenium_cookies
 
-        When ``url`` is supplied, only cookies assignable to that host (and
-        usable on its scheme) are returned. Unscoped cookies are bound to that
-        host as host-only cookies. Path restrictions are preserved in the
-        dictionary rather than filtering by the current URL path.
-        """
-        if now is None:
-            now = time.time()
-        parsed = urlsplit(url) if url else None
-        host = _normalize_host(parsed.hostname) if parsed else None
-        scheme = parsed.scheme.lower() if parsed else None
-        result: list[dict[str, Any]] = []
-        for cookie in self:
-            if cookie.is_expired(now):
-                continue
-            if url is not None:
-                if not _selenium_host_matches(host, cookie):
-                    continue
-                if cookie.secure and scheme != "https":
-                    continue
-                if cookie.domain is None:
-                    if not host:
-                        continue
-                    domain = host
-                    host_only = True
-                else:
-                    domain = cookie.domain
-                    host_only = cookie.host_only or _is_ip_domain(cookie.domain)
-            else:
-                if cookie.domain is None:
-                    raise ValueError("url is required to convert unscoped cookies for Selenium")
-                domain = cookie.domain
-                host_only = cookie.host_only or _is_ip_domain(cookie.domain)
-
-            entry: dict[str, Any] = {
-                "name": cookie.name,
-                "value": cookie.value,
-                "path": cookie.path,
-                "domain": domain if host_only else "." + domain,
-                "secure": cookie.secure,
-            }
-            if cookie.http_only:
-                entry["httpOnly"] = True
-            if cookie.same_site is not None:
-                entry["sameSite"] = _SAME_SITE_TO_BROWSER[cookie.same_site]
-            if cookie.expires is not None:
-                entry["expiry"] = int(cookie.expires)
-            result.append(entry)
-        return result
+        return dump_selenium_cookies(self, url=url, now=now)
 
     @classmethod
     def from_playwright(cls, cookies: Iterable[Mapping[str, Any]] | None) -> CookieJar:
-        result = cls()
-        for raw in cookies or ():
-            domain = raw.get("domain")
-            host_only = True
-            path = raw.get("path")
-            if domain is not None:
-                if not str(domain).strip().strip("."):
-                    continue
-                host_only = not str(domain).strip().startswith(".")
-            elif raw.get("url"):
-                parsed = urlsplit(raw["url"])
-                if not parsed.hostname:
-                    continue
-                domain = parsed.hostname
-                if path is None:
-                    path = _default_cookie_path(parsed.path)
-            expires = raw.get("expires")
-            if expires is not None and float(expires) < 0:
-                expires = None
-            try:
-                result.add(
-                    Cookie(
-                        name=raw.get("name", ""),
-                        value=raw.get("value", ""),
-                        domain=domain,
-                        path=path or "/",
-                        secure=raw.get("secure", False),
-                        http_only=raw.get("httpOnly", False),
-                        same_site=raw.get("sameSite"),
-                        expires=expires,
-                        host_only=host_only,
-                    )
-                )
-            except ValueError:
-                continue
-        return result
+        """Create a jar from Playwright cookie dictionaries."""
+        from .playwright import load_playwright_cookies
+
+        return load_playwright_cookies(cookies, jar_cls=cls)
 
     def to_playwright_cookies(
         self, url: str | None = None, now: float | None = None
     ) -> list[dict[str, Any]]:
-        """Convert to Playwright ``context.add_cookies`` dictionaries.
+        """Compatibility wrapper for Playwright cookie conversion."""
+        from .playwright import dump_playwright_cookies
 
-        Domain cookies use ``domain`` + ``path``. Host-only cookies use a URL
-        so the browser does not widen them to subdomains; the URL path is
-        chosen so the browser derives the original cookie path. Unscoped
-        cookies are bound to the origin of ``url`` at path ``/``.
-        """
-        if now is None:
-            now = time.time()
-        target = urlsplit(url) if url else None
-        target_scheme = target.scheme.lower() if target and target.scheme else None
-        result: list[dict[str, Any]] = []
-        for cookie in self:
-            if cookie.is_expired(now):
-                continue
-            entry: dict[str, Any] = {"name": cookie.name, "value": cookie.value}
-            if cookie.domain is None:
-                if not url or target is None:
-                    raise ValueError("url is required to convert unscoped cookies for Playwright")
-                if not target.hostname:
-                    # No host to bind to (for example about:blank); leave the
-                    # unscoped cookie in the jar until a real URL is opened.
-                    continue
-                scheme = _playwright_scheme(cookie.secure, target_scheme)
-                entry["url"] = _playwright_cookie_url(
-                    scheme, _normalize_host(target.hostname), cookie.path
-                )
-            elif cookie.host_only or _is_ip_domain(cookie.domain):
-                scheme = _playwright_scheme(cookie.secure, target_scheme)
-                entry["url"] = _playwright_cookie_url(scheme, cookie.domain, cookie.path)
-            else:
-                entry["domain"] = "." + cookie.domain
-                entry["path"] = cookie.path
-
-            entry["secure"] = cookie.secure
-            entry["httpOnly"] = cookie.http_only
-            if cookie.same_site is not None:
-                entry["sameSite"] = _SAME_SITE_TO_BROWSER[cookie.same_site]
-            if cookie.expires is not None:
-                entry["expires"] = cookie.expires
-            result.append(entry)
-        return result
+        return dump_playwright_cookies(self, url=url, now=now)
 
 
 class CookieDict(dict):
@@ -843,12 +677,3 @@ def coerce_cookie_jar(cookies: Any) -> CookieJar:
         return CookieJar(cookies)
     except TypeError as e:
         raise TypeError(f"Unsupported cookies type: {type(cookies).__name__}") from e
-
-
-def __getattr__(name):
-    """Lazily expose compatibility names moved to backend adapters."""
-    if name == "ScopedRequestsCookieJar":
-        from pyscraper.requests_cookies import ScopedRequestsCookieJar
-
-        return ScopedRequestsCookieJar
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
