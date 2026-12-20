@@ -16,7 +16,7 @@ import lxml.html
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
-from pyscraper.cookies import CookieDict, CookieInput, CookieJar, coerce_cookie_jar
+from pyscraper.cookies.core import CookieDict, CookieInput, CookieJar, coerce_cookie_jar
 from pyscraper.webpage import (
     WebPage,
     WebPageBrowserError,

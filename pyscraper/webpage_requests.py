@@ -3,7 +3,7 @@ import logging
 import lxml.html
 import requests
 
-from pyscraper.cookies import CookieInput
+from pyscraper.cookies.core import CookieInput
 from pyscraper.requests import RequestsMixin, _mark_httponly_from_response
 from pyscraper.webpage import (
     WebPage,

@@ -2,7 +2,7 @@ from contextlib import nullcontext
 
 from requests.cookies import RequestsCookieJar
 
-from pyscraper.cookies import CookieJar, HostOnlyCookiePolicy, _cookie_to_http_cookie
+from .core import CookieJar, HostOnlyCookiePolicy, cookie_to_http_cookie
 
 
 class ScopedRequestsCookieJar(RequestsCookieJar):
@@ -17,7 +17,7 @@ def to_requests_jar(jar: CookieJar) -> RequestsCookieJar:
     """Convert a canonical :class:`CookieJar` to a scoped requests jar."""
     result = ScopedRequestsCookieJar()
     for cookie in jar:
-        result.set_cookie(_cookie_to_http_cookie(cookie))
+        result.set_cookie(cookie_to_http_cookie(cookie))
     return result
 
 

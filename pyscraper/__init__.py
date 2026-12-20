@@ -1,8 +1,8 @@
 from importlib.metadata import PackageNotFoundError, version
 
 from .constants import HEADERS
-from .cookie_store import UnsupportedCookieSessionError, apply_cookie_jar
 from .cookies import Cookie, CookieJar
+from .cookies.session_store import UnsupportedCookieSessionError, apply_cookie_jar
 from .errors import PyscraperError
 from .hlsfile import HlsFile, HlsFileError
 from .webfile import (

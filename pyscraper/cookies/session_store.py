@@ -2,7 +2,7 @@ from collections.abc import Mapping
 from contextlib import nullcontext
 from http.cookiejar import CookieJar as HttpCookieJar
 
-from pyscraper.cookies import CookieJar, _cookie_to_http_cookie, coerce_cookie_jar
+from .core import CookieJar, coerce_cookie_jar, cookie_to_http_cookie
 
 
 class UnsupportedCookieSessionError(TypeError):
@@ -59,7 +59,7 @@ def _replace_http_cookie_jar(raw, cookies):
 
 
 def _write_http_cookie_jar(store, jar: CookieJar):
-    prepared = [_cookie_to_http_cookie(cookie) for cookie in jar]
+    prepared = [cookie_to_http_cookie(cookie) for cookie in jar]
     lock = getattr(store, "_cookies_lock", None)
     with lock if lock is not None else nullcontext():
         _replace_http_cookie_jar(store, prepared)
