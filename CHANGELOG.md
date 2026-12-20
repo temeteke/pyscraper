@@ -8,6 +8,44 @@ tag.
 
 ## [Unreleased]
 
+## [4.2.0]
+
+### Added
+
+- Added the optional `WebPageCurlCffi` HTTP page backend using the
+  `curl-cffi` extra (`pip install "pyscraper[curl-cffi]"`), with lazy loading
+  and an installation hint when the extra is missing. It supports
+  `impersonate=` and rejects combining `session=` with `impersonate=`.
+- Owned `WebPageCurlCffi` sessions scope cookies per request and redirect hop
+  using the canonical jar, enforce host-only, path, Secure, and expiry rules,
+  preserve response cookie attributes including HttpOnly and SameSite, and
+  strip `Authorization` / `Proxy-Authorization` on cross-origin redirects
+  following `requests` rules. Supplied sessions remain borrowed transport.
+- Added `apply_cookie_jar(session, cookies)` and
+  `UnsupportedCookieSessionError` for updating session cookies while
+  preserving scoped cookie attributes and the session's cookie container.
+- Added `HlsFile` playlist retrieval extension hooks: `_web_file_class`,
+  `_make_playlist_file()`, and `_fetch_playlist()`. `clear_cache()` now clears
+  cached properties defined anywhere in the MRO, not only on the concrete
+  class.
+
+### Changed
+
+- Reorganized the cookie implementation into the `pyscraper.cookies` package
+  with backend-specific adapters while preserving public imports.
+- Split shared HTTP session and HTTP page behavior into backend-independent
+  `HTTPSessionMixin` and `WebPageHTTPMixin` mixins; `RequestsMixin` remains
+  requests-specific and `WebPageCurlCffi` does not depend on it.
+
+### Fixed
+
+- Preserved scoped session cookie attributes when updating wrappers, jar-like
+  objects, and writable mappings, and avoided replacing external session
+  request preparation or cookie policy.
+- Prevented owned HTTP sessions from overriding impersonation headers with the
+  default User-Agent and from forwarding credentials across redirects to
+  another origin.
+
 ## [4.1.0]
 
 ### Added
