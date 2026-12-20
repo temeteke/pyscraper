@@ -11,15 +11,19 @@ current test inventory.
 pyscraper/__init__.py      Public API (exports main classes)
 pyscraper/errors.py         Common PyscraperError base for all families
 pyscraper/webpage.py       Abstract WebPage base, parser mixin, element class
+pyscraper/webpage_http.py      Shared HTTP page lifecycle mixin and reachability
 pyscraper/webpage_requests.py  requests-based backend
-pyscraper/webpage_curl.py      curl-based backend
+pyscraper/webpage_curl.py      curl subprocess backend
+pyscraper/webpage_curl_cffi.py Optional curl_cffi backend (lazy import)
 pyscraper/webpage_selenium.py  Selenium backend (Firefox/Chrome)
 pyscraper/webpage_playwright.py Playwright backend (Chromium/Firefox/WebKit)
 pyscraper/webfile.py       File downloads (range, progress, file I/O)
 pyscraper/hlsfile.py       HLS playlists, segments, FFmpeg merging
-pyscraper/requests.py      HTTP session/header management mixin
+pyscraper/http_session.py  Backend-independent session/headers/cookie mixin
+pyscraper/requests.py      requests session factory mixin and prepared scoping
 pyscraper/cookies/         Cookie model, matching, and backend adapters
   core.py                  Canonical model and stdlib conversion
+  http_headers.py          Set-Cookie parsing and cookie attribute marking
   selenium.py              Selenium cookie conversion
   playwright.py            Playwright cookie conversion
   session_store.py         Session storage adapters (jar, wrapper, mapping)
@@ -33,7 +37,17 @@ pyscraper/constants.py     Shared constants
 `WebPage` is the abstract base class (HTML fetching/parsing contract,
 XPath/CSS selectors). Each backend subclasses it:
 
-- `WebPageRequests` (`RequestsMixin`, `WebPage`) - plain HTTP via `requests`
+- `WebPageRequests` (`WebPageHTTPMixin`, `RequestsMixin`, `WebPage`) - plain
+  HTTP via `requests`
+- `WebPageCurlCffi` (`WebPageHTTPMixin`, `HTTPSessionMixin`, `WebPage`) -
+  optional curl_cffi backend with TLS
+  impersonation. `curl_cffi` is imported lazily so importing `pyscraper` and
+  using other backends work without the `curl-cffi` extra. Owned sessions
+  scope cookies per request and redirect hop using the canonical jar;
+  externally supplied sessions are borrowed transport and keep their own
+  cookie policy. Owned redirects also strip `Authorization` and
+  `Proxy-Authorization` when the origin changes, following `requests`
+  rules. `session=` and `impersonate=` are mutually exclusive.
 - `WebPageCurl` (`WebPage`) - `curl` subprocess for restricted environments
 - `WebPageSelenium` (`WebPage`, abstract) - Selenium WebDriver base with
   `profile=` / `node=` / `capabilities=` support; `WebPageSeleniumFirefox` and
@@ -51,24 +65,33 @@ validation goes through `_ensure_open()`.
 
 ### File handling
 
-- `RequestsMixin` owns the HTTP session, headers, cookies, and proxy handling.
-  Cookies are stored canonically as a `pyscraper.cookies.CookieJar`
-  (attributes such as domain/path/secure/expires/host-only are retained) and
-  converted to/from requests, Selenium and Playwright formats at the edges.
-  Response cookies are harvested back into the jar so it can be passed to a
-  later acquisition. `cookies/core.py` keeps the canonical model free of
-  backend imports; requests-specific jar conversion and prepared-request
-  scoping live in `cookies/requests_adapter.py`. A shared cookie-store adapter mutates
-  the underlying cookie jar (stdlib or compatible jar-like object) rather than flattening
-  wrapper mappings, preserving scoped attributes and same-name cookies with
-  different domains or paths. Plain mappings retain names and values only.
+- `HTTPSessionMixin` owns the backend-independent HTTP session lifecycle,
+  headers, cookies, and default User-Agent handling. `RequestsMixin` subclasses
+  it to supply a requests session factory; `WebFile`, `HlsFile`, and
+  `WebPageRequests` use `RequestsMixin`, while `WebPageCurlCffi` uses
+  `HTTPSessionMixin` directly. Cookies are stored canonically as a
+  `pyscraper.cookies.CookieJar` (attributes such as
+  domain/path/secure/expires/host-only are retained) and converted to/from
+  requests, Selenium and Playwright formats at the edges. Response cookies are
+  harvested back into the jar so it can be passed to a later acquisition.
+  `cookies/core.py` keeps the canonical model free of backend imports;
+  backend-independent Set-Cookie header parsing lives in
+  `cookies/http_headers.py`, and requests-specific jar conversion and
+  prepared-request scoping live in `cookies/requests_adapter.py`. A shared
+  cookie-store adapter mutates the underlying cookie jar (stdlib or compatible
+  jar-like object) rather than flattening wrapper mappings, preserving scoped
+  attributes and same-name cookies with different domains or paths. Plain
+  mappings retain names and values only.
   `apply_cookie_jar(session, cookies)` is the public storage-only helper.
-  Sessions created and owned by pyscraper use a requests subclass that
-  applies `HostOnlyCookiePolicy` when preparing each request. Sessions
-  supplied through `session=` are borrowed transport: pyscraper reads and
-  writes their cookies without replacing `prepare_request`, changing their
-  cookie policy, or guaranteeing outbound host-only enforcement. Callers that
-  need backend-specific outbound policy retain responsibility for it.
+  Sessions created and owned by pyscraper apply `HostOnlyCookiePolicy` when
+  preparing each request (requests) or scope the canonical jar per request
+  and redirect hop (curl_cffi). Owned curl_cffi sessions also avoid injecting
+  the default User-Agent when `impersonate=` is active so impersonation
+  headers are not overridden. Sessions supplied through `session=` are
+  borrowed transport: pyscraper reads and writes their cookies without
+  replacing `prepare_request`, changing their cookie policy, or guaranteeing
+  outbound host-only enforcement. Callers that need backend-specific outbound
+  policy retain responsibility for it.
 - `WebFile` (`WebFileMixin`, `RequestsMixin`, `FileIOBase`) handles
   downloads with range requests, progress callbacks, and seek support.
 - `HlsFile` (`HlsFileMixin`, `RequestsMixin`, `FileIOBase`) reuses the
@@ -192,11 +215,14 @@ that `WebPageWebDriverError` is now an alias of the unified generic
   original cause is preserved via `__cause__` and the message is kept
   (`raise X(e) from e`).
 - HTTP backends translate connection failures into `WebPageConnectionError`
-  (`WebPageRequests`, `WebPageCurl`) without changing success semantics:
-  `WebPageRequests` still has no `raise_for_status`, so non-2xx responses
-  remain successful fetches. Invalid URLs and redirect loops are wrapped
-  too, so no `except ValueError` is needed for fetch failures. Curl
-  decode failures surface as `WebPageError`.
+  (`WebPageRequests`, `WebPageCurlCffi`, `WebPageCurl`) without changing
+  success semantics: the HTTP page backends still have no `raise_for_status`,
+  so non-2xx responses remain successful fetches. Invalid URLs and redirect
+  loops are wrapped too, so no `except ValueError` is needed for fetch
+  failures. `WebPageCurlCffi` maps curl_cffi connection/proxy failures to
+  `WebPageConnectionError`, timeouts to `WebPageTimeoutError`, and other
+  request failures to `WebPageError`. Curl decode failures surface as
+  `WebPageError`.
 - `WebFile` maps `requests` / `urllib3` residue to `WebFile*` errors the
   same way. It declares `urllib3>=2.8.0,<3` directly: 2.8.0 is the first
   release with every published advisory fixed, 1.26 is EOL, and the
@@ -234,17 +260,17 @@ that `WebPageWebDriverError` is now an alias of the unified generic
   raises `HlsFileError` (HTTP failures such as 404 still surface as the
   inner `WebFile*` error). Segment download failures propagate as
   `WebFile*` errors carrying their own `status_code`.
-- `WebPageRequests.exists()` is the page-family reachability check: it
-  uses a GET when the page is not open (and closes it again), leaves an
-  already-open response intact, returns `True` for 2xx/3xx and `False`
-  for 4xx, raises `WebPageError` with `status_code` for 5xx, and lets
-  connection/timeout failures propagate. This mirrors
-  `WebFile.exists()` (4xx only maps to `False`; other failures surface).
-  It is a reachability check, not a validity check. `WebPageSelenium*`,
-  `WebPagePlaywright*`, and `WebPageCurl` do not expose an HTTP status,
-  so they intentionally have no `exists()`; inspect the expected content
-  instead. `WebFile.exists()` / `HlsFile.exists()` keep their own
-  contract (first resource only, 4xx maps to `False`).
+- `WebPageRequests.exists()` and `WebPageCurlCffi.exists()` are the
+  page-family reachability checks: they use a GET when the page is not open
+  (and close it again), leave an already-open response intact, return
+  `True` for 2xx/3xx and `False` for 4xx, raise `WebPageError` with
+  `status_code` for 5xx, and let connection/timeout failures propagate. This
+  mirrors `WebFile.exists()` (4xx only maps to `False`; other failures
+  surface). They are reachability checks, not validity checks.
+  `WebPageSelenium*`, `WebPagePlaywright*`, and `WebPageCurl` do not expose
+  an HTTP status, so they intentionally have no `exists()`; inspect the
+  expected content instead. `WebFile.exists()` / `HlsFile.exists()` keep
+  their own contract (first resource only, 4xx maps to `False`).
 - HTTP-origin failures carry `status_code` on the exception (client and
   server errors). Non-HTTP failures (browser interaction, connection
   errors, timeouts, HLS-level errors) leave it as `None`.

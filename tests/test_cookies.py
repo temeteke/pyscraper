@@ -786,7 +786,7 @@ class TestRequestsIntegration:
     def test_http_only_redirect_and_multiple_paths(self):
         from types import SimpleNamespace
 
-        from pyscraper.requests import _mark_httponly_from_response
+        from pyscraper.cookies.http_headers import _mark_cookie_attributes_from_response
 
         class RawHeaders:
             def __init__(self, values):
@@ -825,7 +825,7 @@ class TestRequestsIntegration:
         response = SimpleNamespace(
             history=history, url=final.url, headers=final.headers, raw=final.raw
         )
-        _mark_httponly_from_response(response, jar)
+        _mark_cookie_attributes_from_response(response, jar)
 
         by_path = {cookie.path: cookie for cookie in jar}
         assert "HttpOnly" not in by_path["/"]._rest
@@ -834,7 +834,7 @@ class TestRequestsIntegration:
     def test_http_only_host_only_parent_not_marked(self):
         from types import SimpleNamespace
 
-        from pyscraper.requests import _mark_httponly_from_response
+        from pyscraper.cookies.http_headers import _mark_cookie_attributes_from_response
 
         jar = RequestsCookieJar()
         parent = create_cookie("s", "1", domain="example.com", path="/")
@@ -846,13 +846,13 @@ class TestRequestsIntegration:
             headers={"Set-Cookie": "s=1; Path=/; HttpOnly"},
             raw=None,
         )
-        _mark_httponly_from_response(response, jar)
+        _mark_cookie_attributes_from_response(response, jar)
         assert parent._rest.get("HttpOnly") is not True
 
     def test_http_only_marking_resolves_wrapped_jar(self):
         from types import SimpleNamespace
 
-        from pyscraper.requests import _mark_httponly_from_response
+        from pyscraper.cookies.http_headers import _mark_cookie_attributes_from_response
 
         raw_jar = HttpCookieJar()
         cookie = create_cookie("s", "1", domain="example.com", path="/")
@@ -866,7 +866,7 @@ class TestRequestsIntegration:
             raw=None,
         )
 
-        _mark_httponly_from_response(response, wrapper)
+        _mark_cookie_attributes_from_response(response, wrapper)
 
         assert cookie._rest.get("HttpOnly") is True
 
@@ -1378,3 +1378,44 @@ def test_cookie_core_has_no_backend_imports():
             imported.add(node.module.split(".")[0])
 
     assert imported.isdisjoint(forbidden)
+
+
+@pytest.mark.parametrize(
+    "module_name",
+    ["pyscraper.http_session", "pyscraper.cookies.http_headers"],
+)
+def test_generic_http_modules_have_no_backend_imports(module_name):
+    import ast
+    import importlib
+    from pathlib import Path
+
+    module = importlib.import_module(module_name)
+    tree = ast.parse(Path(module.__file__).read_text())
+    forbidden = {"requests", "selenium", "playwright", "curl_cffi"}
+    imported = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            imported.add(node.module.split(".")[0])
+
+    assert imported.isdisjoint(forbidden)
+
+
+def test_curl_cffi_backend_does_not_import_requests():
+    import ast
+    from pathlib import Path
+
+    import pyscraper.webpage_curl_cffi as backend
+
+    tree = ast.parse(Path(backend.__file__).read_text())
+    imported_modules = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported_modules.extend(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            imported_modules.append(node.module)
+
+    assert not any(
+        name == "requests" or name.startswith("pyscraper.requests") for name in imported_modules
+    )

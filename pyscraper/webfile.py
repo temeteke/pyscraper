@@ -11,8 +11,9 @@ import urllib3.exceptions
 from tqdm import tqdm
 
 from pyscraper.cookies.core import CookieInput
+from pyscraper.cookies.http_headers import _mark_cookie_attributes_from_response
 from pyscraper.errors import PyscraperError
-from pyscraper.requests import RequestsMixin, _mark_httponly_from_response
+from pyscraper.requests import RequestsMixin
 from pyscraper.utils import get_filename_from_url
 
 logger = logging.getLogger(__name__)
@@ -456,7 +457,7 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
             raise WebFileError(e) from e
 
         self.logger.debug("Response Headers: " + str(self.response.headers))
-        _mark_httponly_from_response(self.response, self.session.cookies)
+        _mark_cookie_attributes_from_response(self.response, self.session.cookies)
 
         try:
             self.response.raise_for_status()

@@ -25,6 +25,7 @@ from .webpage import (
     WebPageWebDriverError,
 )
 from .webpage_curl import WebPageCurl
+from .webpage_curl_cffi import WebPageCurlCffi
 from .webpage_playwright import (
     CaptureSession,
     RequestEntry,
@@ -58,6 +59,7 @@ __all__ = [
     "WebPageFirefox",
     "WebPageChrome",
     "WebPageCurl",
+    "WebPageCurlCffi",
     "WebPagePlaywrightChromium",
     "WebPagePlaywrightFirefox",
     "WebPagePlaywrightWebKit",
