@@ -574,12 +574,33 @@ class RecordingAdapter(BaseAdapter):
         pass
 
 
-def _session_with_adapter(adapter):
-    session = requests.Session()
+def _session_with_adapter(adapter, *, scoped=False):
+    if scoped:
+        from pyscraper.requests import _PyscraperRequestsSession
+
+        session = _PyscraperRequestsSession()
+    else:
+        session = requests.Session()
     session.mount("https://", adapter)
     session.mount("http://", adapter)
     adapter.session = session
     return session
+
+
+class _StructuralJar:
+    """Non-subclass cookie jar exposing the stdlib jar operations."""
+
+    def __init__(self, inner=None):
+        self._inner = inner or HttpCookieJar()
+
+    def __iter__(self):
+        return iter(self._inner)
+
+    def clear(self, *args, **kwargs):
+        return self._inner.clear(*args, **kwargs)
+
+    def set_cookie(self, cookie):
+        return self._inner.set_cookie(cookie)
 
 
 @pytest.mark.no_mock_http
@@ -595,7 +616,7 @@ class TestRequestsIntegration:
         )
 
         adapter = RecordingAdapter()
-        session = _session_with_adapter(adapter)
+        session = _session_with_adapter(adapter, scoped=True)
         with WebFile("https://example.com/public", cookies=jar, session=session) as wf:
             wf.read()
         header = adapter.calls[0][1]
@@ -612,7 +633,7 @@ class TestRequestsIntegration:
             ]
         )
         adapter = RecordingAdapter()
-        session = _session_with_adapter(adapter)
+        session = _session_with_adapter(adapter, scoped=True)
 
         with WebFile("https://example.com/", cookies=jar, session=session) as wf:
             wf.read()
@@ -646,7 +667,7 @@ class TestRequestsIntegration:
             ]
         )
         adapter = RedirectAdapter()
-        session = _session_with_adapter(adapter)
+        session = _session_with_adapter(adapter, scoped=True)
         with WebFile("https://example.com/", cookies=jar, session=session) as wf:
             wf.read()
         assert adapter.calls[0][0] == "https://example.com/"
@@ -663,7 +684,7 @@ class TestRequestsIntegration:
         )
 
         adapter = RecordingAdapter()
-        session = _session_with_adapter(adapter)
+        session = _session_with_adapter(adapter, scoped=True)
         with WebFile("http://example.com/admin/x", cookies=jar, session=session) as wf:
             wf.read()
         header = adapter.calls[0][1]
@@ -673,7 +694,7 @@ class TestRequestsIntegration:
 
     def test_ipv6_localhost_and_trailing_dot_hosts(self):
         adapter = RecordingAdapter()
-        session = _session_with_adapter(adapter)
+        session = _session_with_adapter(adapter, scoped=True)
 
         jar = CookieJar(
             [
@@ -699,12 +720,12 @@ class TestRequestsIntegration:
             wf.read()
         assert adapter.calls[-1][1] == "example=v"
 
-    def test_external_session_prepare_request_is_restored(self):
+    def test_external_session_prepare_request_is_not_modified(self):
         adapter = RecordingAdapter()
         session = _session_with_adapter(adapter)
         assert "prepare_request" not in session.__dict__
         with WebFile("https://example.com/", session=session) as wf:
-            assert "prepare_request" in session.__dict__
+            assert "prepare_request" not in session.__dict__
             wf.read()
         assert "prepare_request" not in session.__dict__
 
@@ -828,6 +849,27 @@ class TestRequestsIntegration:
         _mark_httponly_from_response(response, jar)
         assert parent._rest.get("HttpOnly") is not True
 
+    def test_http_only_marking_resolves_wrapped_jar(self):
+        from types import SimpleNamespace
+
+        from pyscraper.requests import _mark_httponly_from_response
+
+        raw_jar = HttpCookieJar()
+        cookie = create_cookie("s", "1", domain="example.com", path="/")
+        cookie.domain_specified = False
+        raw_jar.set_cookie(cookie)
+        wrapper = SimpleNamespace(jar=_StructuralJar(raw_jar))
+        response = SimpleNamespace(
+            history=[],
+            url="https://example.com/",
+            headers={"Set-Cookie": "s=1; Path=/; HttpOnly"},
+            raw=None,
+        )
+
+        _mark_httponly_from_response(response, wrapper)
+
+        assert cookie._rest.get("HttpOnly") is True
+
     def test_headers_setter_keeps_bound_external_session(self):
         adapter = RecordingAdapter()
         session = _session_with_adapter(adapter)
@@ -867,7 +909,6 @@ class TestRequestsIntegration:
             wf.open()
         assert wf.session is None
         assert wf._owned_session is None
-        assert wf._cookie_policy_session is None
 
     def test_live_view_writes_are_synced_to_open_session(self):
         adapter = RecordingAdapter()
@@ -895,36 +936,6 @@ class TestRequestsIntegration:
         with pytest.raises(WebFileConnectionError):
             WebFile("https://example.com/", session=session).open()
         assert "prepare_request" not in session.__dict__
-
-    def test_shared_session_policy_reference_counting(self):
-        from pyscraper.requests import (
-            _install_scoped_cookie_policy,
-            _uninstall_scoped_cookie_policy,
-        )
-
-        session = requests.Session()
-        assert _install_scoped_cookie_policy(session)
-        assert _install_scoped_cookie_policy(session)
-        _uninstall_scoped_cookie_policy(session)
-        assert "prepare_request" in session.__dict__
-        _uninstall_scoped_cookie_policy(session)
-        assert "prepare_request" not in session.__dict__
-
-    def test_uninstall_does_not_overwrite_external_prepare_request(self):
-        from pyscraper.requests import (
-            _install_scoped_cookie_policy,
-            _uninstall_scoped_cookie_policy,
-        )
-
-        session = requests.Session()
-        _install_scoped_cookie_policy(session)
-
-        def custom_prepare(request):
-            return request
-
-        session.prepare_request = custom_prepare
-        _uninstall_scoped_cookie_policy(session)
-        assert session.prepare_request is custom_prepare
 
     def test_close_session_before_bind_does_not_overwrite_jar(self):
         session = requests.Session()
@@ -1023,3 +1034,320 @@ class TestRequestsIntegration:
         page.cookies = {"b": "2"}
         assert page.cookie_jar.get_dict() == {"b": "2"}
         assert page.cookie_jar.for_url("https://other.com/").get_dict() == {"b": "2"}
+
+
+class _CurlCookieWrapper(dict):
+    """Structural stand-in for curl_cffi's mapping facade over ``.jar``."""
+
+    def __init__(self, jar=None):
+        super().__init__()
+        self.jar = jar or HttpCookieJar()
+        self.mapping_calls = []
+
+    def __getitem__(self, key):
+        return self.jar._find_no_duplicates(key).value
+
+    def __iter__(self):
+        return iter({cookie.name for cookie in self.jar})
+
+    def __len__(self):
+        return len({cookie.name for cookie in self.jar})
+
+    def clear(self):
+        self.mapping_calls.append("clear")
+        super().clear()
+
+    def update(self, *args, **kwargs):
+        self.mapping_calls.append("update")
+        return super().update(*args, **kwargs)
+
+
+class _CurlLikeSession:
+    def __init__(self, cookies):
+        self.cookies = cookies
+        self.headers = {}
+        self.closed = False
+
+    def close(self):
+        self.closed = True
+
+
+def _scoped_curl_cookies():
+    from pyscraper.cookies import _cookie_to_http_cookie
+
+    jar = CookieJar(
+        [
+            _cookie(
+                "sid",
+                "host",
+                domain="example.com",
+                path="/app",
+                secure=True,
+                expires=4102444800,
+            ),
+            _cookie("sid", "sub", domain="sub.example.com", path="/app"),
+        ]
+    )
+    raw = HttpCookieJar()
+    for cookie in jar:
+        raw.set_cookie(_cookie_to_http_cookie(cookie))
+    return _CurlCookieWrapper(raw), jar
+
+
+class TestCurlCompatibleSessionCookies:
+    def test_open_session_preserves_scoped_attributes_and_container(self):
+        wrapper, original = _scoped_curl_cookies()
+        raw_jar = wrapper.jar
+        session = _CurlLikeSession(wrapper)
+        page = WebPageRequests("https://example.com/", session=session)
+
+        page.open_session()
+
+        cookies = list(page.cookie_jar)
+        assert [(c.name, c.domain, c.path) for c in cookies] == [
+            ("sid", "example.com", "/app"),
+            ("sid", "sub.example.com", "/app"),
+        ]
+        host_cookie = next(c for c in cookies if c.domain == "example.com")
+        assert host_cookie.value == "host"
+        assert host_cookie.secure is True
+        assert host_cookie.expires == 4102444800
+        assert session.cookies is wrapper
+        assert session.cookies.jar is raw_jar
+        assert wrapper.mapping_calls == []
+
+        page.close_session()
+
+        assert session.cookies is wrapper
+        assert session.cookies.jar is raw_jar
+        assert wrapper.mapping_calls == []
+        assert [
+            (c.name, c.domain, c.path, c.value) for c in CookieJar.from_http_cookiejar(raw_jar)
+        ] == [
+            ("sid", "example.com", "/app", "host"),
+            ("sid", "sub.example.com", "/app", "sub"),
+        ]
+
+    def test_cookie_view_updates_preserve_scoped_curl_cookies(self):
+        wrapper, _ = _scoped_curl_cookies()
+        raw_jar = wrapper.jar
+        session = _CurlLikeSession(wrapper)
+        page = WebPageRequests("https://example.com/", session=session)
+        page.open_session()
+
+        view = page.request_cookies
+        view["sid"] = "updated"
+        view["extra"] = "yes"
+
+        assert page.request_cookies == {"sid": "updated", "extra": "yes"}
+        stored = [
+            (c.name, c.value, c.domain, c.path, c.secure, c.expires)
+            for c in CookieJar.from_http_cookiejar(raw_jar)
+        ]
+        assert stored == [
+            ("sid", "updated", "example.com", "/app", True, 4102444800),
+            ("sid", "updated", "sub.example.com", "/app", False, None),
+            ("extra", "yes", None, "/", False, None),
+        ]
+        assert session.cookies is wrapper
+        assert session.cookies.jar is raw_jar
+        assert wrapper.mapping_calls == []
+        page.close_session()
+
+    def test_structural_jar_without_subclass_preserves_attributes(self):
+        wrapper, _ = _scoped_curl_cookies()
+        wrapper.jar = _StructuralJar(wrapper.jar)
+        session = _CurlLikeSession(wrapper)
+        page = WebPageRequests("https://example.com/", session=session)
+
+        page.open_session()
+        cookies = [(c.name, c.domain, c.path, c.secure) for c in page.cookie_jar]
+        page.close_session()
+
+        assert cookies == [
+            ("sid", "example.com", "/app", True),
+            ("sid", "sub.example.com", "/app", False),
+        ]
+        assert wrapper.mapping_calls == []
+
+    def test_webfile_open_session_preserves_curl_cookie_attributes(self):
+        wrapper, _ = _scoped_curl_cookies()
+        session = _CurlLikeSession(wrapper)
+
+        wf = WebFile("https://example.com/", session=session)
+        wf.open_session()
+        cookies = [(c.name, c.domain, c.path, c.secure) for c in wf.cookie_jar]
+        wf.close_session()
+
+        assert cookies == [
+            ("sid", "example.com", "/app", True),
+            ("sid", "sub.example.com", "/app", False),
+        ]
+        assert session.cookies is wrapper
+        assert wrapper.mapping_calls == []
+
+
+class TestSessionCookiePolicy:
+    def test_apply_cookie_jar_preserves_requests_attributes_and_identity(self):
+        from pyscraper import apply_cookie_jar
+
+        session = requests.Session()
+        raw_jar = session.cookies
+        source = CookieJar(
+            [
+                _cookie("sid", "1", domain="example.com", path="/a", secure=True),
+                _cookie("sid", "2", domain="sub.example.com", path="/b"),
+            ]
+        )
+
+        result = apply_cookie_jar(session, source)
+
+        assert session.cookies is raw_jar
+        assert [(c.name, c.domain, c.path, c.secure) for c in result] == [
+            ("sid", "example.com", "/a", True),
+            ("sid", "sub.example.com", "/b", False),
+        ]
+        assert [(c.domain, c.path, c.secure) for c in session.cookies] == [
+            ("example.com", "/a", True),
+            ("sub.example.com", "/b", False),
+        ]
+
+    def test_requests_cookie_view_updates_preserve_scoped_attributes(self):
+        session = requests.Session()
+        raw_jar = session.cookies
+        page = WebPageRequests(
+            "https://example.com/",
+            cookies=CookieJar(
+                [
+                    _cookie("sid", "1", domain="example.com", path="/app", secure=True),
+                    _cookie("sid", "2", domain="sub.example.com", path="/app"),
+                ]
+            ),
+            session=session,
+        )
+        page.open_session()
+        view = page.request_cookies
+        view["sid"] = "updated"
+
+        stored = [
+            (c.name, c.value, c.domain, c.path, c.secure)
+            for c in CookieJar.from_http_cookiejar(raw_jar)
+        ]
+        page.close_session()
+
+        assert stored == [
+            ("sid", "updated", "example.com", "/app", True),
+            ("sid", "updated", "sub.example.com", "/app", False),
+        ]
+        assert session.cookies is raw_jar
+
+    def test_owned_session_applies_host_only_policy(self):
+        page = WebPageRequests(
+            "https://example.com/app",
+            cookies=CookieJar(
+                [
+                    _cookie("host", "1", domain="example.com", path="/app"),
+                    _cookie("sub", "2", domain="sub.example.com", path="/app"),
+                    _cookie("secure", "3", domain="example.com", path="/", secure=True),
+                ]
+            ),
+        )
+        page.open_session()
+
+        prepared = page.session.prepare_request(requests.Request("GET", "http://example.com/app"))
+        header = prepared.headers["Cookie"]
+        page.close_session()
+
+        assert "host=1" in header
+        assert "sub=2" not in header
+        assert "secure=3" not in header
+
+    def test_external_wrapper_and_policy_are_not_modified(self):
+        session = requests.Session()
+        original_policy = session.cookies._policy
+
+        def custom_prepare(request):
+            return requests.Session().prepare_request(request)
+
+        session.prepare_request = custom_prepare
+        page = WebPageRequests("https://example.com/", session=session)
+        page.open_session()
+
+        assert session.prepare_request is custom_prepare
+        assert session.cookies._policy is original_policy
+        page.close_session()
+        assert session.prepare_request is custom_prepare
+        assert session.cookies._policy is original_policy
+
+    def test_unsupported_session_is_rejected_by_apply(self):
+        from pyscraper import UnsupportedCookieSessionError, apply_cookie_jar
+
+        class Unsupported:
+            cookies = None
+
+        with pytest.raises(UnsupportedCookieSessionError):
+            apply_cookie_jar(Unsupported(), {"a": "1"})
+
+    def test_read_only_mapping_is_not_replaced_by_apply(self):
+        from collections.abc import Mapping
+
+        from pyscraper import UnsupportedCookieSessionError, apply_cookie_jar
+
+        class ReadOnlyMapping(Mapping):
+            def __init__(self, values):
+                self._values = values
+
+            def __getitem__(self, key):
+                return self._values[key]
+
+            def __iter__(self):
+                return iter(self._values)
+
+            def __len__(self):
+                return len(self._values)
+
+        session = requests.Session()
+        original = ReadOnlyMapping({"old": "1"})
+        session.cookies = original
+
+        with pytest.raises(UnsupportedCookieSessionError):
+            apply_cookie_jar(session, {"new": "2"})
+
+        assert session.cookies is original
+
+
+def test_curl_cffi_session_cookie_attributes_are_preserved():
+    curl_requests = pytest.importorskip("curl_cffi.requests")
+    jar = CookieJar(
+        [
+            _cookie(
+                "sid",
+                "host",
+                domain="example.com",
+                path="/app",
+                secure=True,
+                expires=4102444800,
+            ),
+            _cookie("sid", "sub", domain="sub.example.com", path="/app"),
+        ]
+    )
+    session = curl_requests.Session()
+    session.cookies = jar.to_requests_jar()
+    wp = WebPageRequests("https://example.com/", session=session)
+
+    wp.open_session()
+    cookies = list(wp.cookie_jar)
+    wp.close_session()
+
+    assert [(c.name, c.domain, c.path, c.secure, c.expires) for c in cookies] == [
+        ("sid", "example.com", "/app", True, 4102444800),
+        ("sid", "sub.example.com", "/app", False, None),
+    ]
+    assert session.cookies is not None
+
+
+def test_legacy_scoped_requests_cookie_jar_import():
+    from pyscraper.cookies import ScopedRequestsCookieJar as legacy
+    from pyscraper.requests_cookies import ScopedRequestsCookieJar as current
+
+    assert legacy is current

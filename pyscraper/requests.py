@@ -1,78 +1,30 @@
 import logging
 import re
-from collections.abc import Mapping
 from contextlib import nullcontext
 from functools import lru_cache
-from http.cookiejar import CookieJar as HttpCookieJar
 from threading import RLock
 from urllib.parse import urlsplit
 
 import requests
 from fake_useragent import UserAgent
-from requests.sessions import Session as RequestsSession
 
+from pyscraper.cookie_store import (
+    read_session_cookie_jar,
+    resolve_http_cookie_jar,
+    transform_session_cookie_jar,
+    write_session_cookie_jar,
+)
 from pyscraper.cookies import (
     CookieDict,
     CookieInput,
     CookieJar,
-    ScopedRequestsCookieJar,
-    _cookie_to_http_cookie,
     _default_cookie_path,
     _normalize_host,
     coerce_cookie_jar,
 )
+from pyscraper.requests_cookies import _scope_prepared_cookies
 
 logger = logging.getLogger(__name__)
-
-
-def _scope_prepared_cookies(prepared, keep_existing_header=False):
-    source = getattr(prepared, "_cookies", None)
-    if source is None:
-        return
-    scoped = ScopedRequestsCookieJar()
-    lock = getattr(source, "_cookies_lock", None)
-    with lock if lock is not None else nullcontext():
-        cookies = list(source)
-    for cookie in cookies:
-        scoped.set_cookie(cookie)
-    prepared._cookies = scoped
-    if not keep_existing_header:
-        prepared.headers.pop("Cookie", None)
-        prepared.prepare_cookies(scoped)
-
-
-def _replace_http_cookie_jar(raw, cookies):
-    old = list(raw)
-    try:
-        raw.clear()
-        for cookie in cookies:
-            raw.set_cookie(cookie)
-    except Exception:
-        raw.clear()
-        for cookie in old:
-            raw.set_cookie(cookie)
-        raise
-
-
-def _write_cookie_jar_to_session(session, jar: CookieJar):
-    raw = getattr(session, "cookies", None)
-    if isinstance(raw, HttpCookieJar):
-        prepared = [_cookie_to_http_cookie(cookie) for cookie in jar]
-        lock = getattr(raw, "_cookies_lock", None)
-        with lock if lock is not None else nullcontext():
-            _replace_http_cookie_jar(raw, prepared)
-    elif isinstance(raw, Mapping):
-        if hasattr(raw, "clear") and hasattr(raw, "update"):
-            old = dict(raw)
-            try:
-                raw.clear()
-                raw.update(jar.get_dict())
-            except Exception:
-                raw.clear()
-                raw.update(old)
-                raise
-        else:
-            session.cookies = jar.to_requests_jar()
 
 
 def _get_set_cookie_headers(response):
@@ -134,7 +86,8 @@ def _cookie_values_equal(left, right):
 
 
 def _mark_httponly_from_response(response, jar):
-    if response is None or not isinstance(jar, HttpCookieJar):
+    jar = resolve_http_cookie_jar(jar)
+    if response is None or jar is None:
         return
     history = getattr(response, "history", None)
     if not isinstance(history, (list, tuple)):
@@ -191,63 +144,20 @@ def _mark_httponly_from_response(response, jar):
                         rest.pop("HttpOnly", None)
 
 
-def _install_scoped_cookie_policy(session):
-    if not isinstance(session, RequestsSession):
-        return False
-    lock = getattr(session, "_pyscraper_cookie_policy_lock", None)
-    if lock is None:
-        lock = RLock()
-        session._pyscraper_cookie_policy_lock = lock
-    with lock:
-        if getattr(session, "_pyscraper_scoped_cookie_policy", False):
-            session._pyscraper_scoped_cookie_users += 1
-            return True
-        original_prepare_request = session.prepare_request
+class _PyscraperRequestsSession(requests.Session):
+    """requests session owned by pyscraper with scoped cookie preparation."""
 
-        def prepare_request(request):
-            keep_header = any(str(key).lower() == "cookie" for key in request.headers) or any(
-                str(key).lower() == "cookie" for key in session.headers
-            )
-            prepared = original_prepare_request(request)
-            _scope_prepared_cookies(prepared, keep_existing_header=keep_header)
-            return prepared
-
-        session._pyscraper_scoped_cookie_policy = True
-        session._pyscraper_scoped_cookie_users = 1
-        session._pyscraper_had_prepare_request = "prepare_request" in session.__dict__
-        session._pyscraper_original_prepare_request = session.__dict__.get("prepare_request")
-        session._pyscraper_prepare_request_wrapper = prepare_request
-        session.prepare_request = prepare_request
-        return True
+    def prepare_request(self, request):
+        keep_header = any(
+            str(key).lower() == "cookie" for key in getattr(request, "headers", ())
+        ) or any(str(key).lower() == "cookie" for key in self.headers)
+        prepared = super().prepare_request(request)
+        _scope_prepared_cookies(prepared, keep_existing_header=keep_header)
+        return prepared
 
 
-def _uninstall_scoped_cookie_policy(session):
-    if not isinstance(session, RequestsSession):
-        return
-    lock = getattr(session, "_pyscraper_cookie_policy_lock", None)
-    if lock is None:
-        return
-    with lock:
-        if not getattr(session, "_pyscraper_scoped_cookie_policy", False):
-            return
-        users = getattr(session, "_pyscraper_scoped_cookie_users", 1) - 1
-        if users > 0:
-            session._pyscraper_scoped_cookie_users = users
-            return
-        wrapper = getattr(session, "_pyscraper_prepare_request_wrapper", None)
-        if session.__dict__.get("prepare_request") is wrapper:
-            if getattr(session, "_pyscraper_had_prepare_request", False):
-                session.prepare_request = session._pyscraper_original_prepare_request
-            else:
-                session.__dict__.pop("prepare_request", None)
-        for name in (
-            "_pyscraper_scoped_cookie_policy",
-            "_pyscraper_scoped_cookie_users",
-            "_pyscraper_had_prepare_request",
-            "_pyscraper_original_prepare_request",
-            "_pyscraper_prepare_request_wrapper",
-        ):
-            session.__dict__.pop(name, None)
+def _create_requests_session():
+    return _PyscraperRequestsSession()
 
 
 @lru_cache(maxsize=8)
@@ -270,7 +180,6 @@ class RequestsMixin:
     def _init_cookies(self, cookies: CookieInput = None):
         self._cookie_jar = coerce_cookie_jar(cookies)
         self._cookie_session = None
-        self._cookie_policy_session = None
         self._owned_session = None
         self._cookie_lock = RLock()
 
@@ -281,8 +190,6 @@ class RequestsMixin:
             self._cookie_lock = RLock()
         if not hasattr(self, "_cookie_session"):
             self._cookie_session = None
-        if not hasattr(self, "_cookie_policy_session"):
-            self._cookie_policy_session = None
         if not hasattr(self, "_owned_session"):
             self._owned_session = None
 
@@ -297,52 +204,31 @@ class RequestsMixin:
 
     @staticmethod
     def _cookies_from_session(session):
-        raw = getattr(session, "cookies", None)
-        if isinstance(raw, HttpCookieJar):
-            lock = getattr(raw, "_cookies_lock", None)
-            with lock if lock is not None else nullcontext():
-                return CookieJar.from_http_cookiejar(raw)
-        if isinstance(raw, Mapping):
-            return CookieJar.from_mapping(raw)
-        return None
+        return read_session_cookie_jar(session)
 
     def _bind_session_cookies(self):
         """Merge the object's jar with a newly attached session's cookies."""
         self._ensure_cookie_state()
         session = self.session
-        raw = getattr(session, "cookies", None)
 
-        if isinstance(raw, HttpCookieJar):
-            lock = getattr(raw, "_cookies_lock", None)
-            with lock if lock is not None else nullcontext():
-                merged = CookieJar.from_http_cookiejar(raw)
-                unscoped_names = {
-                    cookie.name for cookie in self._cookie_jar if cookie.domain is None
-                }
-                for name in unscoped_names:
-                    merged.delete_name(name)
-                for cookie in self._cookie_jar:
-                    merged.add(cookie)
-                prepared = [_cookie_to_http_cookie(cookie) for cookie in merged]
-                _replace_http_cookie_jar(raw, prepared)
-            self._cookie_jar.replace(merged)
-        elif isinstance(raw, Mapping):
-            merged = CookieJar.from_mapping(raw)
+        def merge_into(merged):
             unscoped_names = {cookie.name for cookie in self._cookie_jar if cookie.domain is None}
             for name in unscoped_names:
                 merged.delete_name(name)
             for cookie in self._cookie_jar:
                 merged.add(cookie)
-            _write_cookie_jar_to_session(session, merged)
-            self._cookie_jar.replace(merged)
+            return merged
 
+        merged = transform_session_cookie_jar(session, merge_into)
+        if merged is not None:
+            self._cookie_jar.replace(merged)
         self._cookie_session = session
 
     def _sync_cookie_jar_to_session(self):
         session = getattr(self, "session", None)
         if session is None or getattr(self, "_cookie_session", None) is not session:
             return
-        _write_cookie_jar_to_session(session, self._cookie_jar)
+        write_session_cookie_jar(session, self._cookie_jar)
 
     def _on_cookie_view_changed(self, changed_names=None):
         self._ensure_cookie_state()
@@ -353,27 +239,17 @@ class RequestsMixin:
             if changed_names is None:
                 self._sync_cookie_jar_to_session()
                 return
-            raw = getattr(session, "cookies", None)
-            if isinstance(raw, HttpCookieJar):
-                lock = getattr(raw, "_cookies_lock", None)
-                with lock if lock is not None else nullcontext():
-                    current = CookieJar.from_http_cookiejar(raw)
-                    for name in changed_names:
-                        current.delete_name(name)
-                        for cookie in self._cookie_jar:
-                            if cookie.name == name:
-                                current.add(cookie)
-                    prepared = [_cookie_to_http_cookie(cookie) for cookie in current]
-                    _replace_http_cookie_jar(raw, prepared)
-                self._cookie_jar.replace(current)
-            elif isinstance(raw, Mapping):
-                current = CookieJar.from_mapping(raw)
+
+            def apply_changes(current):
                 for name in changed_names:
                     current.delete_name(name)
                     for cookie in self._cookie_jar:
                         if cookie.name == name:
                             current.add(cookie)
-                _write_cookie_jar_to_session(session, current)
+                return current
+
+            current = transform_session_cookie_jar(session, apply_changes)
+            if current is not None:
                 self._cookie_jar.replace(current)
 
     def _refresh_cookie_jar(self):
@@ -400,14 +276,8 @@ class RequestsMixin:
                     except Exception:
                         logger.debug("Failed to close replaced session", exc_info=True)
                     self._owned_session = None
-            if (
-                self._cookie_policy_session is not None
-                and self._cookie_policy_session is not self.session
-            ):
-                _uninstall_scoped_cookie_policy(self._cookie_policy_session)
-                self._cookie_policy_session = None
             if self.session is None:
-                self.session = requests.Session()
+                self.session = _create_requests_session()
                 self.session.headers["User-Agent"] = _get_user_agent().random
                 self._owned_session = self.session
 
@@ -415,9 +285,6 @@ class RequestsMixin:
                 self.session.headers["User-Agent"] = _get_user_agent().random
 
             self.session.headers.update(self.request_headers)
-            if self._cookie_policy_session is not self.session:
-                if _install_scoped_cookie_policy(self.session):
-                    self._cookie_policy_session = self.session
 
             if getattr(self, "_cookie_session", None) is not self.session:
                 self._bind_session_cookies()
@@ -425,33 +292,27 @@ class RequestsMixin:
     def _abort_open_session(self):
         self._ensure_cookie_state()
         with self._cookie_lock:
+            owned = self._owned_session
             try:
-                if self._cookie_policy_session is not None:
-                    _uninstall_scoped_cookie_policy(self._cookie_policy_session)
+                if self.session is not None and self.session is owned:
+                    try:
+                        self.session.close()
+                    except Exception:
+                        logger.debug("Failed to close session", exc_info=True)
+                    self.session = None
+                    owned = None
+                if owned is not None and owned is not self.session:
+                    try:
+                        owned.close()
+                    except Exception:
+                        logger.debug("Failed to close owned session", exc_info=True)
             finally:
-                self._cookie_policy_session = None
-                owned = self._owned_session
-                try:
-                    if self.session is not None and self.session is owned:
-                        try:
-                            self.session.close()
-                        except Exception:
-                            logger.debug("Failed to close session", exc_info=True)
-                        self.session = None
-                        owned = None
-                    if owned is not None and owned is not self.session:
-                        try:
-                            owned.close()
-                        except Exception:
-                            logger.debug("Failed to close owned session", exc_info=True)
-                finally:
-                    self._owned_session = None
-                    self._cookie_session = None
+                self._owned_session = None
+                self._cookie_session = None
 
     def close_session(self):
         self._ensure_cookie_state()
         with self._cookie_lock:
-            policy_session = self._cookie_policy_session
             owned = self._owned_session
             current = self.session
             if owned is not None and owned is not current:
@@ -481,9 +342,6 @@ class RequestsMixin:
                     except Exception:
                         logger.debug("Failed to close owned session", exc_info=True)
                     self.session = None
-                    if policy_session is not None:
-                        _uninstall_scoped_cookie_policy(policy_session)
-                        self._cookie_policy_session = None
                     self._cookie_session = None
                     self._owned_session = None
 

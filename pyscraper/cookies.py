@@ -19,8 +19,6 @@ from ipaddress import ip_address
 from typing import Any, Literal
 from urllib.parse import quote, urlsplit
 
-from requests.cookies import RequestsCookieJar
-
 SameSite = Literal["lax", "strict", "none"]
 
 _SAME_SITE_TO_BROWSER = {"lax": "Lax", "strict": "Strict", "none": "None"}
@@ -85,14 +83,6 @@ class HostOnlyCookiePolicy(DefaultCookiePolicy):
         )
         normalized_domain = _normalize_host(domain.lstrip("."))
         return _host_matches(normalized_domain, host, host_only)
-
-
-class ScopedRequestsCookieJar(RequestsCookieJar):
-    """Requests cookie jar using :class:`HostOnlyCookiePolicy` by default."""
-
-    def __init__(self):
-        super().__init__()
-        self.set_policy(HostOnlyCookiePolicy())
 
 
 def _normalize_same_site(value: Any) -> SameSite | None:
@@ -520,11 +510,11 @@ class CookieJar:
             jar.set_cookie(_cookie_to_http_cookie(cookie))
         return jar
 
-    def to_requests_jar(self) -> RequestsCookieJar:
-        jar = ScopedRequestsCookieJar()
-        for cookie in self:
-            jar.set_cookie(_cookie_to_http_cookie(cookie))
-        return jar
+    def to_requests_jar(self):
+        """Compatibility wrapper for the requests cookie adapter."""
+        from pyscraper.requests_cookies import to_requests_jar
+
+        return to_requests_jar(self)
 
     @classmethod
     def from_selenium(cls, cookies: Iterable[Mapping[str, Any]] | None) -> CookieJar:
@@ -832,9 +822,7 @@ class CookieDict(dict):
         return super().__repr__()
 
 
-CookieInput = (
-    CookieJar | Mapping[str, str] | RequestsCookieJar | HttpCookieJar | Iterable[Cookie] | None
-)
+CookieInput = CookieJar | Mapping[str, str] | HttpCookieJar | Iterable[Cookie] | None
 
 
 def coerce_cookie_jar(cookies: Any) -> CookieJar:
@@ -855,3 +843,12 @@ def coerce_cookie_jar(cookies: Any) -> CookieJar:
         return CookieJar(cookies)
     except TypeError as e:
         raise TypeError(f"Unsupported cookies type: {type(cookies).__name__}") from e
+
+
+def __getattr__(name):
+    """Lazily expose compatibility names moved to backend adapters."""
+    if name == "ScopedRequestsCookieJar":
+        from pyscraper.requests_cookies import ScopedRequestsCookieJar
+
+        return ScopedRequestsCookieJar
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -1,6 +1,7 @@
 from importlib.metadata import PackageNotFoundError, version
 
 from .constants import HEADERS
+from .cookie_store import UnsupportedCookieSessionError, apply_cookie_jar
 from .cookies import Cookie, CookieJar
 from .errors import PyscraperError
 from .hlsfile import HlsFile, HlsFileError
@@ -49,6 +50,8 @@ __all__ = [
     "RequestEntry",
     "Cookie",
     "CookieJar",
+    "UnsupportedCookieSessionError",
+    "apply_cookie_jar",
     "WebPageRequests",
     "WebPageSeleniumFirefox",
     "WebPageSeleniumChrome",

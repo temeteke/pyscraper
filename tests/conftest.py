@@ -603,11 +603,11 @@ def mock_external_http(
 
     # Save original Session class
     OriginalSession = requests_module.Session
+    import pyscraper.requests as pyscraper_requests
 
-    def mock_session_factory(*args, **kwargs):
-        """Create a real Session but with mocked get method."""
-        session = OriginalSession(*args, **kwargs)
+    OriginalPyscraperSession = pyscraper_requests._PyscraperRequestsSession
 
+    def install_mocked_get(session):
         def mocked_get(url, **kw):
             # Call our mock_get with access to the session instance
             return mock_get(session, url, **kw)
@@ -615,9 +615,21 @@ def mock_external_http(
         session.get = mocked_get
         return session
 
+    def mock_session_factory(*args, **kwargs):
+        """Create a real Session but with mocked get method."""
+        return install_mocked_get(OriginalSession(*args, **kwargs))
+
+    def mock_scoped_session_factory(*args, **kwargs):
+        """Keep pyscraper's owned-session subclass while mocking transport."""
+        return install_mocked_get(OriginalPyscraperSession(*args, **kwargs))
+
     # Patch Session constructor to return our wrapped sessions
     mocker.patch("requests.Session", side_effect=mock_session_factory)
     mocker.patch("pyscraper.requests.requests.Session", side_effect=mock_session_factory)
+    mocker.patch(
+        "pyscraper.requests._PyscraperRequestsSession",
+        side_effect=mock_scoped_session_factory,
+    )
 
     # Also patch the module-level requests.get (doesn't have session context)
     def module_level_get(url, **kwargs):
