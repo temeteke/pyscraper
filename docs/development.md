@@ -13,6 +13,8 @@ cd pyscraper
 
 # Install dependencies (console extra covers the base install)
 pip install -e ".[console]"
+# Optional: curl_cffi backend and its real-package integration tests
+pip install -e ".[curl-cffi]"
 pip install pytest pytest-cov pytest-mock
 
 # Run tests
@@ -70,13 +72,16 @@ the whitespace/EOF hooks because it holds binary fixtures.
 pyscraper/
 ├── pyscraper/          # Source code
 │   ├── webpage.py      # Abstract WebPage base class
+│   ├── webpage_http.py      # Shared HTTP page lifecycle mixin
 │   ├── webpage_requests.py  # requests-based backend
-│   ├── webpage_curl.py      # curl-based backend
+│   ├── webpage_curl.py      # curl subprocess backend
+│   ├── webpage_curl_cffi.py # Optional curl_cffi backend
 │   ├── webpage_selenium.py  # Selenium backend (Firefox/Chrome)
 │   ├── webpage_playwright.py  # Playwright backend (Chromium/Firefox/WebKit)
 │   ├── webfile.py      # Web file download
 │   ├── hlsfile.py      # HLS stream handling
-│   ├── requests.py     # HTTP request mixin
+│   ├── http_session.py # Backend-independent session/header/cookie mixin
+│   ├── requests.py     # requests session mixin
 │   ├── utils.py        # Utilities
 │   └── constants.py    # Shared constants
 │

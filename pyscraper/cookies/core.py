@@ -216,7 +216,7 @@ def _cookie_from_http_cookie(
     same_site = None
     for key, value in rest.items():
         normalized_key = str(key).lower()
-        if normalized_key == "httponly":
+        if normalized_key in ("httponly", "http_only"):
             http_only = value is True or str(value).strip().lower() in ("true", "1", "yes")
         elif normalized_key == "samesite":
             same_site = value

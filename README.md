@@ -19,6 +19,12 @@ To install PyScraper:
 pip install pyscraper
 ```
 
+For TLS-impersonating HTTP requests, install the optional `curl-cffi` extra:
+
+```sh
+pip install "pyscraper[curl-cffi]"
+```
+
 ## Usage
 
 ```python
@@ -28,6 +34,17 @@ with WebPageRequests("https://example.com") as web_page:
     for element in web_page.get("//a"):
         print(element.text)
 ```
+
+```python
+from pyscraper import WebPageCurlCffi
+
+with WebPageCurlCffi("https://example.com", impersonate="chrome") as web_page:
+    for element in web_page.get("//a"):
+        print(element.text)
+```
+
+`WebPageCurlCffi` raises an installation hint when the optional extra is
+missing. `session=` and `impersonate=` cannot be used together.
 
 ```python
 from pyscraper import WebPageSeleniumFirefox

@@ -67,7 +67,7 @@ Covered components (exact counts vary over time; see above):
 - WebFile (HTTP downloads, range, error handling, progress, file I/O)
 - HLSFile (stream parsing, segments, FFmpeg, cache)
 - Utils (CachedGenerator, LazyList)
-- WebPage / WebPageRequests / WebPagePlaywright (HTML, XPath, encoding, proxy)
+- WebPage / WebPageRequests / WebPageCurlCffi (fake curl_cffi module) / WebPagePlaywright (HTML, XPath, encoding, proxy)
 
 ### Tool-dependent tests
 
@@ -121,6 +121,7 @@ pytest tests/ -m "" -v
 ### Test Coverage (integration)
 
 - WebFile HTTP (real httpbin.org, range, redirect, timeout, Content-Type) — `tests/test_webfile.py::TestWebFileIntegration`
+- WebPageCurlCffi (optional `curl-cffi` extra; local server for cookie policy, redirects, attribute capture, impersonation) — `tests/test_webpage_curl_cffi.py` integration tests (skipped when `curl_cffi` is not installed)
 - WebPageCurl (real curl execution, HTML/XPath) — `tests/test_webpage.py::TestWebPageCurl` (may fail in restricted networks)
 - Selenium (Firefox/Chrome, WebDriver, JS, DOM) — `tests/test_webpage.py::TestWebPageSeleniumFirefox`, `TestWebPageSeleniumChrome`
 - Playwright (Chromium/Firefox/WebKit remote via Hub, storage_state round-trip) — `tests/test_webpage_playwright.py::TestWebPagePlaywrightIntegration`
@@ -131,6 +132,9 @@ pytest tests/ -m "" -v
 # Network connectivity
 ping httpbin.org
 ping temeteke.github.io
+
+# Optional curl_cffi backend tests
+pip install -e ".[curl-cffi]"
 
 # Curl command
 curl --version

@@ -11,6 +11,7 @@ module opts out with ``no_mock_ffmpeg``.
 
 import importlib.util
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -233,6 +234,8 @@ class TestNodeEntrypointGeometry:
         run_env = {k: v for k, v in os.environ.items() if k.startswith("PLAYWRIGHT_")}
         run_env["PATH"] = str(bindir) + os.pathsep + "/usr/bin" + os.pathsep + "/bin"
         run_env.update(env or {})
+        calls_path = tmp_path / "calls.log"
+        calls_path.unlink(missing_ok=True)
         proc = subprocess.run(
             ["sh", "-x", str(self.ENTRYPOINT)],
             env=run_env,
@@ -240,7 +243,17 @@ class TestNodeEntrypointGeometry:
             text=True,
             timeout=30,
         )
-        calls = (tmp_path / "calls.log").read_text() if (tmp_path / "calls.log").exists() else ""
+        if proc.returncode == 0:
+            # The real entrypoint backgrounds Xvfb/x11vnc and the tests
+            # stub `sleep` to exit immediately. Wait for those background
+            # stubs to record their invocations before reading the log.
+            deadline = time.monotonic() + 2
+            while time.monotonic() < deadline:
+                calls = calls_path.read_text() if calls_path.exists() else ""
+                if all(marker in calls for marker in ("Xvfb ", "x11vnc ", "python ")):
+                    break
+                time.sleep(0.01)
+        calls = calls_path.read_text() if calls_path.exists() else ""
         return proc, proc.stderr, calls
 
     def test_default_geometry(self, tmp_path, monkeypatch):
