@@ -892,7 +892,7 @@ class TestHlsFileExtensibility:
                 created.append(url)
                 self.url = url
                 self.response = None
-                self.cookie_jar = CookieJar(
+                self.cookies = CookieJar(
                     [Cookie("playlist", "set", domain="cdn.example.com", path="/base")]
                 )
 
@@ -915,10 +915,28 @@ class TestHlsFileExtensibility:
 
         assert created == [source_url]
         assert playlist.segments[0].absolute_uri == "https://cdn.example.com/base/segment.ts"
-        cookies = list(hls.cookie_jar)
+        cookies = list(hls.cookies)
         assert [(c.name, c.value, c.domain, c.path) for c in cookies] == [
             ("playlist", "set", "cdn.example.com", "/base")
         ]
+
+    def test_fetch_playlist_hook_mapping_cookies_bind_to_playlist_url(self, mocker):
+        mocker.patch("pyscraper.hlsfile.WebFile", side_effect=AssertionError("WebFile used"))
+
+        class MappingHlsFile(HlsFile):
+            def _fetch_playlist(self, url):
+                return (
+                    "#EXTM3U\n#EXTINF:1,\nsegment.ts\n#EXT-X-ENDLIST\n",
+                    url,
+                    {"mapped": "yes"},
+                )
+
+        hls = MappingHlsFile("https://source.example/list.m3u8")
+        _ = hls.m3u8_obj
+        cookie = next(iter(hls.cookies))
+        assert cookie.name == "mapped"
+        assert cookie.domain == "source.example"
+        assert cookie.host_only is True
 
     def test_fetch_playlist_hook_can_supply_cookies_without_web_file(self, mocker):
         from pyscraper import Cookie, CookieJar
@@ -941,7 +959,7 @@ class TestHlsFileExtensibility:
 
         assert FetchingHlsFile.calls == ["https://source.example/list.m3u8"]
         assert playlist.segments[0].absolute_uri == "https://cdn.example.com/list/segment.ts"
-        assert [(c.name, c.value) for c in hls.cookie_jar] == [("fetched", "yes")]
+        assert [(c.name, c.value) for c in hls.cookies] == [("fetched", "yes")]
 
     def test_clear_cache_includes_inherited_and_subclass_cached_properties(self):
         from functools import cached_property
@@ -975,7 +993,7 @@ class TestHlsFileExtensibility:
 
         class FailingPlaylistFile:
             def __init__(self, url, session=None, headers=None, cookies=None):
-                self.cookie_jar = CookieJar(
+                self.cookies = CookieJar(
                     [Cookie("failed", "yes", domain="cdn.example.com", path="/")]
                 )
 
@@ -996,7 +1014,7 @@ class TestHlsFileExtensibility:
         with pytest.raises(RuntimeError, match="playlist read failed"):
             _ = hls.m3u8_obj
 
-        assert [(c.name, c.value) for c in hls.cookie_jar] == [("failed", "yes")]
+        assert [(c.name, c.value) for c in hls.cookies] == [("failed", "yes")]
 
     def test_clear_cache_keeps_non_cache_attributes(self):
         from functools import cached_property

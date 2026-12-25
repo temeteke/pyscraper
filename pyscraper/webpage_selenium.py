@@ -5,7 +5,6 @@ import logging
 import os
 import re
 from abc import ABC
-from dataclasses import replace
 from http.client import RemoteDisconnected
 from http.cookiejar import MozillaCookieJar
 from pathlib import Path
@@ -24,11 +23,9 @@ from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 
 from pyscraper.cookies.core import (
-    CookieDict,
     CookieInput,
     CookieJar,
     coerce_cookie_jar,
-    normalize_host,
 )
 from pyscraper.webpage import (
     WebPage,
@@ -252,9 +249,6 @@ class WebPageSelenium(WebPage, ABC):
         node: str | None = None,
     ):
         self.driver = None
-        self._cookie_jar = coerce_cookie_jar(cookies)
-        self._cookie_lock = RLock()
-        self._selenium_bound_unscoped = []
         self.cookies_file = cookies_file
         self.page_load_strategy = page_load_strategy
         self.profile = resolve_profile(profile, user_data_dir)
@@ -262,6 +256,8 @@ class WebPageSelenium(WebPage, ABC):
         self.node = node
         if not url:
             url = self.DEFAULT_URL
+        self._cookie_jar = coerce_cookie_jar(cookies, url=url)
+        self._cookie_lock = RLock()
         super().__init__(url, params=params, encoding=encoding)
 
     def _create_driver(self):
@@ -319,82 +315,17 @@ class WebPageSelenium(WebPage, ABC):
         except TypeError:
             return []
 
-    @staticmethod
-    def _cookie_attrs_match(candidate, expected):
-        if candidate.domain != expected.domain:
-            return False
-        if candidate.host_only != expected.host_only:
-            return False
-        if candidate.path != expected.path:
-            return False
-        if candidate.secure != expected.secure:
-            return False
-        if candidate.http_only != expected.http_only:
-            return False
-        if expected.same_site is not None and candidate.same_site != expected.same_site:
-            return False
-        if candidate.expires is None or expected.expires is None:
-            return candidate.expires is None and expected.expires is None
-        return int(candidate.expires) == int(expected.expires)
-
     def _harvest_browser_cookies(self):
         if self.driver is None:
             return
-        browser_cookies = CookieJar.from_selenium(self._driver_cookies())
         url = self._current_url_for_cookies()
+        if not self._is_http_url(url):
+            return
+        browser_cookies = CookieJar.from_selenium(self._driver_cookies())
         # Selenium exposes cookies applicable to the current URL only; replace
         # those entries while keeping path/secure-mismatched and other hosts.
         self._cookie_jar.remove_for_url(url)
-        browser_list = list(browser_cookies)
-        handled_indices = set()
-
-        for expected in self._selenium_bound_unscoped:
-            if not expected.matches(url):
-                # Not applicable to the current URL, so Selenium cannot report
-                # whether it was deleted; keep the unscoped cookie.
-                continue
-            matched_index = None
-            for index, candidate in enumerate(browser_list):
-                if index in handled_indices:
-                    continue
-                if (
-                    candidate.name == expected.name
-                    and candidate.domain == expected.domain
-                    and candidate.host_only == expected.host_only
-                    and candidate.path == expected.path
-                ):
-                    matched_index = index
-                    break
-            if matched_index is None:
-                self._cookie_jar.remove_unscoped(expected.name, expected.path)
-                continue
-            candidate = browser_list[matched_index]
-            if self._cookie_attrs_match(candidate, expected):
-                handled_indices.add(matched_index)
-                self._cookie_jar.set_unscoped_value(expected.name, candidate.value, expected.path)
-            else:
-                # Leave the browser candidate unhandled so it is added as a
-                # scoped cookie below.
-                self._cookie_jar.remove_unscoped(expected.name, expected.path)
-
-        for index, cookie in enumerate(browser_list):
-            if index in handled_indices:
-                continue
-            self._cookie_jar.add(cookie)
-
-    def _compute_bound_unscoped(self, url):
-        parsed_url = urlsplit(url)
-        host = normalize_host(parsed_url.hostname)
-        scheme = parsed_url.scheme.lower()
-        if not host:
-            return []
-        return [
-            replace(cookie, domain=host, host_only=True)
-            for cookie in self._cookie_jar
-            if cookie.domain is None
-            and not cookie.is_expired()
-            and not (cookie.secure and scheme != "https")
-        ]
+        self._cookie_jar.update(browser_cookies)
 
     @staticmethod
     def _selenium_cookie_key(cookie):
@@ -403,72 +334,30 @@ class WebPageSelenium(WebPage, ABC):
         path = cookie.get("path", "/") if isinstance(cookie, dict) else "/"
         return (name, domain, path or "/")
 
-    def _register_bound_unscoped(self, url, present_keys=None):
-        parsed_url = urlsplit(url)
-        host = normalize_host(parsed_url.hostname)
-        if not host:
-            return
-        current_host_entries = self._compute_bound_unscoped(url)
-        if present_keys is not None:
-            current_host_entries = [
-                cookie
-                for cookie in current_host_entries
-                if self._selenium_cookie_key(
-                    {"name": cookie.name, "domain": host, "path": cookie.path}
-                )
-                in present_keys
-            ]
-        self._selenium_bound_unscoped = [
-            cookie for cookie in self._selenium_bound_unscoped if cookie.domain != host
-        ] + current_host_entries
-
-    def _sync_driver_cookies(self):
-        if self.driver is None:
-            return
-        url = self._current_url_for_cookies()
-        desired = self._cookie_jar.to_selenium_cookies(url=url)
-        desired_keys = {self._selenium_cookie_key(entry) for entry in desired}
-        present_keys = set()
-        deleted_names = set()
-        for browser_cookie in self._driver_cookies():
-            if not isinstance(browser_cookie, dict):
-                continue
-            key = self._selenium_cookie_key(browser_cookie)
-            if key not in desired_keys:
-                name = browser_cookie.get("name")
-                if name and name not in deleted_names:
-                    deleted_names.add(name)
-                    self.driver.delete_cookie(name)
-            else:
-                present_keys.add(key)
-        present_keys = {key for key in present_keys if key[0] not in deleted_names}
-        try:
-            for cookie in desired:
-                self.driver.add_cookie(cookie)
-                present_keys.add(self._selenium_cookie_key(cookie))
-        finally:
-            self._register_bound_unscoped(url, present_keys=present_keys)
-
     def _apply_driver_cookies_for_url(self, url):
-        if self.driver is None:
+        if self.driver is None or not self._is_http_url(url):
             return False
         existing_keys = {
             self._selenium_cookie_key(cookie)
             for cookie in self._driver_cookies()
             if isinstance(cookie, dict)
         }
-        present_keys = set(existing_keys)
         added_applicable = False
         for cookie in self._cookie_jar.to_selenium_cookies(url=url):
             key = self._selenium_cookie_key(cookie)
             if key in existing_keys:
                 continue
             self.driver.add_cookie(cookie)
-            present_keys.add(key)
             if CookieJar.from_selenium([cookie]).for_url(url):
                 added_applicable = True
-        self._register_bound_unscoped(url, present_keys=present_keys)
         return added_applicable
+
+    @staticmethod
+    def _is_http_url(url):
+        if not isinstance(url, str) or not url:
+            return False
+        parsed = urlsplit(url)
+        return parsed.scheme.lower() in ("http", "https") and bool(parsed.hostname)
 
     def _current_url_for_cookies(self):
         try:
@@ -480,54 +369,11 @@ class WebPageSelenium(WebPage, ABC):
         return self.request_url
 
     @property
-    def cookie_jar(self):
+    def cookies(self):
+        """Return a detached canonical copy of the current browser cookies."""
         with self._cookie_lock:
             self._harvest_browser_cookies()
             return self._cookie_jar.copy()
-
-    @cookie_jar.setter
-    def cookie_jar(self, cookies: CookieInput):
-        with self._cookie_lock:
-            new_jar = coerce_cookie_jar(cookies)
-            self._cookie_jar.replace(new_jar)
-            if self.driver is not None:
-                self._sync_driver_cookies()
-
-    def _on_cookie_view_changed(self, changed_names=None):
-        with self._cookie_lock:
-            if not changed_names:
-                return
-            if self.driver is None:
-                return
-            pending = {
-                name: [c for c in self._cookie_jar if c.name == name] for name in changed_names
-            }
-            self._harvest_browser_cookies()
-            for name, cookies in pending.items():
-                self._cookie_jar.delete_name(name)
-                for cookie in cookies:
-                    self._cookie_jar.add(cookie)
-            self._sync_driver_cookies()
-
-    @property
-    def cookies(self):
-        with self._cookie_lock:
-            self._harvest_browser_cookies()
-            return CookieDict(self._cookie_jar, on_change=self._on_cookie_view_changed)
-
-    @cookies.setter
-    def cookies(self, cookies: CookieInput):
-        self.cookie_jar = cookies
-
-    @property
-    def request_cookies(self):
-        with self._cookie_lock:
-            self._harvest_browser_cookies()
-            return CookieDict(self._cookie_jar, on_change=self._on_cookie_view_changed)
-
-    @request_cookies.setter
-    def request_cookies(self, cookies: CookieInput):
-        self.cookie_jar = cookies
 
     @property
     def user_agent(self):
@@ -547,9 +393,9 @@ class WebPageSelenium(WebPage, ABC):
             self._cookie_jar.update(file_jar)
             try:
                 url = self._current_url_for_cookies()
-                for cookie in file_jar.to_selenium_cookies(url=url):
-                    self.driver.add_cookie(cookie)
-                self._register_bound_unscoped(url)
+                if self._is_http_url(url):
+                    for cookie in file_jar.to_selenium_cookies(url=url):
+                        self.driver.add_cookie(cookie)
             except selenium.common.exceptions.WebDriverException as e:
                 raise _translate_webdriver_error(e) from e
 
@@ -601,13 +447,15 @@ class WebPageSelenium(WebPage, ABC):
     def forward(self):
         with self._cookie_lock:
             self.driver.forward()
-            self._apply_driver_cookies_for_url(self._current_url_for_cookies())
+            if self._apply_driver_cookies_for_url(self._current_url_for_cookies()):
+                self.driver.refresh()
 
     @_wrap_webdriver_errors
     def back(self):
         with self._cookie_lock:
             self.driver.back()
-            self._apply_driver_cookies_for_url(self._current_url_for_cookies())
+            if self._apply_driver_cookies_for_url(self._current_url_for_cookies()):
+                self.driver.refresh()
 
     @_wrap_webdriver_errors
     def refresh(self):
@@ -647,8 +495,9 @@ class WebPageSelenium(WebPage, ABC):
                 self.driver = self._create_driver()
                 self.driver.get(self.request_url)
                 url = self._current_url_for_cookies()
-                self._selenium_bound_unscoped = self._compute_bound_unscoped(url)
-                cookie_list = self._cookie_jar.to_selenium_cookies(url=url)
+                cookie_list = (
+                    self._cookie_jar.to_selenium_cookies(url=url) if self._is_http_url(url) else []
+                )
                 if cookie_list:
                     for cookie in cookie_list:
                         self.driver.add_cookie(cookie)
@@ -675,7 +524,6 @@ class WebPageSelenium(WebPage, ABC):
             logger.debug("Failed to clean up after open() failure", exc_info=True)
         finally:
             self.driver = None
-            self._selenium_bound_unscoped = []
 
     def _close(self, harvest=True):
         with self._cookie_lock:
@@ -693,7 +541,6 @@ class WebPageSelenium(WebPage, ABC):
                         self.driver.quit()
                     finally:
                         self.driver = None
-                        self._selenium_bound_unscoped = []
 
     def close(self):
         self._close(harvest=True)

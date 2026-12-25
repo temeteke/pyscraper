@@ -1,0 +1,597 @@
+import io
+import sys
+from types import SimpleNamespace
+
+import pytest
+import requests
+from requests.adapters import BaseAdapter
+from requests.cookies import create_cookie
+
+from pyscraper import (
+    Cookie,
+    CookieJar,
+    WebFile,
+    WebPageRequests,
+    adopt_cookie_policy,
+    create_curl_cffi_session,
+    create_requests_session,
+    mark_cookie_attributes,
+    parse_response_cookies,
+    sync_response_cookies,
+)
+
+pytestmark = pytest.mark.no_mock_http
+
+
+def _cookie(name, value="v", **kwargs):
+    kwargs.setdefault("domain", "example.com")
+    return Cookie(name=name, value=value, **kwargs)
+
+
+class RecordingAdapter(BaseAdapter):
+    def __init__(
+        self,
+        *,
+        response_class=requests.Response,
+        set_cookie=None,
+        error=None,
+        response_headers=None,
+        status_code=200,
+    ):
+        self.calls = []
+        self.session = None
+        self.response_class = response_class
+        self.set_cookie = set_cookie
+        self.error = error
+        self.response_headers = response_headers or {}
+        self.status_code = status_code
+
+    def send(self, request, **kwargs):
+        self.calls.append((request.url, request.headers.get("Cookie")))
+        if self.error is not None:
+            raise self.error
+        if self.set_cookie is not None:
+            self.set_cookie(self.session, request)
+        response = self.response_class()
+        response.status_code = self.status_code
+        response.url = request.url
+        response.request = request
+        response.headers["Content-Length"] = "0"
+        response.headers.update(self.response_headers)
+        response.raw = io.BytesIO(b"")
+        response.raw.decode_content = True
+        return response
+
+    def close(self):
+        pass
+
+
+def _mount(session, adapter):
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+    adapter.session = session
+    return session
+
+
+def test_adopt_cookie_policy_preserves_subclass_custom_prepare_and_identity():
+    class CustomSession(requests.Session):
+        def __init__(self):
+            super().__init__()
+            self.prepare_calls = 0
+
+        def prepare_request(self, request):
+            self.prepare_calls += 1
+            return super().prepare_request(request)
+
+    session = CustomSession()
+    adapter = RecordingAdapter()
+    _mount(session, adapter)
+    session.cookies = CookieJar(
+        [
+            _cookie("host", domain="example.com", host_only=True),
+            _cookie("domain", domain="example.com", host_only=False),
+        ]
+    ).to_requests_jar()
+
+    result = adopt_cookie_policy(session)
+    assert result is session
+    assert isinstance(session, CustomSession)
+    assert adopt_cookie_policy(session) is session
+
+    session.get("https://sub.example.com/")
+    assert session.prepare_calls == 1
+    assert adapter.calls[0][1] == "domain=v"
+
+
+def test_adopt_cookie_policy_rejects_non_requests_sessions():
+    with pytest.raises(ValueError, match="requests.Session only"):
+        adopt_cookie_policy(SimpleNamespace(), backend="curl_cffi")
+    with pytest.raises(ValueError, match="requests.Session only"):
+        adopt_cookie_policy(SimpleNamespace(), backend="requests")
+    with pytest.raises(ValueError, match="requests.Session only"):
+        adopt_cookie_policy(object())
+
+
+def test_pyscraper_requests_session_preserves_response_cookie_attributes():
+    def add_cookie(session, request):
+        cookie = create_cookie("sid", "abc", domain="example.com", path="/")
+        cookie.domain_specified = False
+        session.cookies.set_cookie(cookie)
+
+    session = requests.Session()
+    adapter = RecordingAdapter(
+        set_cookie=add_cookie,
+        response_headers={"Set-Cookie": "sid=abc; Path=/; HttpOnly; SameSite=Lax"},
+    )
+    _mount(session, adapter)
+    adopt_cookie_policy(session)
+
+    session.get("https://example.com/")
+
+    cookie = next(c for c in CookieJar.from_http_cookiejar(session.cookies) if c.name == "sid")
+    assert cookie.http_only is True
+    assert cookie.same_site == "lax"
+
+
+def test_parse_response_cookies_collects_history_metadata():
+    history = SimpleNamespace(
+        url="https://example.com/start",
+        headers={"Set-Cookie": "old=1; Path=/; HttpOnly"},
+    )
+    response = SimpleNamespace(
+        url="https://example.com/app/page",
+        headers={"Set-Cookie": "sid=2; Path=/app; HttpOnly; SameSite=Strict"},
+        history=[history],
+    )
+
+    parsed = parse_response_cookies(response)
+    assert [
+        (item.name, item.domain, item.path, item.http_only, item.same_site) for item in parsed
+    ] == [
+        ("old", "example.com", "/", True, None),
+        ("sid", "example.com", "/app", True, "strict"),
+    ]
+
+
+def test_parse_response_cookies_validates_domain_and_relative_path():
+    response = SimpleNamespace(
+        url="https://example.com/app/page",
+        headers={
+            "Set-Cookie": (
+                "relative=1; Path=relative",
+                "cross=1; Domain=victim.example; Path=/",
+                "label=1; Domain=com; Path=/",
+            )
+        },
+        history=[],
+    )
+    parsed = parse_response_cookies(response)
+    assert [(item.name, item.path) for item in parsed] == [("relative", "/app")]
+
+    localhost = SimpleNamespace(
+        url="http://localhost/",
+        headers={"Set-Cookie": "a=1; Domain=localhost; Path=/"},
+        history=[],
+    )
+    assert parse_response_cookies(localhost)[0].domain == "localhost"
+
+    ip = SimpleNamespace(
+        url="http://127.0.0.1/",
+        headers={"Set-Cookie": "a=1; Domain=127.0.0.1; Path=/"},
+        history=[],
+    )
+    ip_cookie = parse_response_cookies(ip)[0]
+    assert ip_cookie.domain == "127.0.0.1"
+    assert ip_cookie.host_only is True
+
+
+def test_sync_response_cookies_preserves_existing_and_domainless_cookies():
+    session = requests.Session()
+    session.cookies.set("keep", "1", domain="example.com", path="/")
+    for cookie in session.cookies:
+        if cookie.name == "keep":
+            cookie._rest["HttpOnly"] = True
+    session.cookies.set("plain", "1")
+    sid = create_cookie("sid", "2", domain="example.com", path="/")
+    sid.domain_specified = False
+    session.cookies.set_cookie(sid)
+    response = SimpleNamespace(
+        url="https://example.com/",
+        headers={"Set-Cookie": "sid=2; Path=/; HttpOnly; SameSite=Lax"},
+        history=[],
+    )
+
+    sync_response_cookies(session, response)
+
+    by_name = {cookie.name: cookie for cookie in session.cookies}
+    assert by_name["keep"].value == "1"
+    assert by_name["keep"]._rest.get("HttpOnly") is True
+    assert by_name["plain"].value == "1"
+    assert by_name["sid"].value == "2"
+    assert by_name["sid"]._rest.get("HttpOnly") is True
+    assert by_name["sid"]._rest.get("SameSite") == "Lax"
+
+
+def test_custom_cookie_store_marks_existing_attributes_only():
+    class WrapperSession:
+        def __init__(self):
+            self.storage = CookieJar([_cookie("sid", "1")])
+
+    class Store:
+        def read(self, session):
+            return session.storage.copy()
+
+        def write(self, session, jar):
+            session.storage = jar.copy()
+
+    session = WrapperSession()
+    store = Store()
+    response = SimpleNamespace(
+        url="https://example.com/",
+        headers={"Set-Cookie": ("sid=1; Path=/; HttpOnly; SameSite=Lax", "new=2; Path=/")},
+        history=[],
+    )
+
+    synced = sync_response_cookies(session, response, store=store)
+
+    by_name = {cookie.name: cookie for cookie in synced}
+    assert set(by_name) == {"sid"}
+    assert by_name["sid"].http_only is True
+    assert by_name["sid"].same_site == "lax"
+    stored = next(iter(session.storage))
+    assert stored.http_only is True
+    assert stored.same_site == "lax"
+
+
+def test_public_mark_cookie_attributes_updates_requests_jar():
+    jar = requests.cookies.RequestsCookieJar()
+    cookie = create_cookie("sid", "1", domain="example.com", path="/")
+    cookie.domain_specified = False
+    jar.set_cookie(cookie)
+    response = SimpleNamespace(
+        url="https://example.com/",
+        headers={"Set-Cookie": "sid=1; Path=/; HttpOnly; SameSite=Lax"},
+        history=[],
+    )
+
+    mark_cookie_attributes(response, jar)
+
+    assert cookie._rest["HttpOnly"] is True
+    assert cookie._rest["SameSite"] == "Lax"
+
+
+def test_mark_cookie_attributes_canonical_is_attribute_only():
+    jar = CookieJar([_cookie("a", "v", http_only=False)])
+    response = SimpleNamespace(
+        url="https://example.com/",
+        headers={"Set-Cookie": "a=v; Path=/; HttpOnly; SameSite=Lax"},
+        history=[],
+    )
+    mark_cookie_attributes(response, jar)
+    cookie = next(iter(jar))
+    assert cookie.http_only is True
+    assert cookie.same_site == "lax"
+
+    response.headers = {"Set-Cookie": "new=1; Path=/; HttpOnly"}
+    mark_cookie_attributes(response, jar)
+    assert {cookie.name for cookie in jar} == {"a"}
+
+
+def test_create_requests_session_uses_adapter_factory_and_preserves_class():
+    class CustomSession(requests.Session):
+        pass
+
+    adapter = RecordingAdapter()
+
+    def adapter_factory(session):
+        session.mount("https://", adapter)
+        adapter.session = session
+        return None
+
+    session = create_requests_session(
+        session_class=CustomSession,
+        adapter_factory=adapter_factory,
+    )
+
+    assert isinstance(session, CustomSession)
+    session.cookies = CookieJar([_cookie("host", host_only=True)]).to_requests_jar()
+    session.get("https://example.com/")
+    assert adapter.calls[0][1] == "host=v"
+
+
+def test_create_requests_session_response_class():
+    class CustomResponse(requests.Response):
+        pass
+
+    session = create_requests_session(response_class=CustomResponse)
+    adapter = session.get_adapter("https://example.com/")
+    response = adapter.build_response(
+        requests.Request("GET", "https://example.com/").prepare(),
+        SimpleNamespace(
+            status=200,
+            headers={},
+            reason="OK",
+            url="https://example.com/",
+            raw=io.BytesIO(b""),
+        ),
+    )
+    assert isinstance(response, CustomResponse)
+
+
+def test_mark_cookie_attributes_preserves_jar_order():
+    jar = CookieJar(
+        [
+            _cookie("sid", "first", domain="example.com", path="/"),
+            _cookie("sid", "second", domain="sub.example.com", path="/"),
+        ]
+    )
+    response = SimpleNamespace(
+        url="https://example.com/",
+        headers={"Set-Cookie": "sid=first; Path=/; HttpOnly"},
+        history=[],
+    )
+    mark_cookie_attributes(response, jar)
+    assert [(cookie.domain, cookie.value) for cookie in jar] == [
+        ("example.com", "first"),
+        ("sub.example.com", "second"),
+    ]
+    assert jar.get_dict() == {"sid": "first"}
+
+
+def test_mark_cookie_attributes_normalizes_curl_http_only_key():
+    jar = requests.cookies.RequestsCookieJar()
+    cookie = create_cookie("sid", "1", domain="example.com", path="/")
+    cookie.domain_specified = False
+    cookie._rest = {"http_only": "True"}
+    jar.set_cookie(cookie)
+    response = SimpleNamespace(
+        url="https://example.com/",
+        headers={"Set-Cookie": "sid=1; Path=/"},
+        history=[],
+    )
+    mark_cookie_attributes(response, jar)
+    assert "HttpOnly" not in cookie._rest
+    assert "http_only" not in cookie._rest
+
+
+def test_webfile_status_and_read_exception_translator():
+    class CustomError(Exception):
+        pass
+
+    def translator(exc, default):
+        return CustomError(str(exc))
+
+    adapter = RecordingAdapter(status_code=404)
+    session = requests.Session()
+    _mount(session, adapter)
+    with pytest.raises(CustomError):
+        WebFile(
+            "https://example.com/missing",
+            session=session,
+            exception_translator=translator,
+        ).open()
+
+    class FailingRaw:
+        def read(self, size=None):
+            import urllib3
+
+            raise urllib3.exceptions.ProtocolError("broken")
+
+    adapter2 = RecordingAdapter()
+    session2 = requests.Session()
+    _mount(session2, adapter2)
+    wf = WebFile(
+        "https://example.com/file",
+        session=session2,
+        exception_translator=translator,
+    )
+    wf.session = session2
+    wf.open_session = lambda: None
+    wf.response = SimpleNamespace(raw=FailingRaw())
+    with pytest.raises(CustomError):
+        wf.read()
+
+
+def test_exception_translator_none_falls_back_to_default():
+    from pyscraper import WebPageConnectionError
+
+    adapter = RecordingAdapter(error=requests.exceptions.ConnectionError("boom"))
+    session = create_requests_session(adapter_factory=lambda s: adapter)
+    _mount(session, adapter)
+    with pytest.raises(WebPageConnectionError):
+        WebPageRequests(
+            "https://example.com/",
+            session=session,
+            exception_translator=lambda exc, default: None,
+        ).open()
+
+
+def test_adopt_cookie_policy_is_idempotent_on_pyscraper_session():
+    from pyscraper import PyscraperRequestsSession
+
+    session = PyscraperRequestsSession()
+    assert session._pyscraper_cookie_policy_adopted is True
+    assert adopt_cookie_policy(session) is session
+
+
+def test_adopted_external_session_scopes_cookies_after_redirect():
+    class RedirectAdapter(RecordingAdapter):
+        def send(self, request, **kwargs):
+            self.calls.append((request.url, request.headers.get("Cookie")))
+            response = self.response_class()
+            response.url = request.url
+            response.request = request
+            if request.url.startswith("https://example.com/"):
+                response.status_code = 302
+                response.headers["Location"] = "https://sub.example.com/"
+            else:
+                response.status_code = 200
+            response.headers["Content-Length"] = "0"
+            response.raw = io.BytesIO(b"")
+            response.raw.decode_content = True
+            return response
+
+    adapter = RedirectAdapter()
+    session = requests.Session()
+    _mount(session, adapter)
+    adopt_cookie_policy(session)
+    jar = CookieJar(
+        [
+            _cookie("host", domain="example.com", host_only=True),
+            _cookie("domain", domain="example.com", host_only=False),
+        ]
+    )
+
+    with WebFile("https://example.com/", cookies=jar, session=session) as wf:
+        wf.read()
+
+    assert adapter.calls[0][0] == "https://example.com/"
+    assert sorted((adapter.calls[0][1] or "").split("; ")) == ["domain=v", "host=v"]
+    assert adapter.calls[1] == ("https://sub.example.com/", "domain=v")
+
+
+def test_create_requests_session_response_class_end_to_end():
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class CustomResponse(requests.Response):
+        pass
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = b"ok"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        session = create_requests_session(response_class=CustomResponse)
+        response = session.get(f"http://127.0.0.1:{server.server_address[1]}/")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+    assert isinstance(response, CustomResponse)
+    assert response.status_code == 200
+    assert response.content == b"ok"
+
+
+def test_exception_translator_is_explicit_on_page_and_file():
+    class CustomError(Exception):
+        pass
+
+    def translator(exc, default):
+        return CustomError(str(exc))
+
+    adapter = RecordingAdapter(error=requests.exceptions.ConnectionError("boom"))
+    session = create_requests_session(adapter_factory=lambda s: adapter)
+    _mount(session, adapter)
+
+    with pytest.raises(CustomError):
+        WebPageRequests(
+            "https://example.com/", session=session, exception_translator=translator
+        ).open()
+
+    with pytest.raises(CustomError):
+        WebFile("https://example.com/", session=session, exception_translator=translator).open()
+
+
+class _FakeCurlResponse:
+    def __init__(self, status_code=200, url="https://example.com/", headers=None):
+        self.status_code = status_code
+        self.url = url
+        self.headers = headers or {}
+        self.history = []
+        self.content = b""
+        self.text = ""
+
+    def close(self):
+        pass
+
+
+class _FakeCurlSession:
+    def __init__(self, **kwargs):
+        self.headers = {}
+        self.init_kwargs = kwargs
+        self.closed = False
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.fixture
+def fake_curl(monkeypatch):
+    module = SimpleNamespace()
+    module.Session = _FakeCurlSession
+    module.exceptions = SimpleNamespace(
+        RequestException=Exception,
+        ConnectionError=ConnectionError,
+        Timeout=TimeoutError,
+        TooManyRedirects=RuntimeError,
+    )
+    monkeypatch.setitem(sys.modules, "curl_cffi", SimpleNamespace(requests=module))
+    monkeypatch.setitem(sys.modules, "curl_cffi.requests", module)
+    return module
+
+
+def test_adopt_cookie_policy_rejects_domainless_cookies():
+    session = requests.Session()
+    session.cookies.set("a", "1")
+    with pytest.raises(ValueError, match="domainless"):
+        adopt_cookie_policy(session)
+
+
+def test_session_factories_apply_cookies_with_url():
+    session = create_requests_session(cookies={"a": "1"}, url="https://example.com/")
+    cookie = next(iter(session.cookies))
+    assert cookie.domain == "example.com"
+
+    class Cookie:
+        def __init__(self, name, value):
+            self.name = name
+            self.value = value
+
+    class FakeCurlSession:
+        def __init__(self, **kwargs):
+            from http.cookiejar import CookieJar as HttpCookieJar
+
+            self.cookies = HttpCookieJar()
+            self.headers = {}
+            self.init_kwargs = kwargs
+
+    # Reuse the fake curl module fixture shape by monkeypatching in-place below.
+    import sys
+    from types import SimpleNamespace
+
+    module = SimpleNamespace(Session=FakeCurlSession, exceptions=SimpleNamespace())
+    old = {k: sys.modules.get(k) for k in ("curl_cffi", "curl_cffi.requests")}
+    sys.modules["curl_cffi"] = SimpleNamespace(requests=module)
+    sys.modules["curl_cffi.requests"] = module
+    try:
+        curl_session = create_curl_cffi_session(cookies={"b": "2"}, url="http://example.org/")
+    finally:
+        for key, value in old.items():
+            if value is None:
+                sys.modules.pop(key, None)
+            else:
+                sys.modules[key] = value
+    assert {cookie.name for cookie in curl_session.cookies} == {"b"}
+
+
+def test_create_curl_cffi_session_uses_native_options_without_wrapping(fake_curl):
+    class CustomResponse(_FakeCurlResponse):
+        pass
+
+    session = create_curl_cffi_session(response_class=CustomResponse, impersonate="chrome124")
+    assert isinstance(session, _FakeCurlSession)
+    assert session.init_kwargs["response_class"] is CustomResponse
+    assert session.init_kwargs["impersonate"] == "chrome124"
+    assert not hasattr(session, "_pyscraper_cookie_policy_adopted")

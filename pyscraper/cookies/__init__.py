@@ -1,30 +1,31 @@
 from .core import (
     Cookie,
-    CookieDict,
     CookieInput,
     CookieJar,
     HostOnlyCookiePolicy,
     SameSite,
     coerce_cookie_jar,
 )
+from .http_headers import (
+    ResponseCookie,
+    mark_cookie_attributes,
+    parse_response_cookies,
+    sync_response_cookies,
+)
+from .requests_adapter import HostOnlyRequestsCookieJar
+from .session_store import CookieStore
 
 __all__ = [
     "Cookie",
-    "CookieDict",
     "CookieInput",
     "CookieJar",
+    "CookieStore",
     "HostOnlyCookiePolicy",
+    "ResponseCookie",
     "SameSite",
-    "ScopedRequestsCookieJar",
+    "HostOnlyRequestsCookieJar",
     "coerce_cookie_jar",
+    "mark_cookie_attributes",
+    "parse_response_cookies",
+    "sync_response_cookies",
 ]
-
-
-def __getattr__(name):
-    """Lazily expose requests-specific compatibility names."""
-    if name == "ScopedRequestsCookieJar":
-        from .requests_adapter import ScopedRequestsCookieJar
-
-        globals()[name] = ScopedRequestsCookieJar
-        return ScopedRequestsCookieJar
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

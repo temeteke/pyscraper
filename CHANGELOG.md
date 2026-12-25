@@ -8,6 +8,48 @@ tag.
 
 ## [Unreleased]
 
+### Added
+
+- Added public session helpers: `adopt_cookie_policy(session)` explicitly adopts an
+  external `requests.Session` while preserving its class, cookie container,
+  custom request preparation, and ownership, and installs pyscraper's
+  host-only requests cookie policy plus response-attribute marking.
+  `create_requests_session()` exposes `response_class` / adapter extension
+  points; `create_curl_cffi_session()` is a thin native curl_cffi factory.
+  Exception translators are explicit `exception_translator=` arguments on
+  HTTP `WebPage` backends (requests / curl_cffi) and `WebFile` (covering HTTP
+  request/status/read translation for their respective backends; not
+  Selenium/Playwright).
+- Added public response-cookie metadata helpers: `parse_response_cookies()`,
+  `mark_cookie_attributes()`, `sync_response_cookies()`, and the explicit
+  `CookieStore` protocol. They only preserve attributes on cookies already
+  stored by the transport; cookie creation, expiry, deletion, and domain/path
+  policy remain with requests, curl_cffi/libcurl, and browsers.
+  `_mark_cookie_attributes_from_response` remains as a compatibility alias.
+
+### Changed
+
+- The canonical `Cookie` model now always has a domain scope; the legacy
+  unscoped "send everywhere" cookie state and its helpers were removed. Plain
+  mapping cookies are accepted at API boundaries and bound to the request URL
+  (or an explicit domain) as host-only cookies; non-empty mapping inputs
+  without a URL/domain are rejected (empty mappings produce an empty jar), and
+  domainless stdlib/requests cookies bind to a supplied URL/domain or raise.
+  Cookies with the same name, domain, and path replace each other regardless
+  of host-only status. `PyscraperRequestsSession` is the public requests
+  session, and `HostOnlyRequestsCookieJar` replaces the former
+  `ScopedRequestsCookieJar` without a compatibility alias.
+- `WebPageCurlCffi` no longer reimplements redirect handling or per-hop cookie
+  selection; curl_cffi/libcurl owns those behaviors, while pyscraper converts
+  the canonical jar and preserves attributes of cookies already stored by the
+  transport. Response metadata parsing rejects cross-host and single-label
+  `Set-Cookie: Domain=` values except exact-host labels such as `localhost`.
+- `cookies` now returns a detached canonical `CookieJar` copy instead of a
+  dict-like live view; use `cookies.get_dict()` for a lossy name/value view.
+  Mapping cookies remain accepted by constructors, but post-initialization
+  setters and live mutation (`cookies = {...}`, `request_cookies`, `cookie_jar`,
+  `CookieDict`) were removed.
+
 ## [4.2.0]
 
 ### Added

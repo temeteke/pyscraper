@@ -85,7 +85,6 @@ class FakeSession:
         self.responses = list(responses or [])
         self.on_get = on_get
         self.get_calls = []
-        self.scoped_snapshots = []
         self.closed = False
         self.init_kwargs = kwargs
 
@@ -99,11 +98,6 @@ class FakeSession:
 
     def get(self, url, **kwargs):
         self.get_calls.append((url, kwargs))
-        snapshot = sorted(
-            (cookie.name, cookie.domain, cookie.path, cookie.secure)
-            for cookie in CookieJar.from_http_cookiejar(self._cookies.jar)
-        )
-        self.scoped_snapshots.append(snapshot)
         if self.on_get is not None:
             self.on_get(self, url, kwargs)
         if not self.responses:
@@ -304,23 +298,13 @@ def test_external_session_response_cookies_keep_attributes(fake_curl_cffi):
     )
 
     with WebPageCurlCffi("https://example.com/", session=external) as page:
-        cookie = next(cookie for cookie in page.cookie_jar if cookie.name == "sid")
+        cookie = next(cookie for cookie in page.cookies if cookie.name == "sid")
         assert cookie.http_only is True
         assert cookie.same_site == "lax"
 
 
-@pytest.mark.parametrize(
-    ("url", "expected"),
-    [
-        ("http://example.com/", {"host", "domain"}),
-        ("http://example.com/admin/x", {"host", "domain", "admin"}),
-        ("https://example.com/", {"host", "domain", "secure"}),
-        ("https://example.com/admin/x", {"host", "domain", "admin", "secure"}),
-        ("http://sub.example.com/", {"domain"}),
-        ("https://sub.example.com/", {"domain", "secure"}),
-    ],
-)
-def test_owned_session_scopes_cookies_for_outgoing_request(fake_curl_cffi, url, expected):
+def test_owned_session_passes_canonical_jar_to_curl_cffi(fake_curl_cffi):
+    url = "https://example.com/"
     fake_curl_cffi.responses = [FakeResponse(200, url=url)]
     jar = CookieJar(
         [
@@ -333,93 +317,53 @@ def test_owned_session_scopes_cookies_for_outgoing_request(fake_curl_cffi, url, 
     )
 
     with WebPageCurlCffi(url, cookies=jar) as page:
-        assert fake_curl_cffi.sessions[0].scoped_snapshots[0] == sorted(
-            (cookie.name, cookie.domain, cookie.path, cookie.secure) for cookie in jar.for_url(url)
-        )
-        assert {cookie.name for cookie in jar.for_url(url)} == expected
-        assert {cookie.name for cookie in page.cookie_jar} >= {
-            "host",
-            "domain",
-            "admin",
-            "secure",
-            "expired",
-        }
+        session = fake_curl_cffi.sessions[0]
+        assert session.get_calls == [(url, {"timeout": 10})]
+        raw = {cookie.name: cookie for cookie in session._cookies.jar}
+        assert set(raw) == {"host", "domain", "admin", "secure", "expired"}
+        assert raw["host"].domain == "example.com"
+        assert raw["host"].domain_specified is False
+        assert raw["domain"].domain == ".example.com"
+        assert raw["domain"].domain_specified is True
+        assert raw["secure"].secure is True
+        assert {cookie.name for cookie in page.cookies} >= set(raw)
 
 
-def test_owned_redirect_recomputes_cookie_policy_per_hop(fake_curl_cffi):
+def test_owned_redirects_are_delegated_to_curl_cffi(fake_curl_cffi):
     start = "https://example.com/start"
     target = "http://sub.example.com/app/x"
-    fake_curl_cffi.responses = [
-        FakeResponse(302, headers={"Location": target}, url=start),
-        FakeResponse(200, url=target),
-    ]
-    jar = CookieJar(
-        [
-            _cookie("host", domain="example.com", host_only=True),
-            _cookie("domain", domain="example.com", host_only=False),
-            _cookie("admin", domain="example.com", host_only=False, path="/app"),
-            _cookie("secure", domain="example.com", host_only=False, secure=True),
-        ]
-    )
+    history = [FakeResponse(302, headers={"Location": target}, url=start)]
+    final = FakeResponse(200, url=target)
+    final.history = history
+    fake_curl_cffi.responses = [final]
 
-    with WebPageCurlCffi(start, cookies=jar) as page:
+    with WebPageCurlCffi(start) as page:
         assert page.url == target
-        assert [response.status_code for response in page.response.history] == [302]
-        assert page.response.history[0].url == start
+        assert page.response is final
+        assert page.response.history == history
 
     session = fake_curl_cffi.sessions[0]
-    assert session.get_calls == [
-        (start, {"timeout": 10, "allow_redirects": False}),
-        (target, {"timeout": 10, "allow_redirects": False}),
-    ]
-    first_names = {item[0] for item in session.scoped_snapshots[0]}
-    second_names = {item[0] for item in session.scoped_snapshots[1]}
-    assert first_names == {"host", "domain", "secure"}
-    assert second_names == {"domain", "admin"}
+    assert session.get_calls == [(start, {"timeout": 10})]
 
 
-@pytest.mark.parametrize(
-    ("start", "target", "suppressed"),
-    [
-        ("https://example.com/start", "https://other.example/next", True),
-        ("https://example.com/start", "http://example.com/next", True),
-        ("https://example.com/start", "https://example.com:8443/next", True),
-        ("http://example.com/start", "https://example.com/next", False),
-        ("http://example.com/start", "http://example.com/next", False),
-    ],
-    ids=["host", "scheme-downgrade", "port", "http-to-https", "same-origin"],
-)
-def test_owned_redirect_strips_auth_headers_on_origin_change(
-    fake_curl_cffi, start, target, suppressed
-):
-    fake_curl_cffi.responses = [
-        FakeResponse(302, headers={"Location": target}, url=start),
-        FakeResponse(200, url=target),
-    ]
-    page = WebPageCurlCffi(
-        start,
-        headers={
-            "Authorization": "Bearer secret",
-            "Proxy-Authorization": "Basic proxy",
-        },
-    )
+def test_redirect_auth_handling_is_delegated_to_curl_cffi(fake_curl_cffi):
+    start = "https://example.com/start"
+    target = "https://other.example/next"
+    final = FakeResponse(200, url=target)
+    final.history = [FakeResponse(302, headers={"Location": target}, url=start)]
+    fake_curl_cffi.responses = [final]
+    headers = {
+        "Authorization": "Bearer secret",
+        "Proxy-Authorization": "Basic proxy",
+    }
 
-    with page:
+    with WebPageCurlCffi(start, headers=headers):
         pass
 
-    calls = fake_curl_cffi.sessions[0].get_calls
-    assert calls[0] == (start, {"timeout": 10, "allow_redirects": False})
-    if suppressed:
-        expected_headers = {
-            "Authorization": None,
-            "Proxy-Authorization": None,
-        }
-    else:
-        expected_headers = None
-    expected_kwargs = {"timeout": 10, "allow_redirects": False}
-    if expected_headers is not None:
-        expected_kwargs["headers"] = expected_headers
-    assert calls[1] == (target, expected_kwargs)
+    session = fake_curl_cffi.sessions[0]
+    assert session.get_calls == [(start, {"timeout": 10})]
+    assert session.headers["Authorization"] == "Bearer secret"
+    assert session.headers["Proxy-Authorization"] == "Basic proxy"
 
 
 def test_response_cookies_capture_attributes_and_deletions(fake_curl_cffi):
@@ -462,7 +406,7 @@ def test_response_cookies_capture_attributes_and_deletions(fake_curl_cffi):
     )
 
     with WebPageCurlCffi("https://example.com/set", cookies=initial) as page:
-        cookies = {cookie.name: cookie for cookie in page.cookie_jar}
+        cookies = {cookie.name: cookie for cookie in page.cookies}
 
     assert set(cookies) == {"old", "sid"}
     sid = cookies["sid"]
@@ -506,14 +450,10 @@ def test_exception_translation_and_owned_session_cleanup(
 
 
 def test_too_many_redirects_translates_to_webpage_error(fake_curl_cffi):
-    fake_curl_cffi.responses = [
-        FakeResponse(
-            302,
-            headers={"Location": "https://example.com/next"},
-            url="https://example.com/",
-        )
-        for _ in range(31)
-    ]
+    def fail(session, url, kwargs):
+        raise FakeTooManyRedirects("Exceeded 30 redirects")
+
+    fake_curl_cffi.on_get = fail
     page = WebPageCurlCffi("https://example.com/")
 
     with pytest.raises(WebPageError) as exc:
@@ -594,6 +534,13 @@ class _LocalHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
+        if self.path == "/cross-host-redirect":
+            port = self.server.server_address[1]
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{port}/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
 
         body = b"<html><body>ok</body></html>"
         self.send_response(200)
@@ -642,12 +589,13 @@ def curl_cffi_local_server():
 def test_real_curl_cffi_enforces_cookie_policy_on_local_server(curl_cffi_local_server):
     port = curl_cffi_local_server.server_address[1]
     records = curl_cffi_local_server.records
+    # curl_cffi/libcurl treats loopback as a secure context, so Secure-cookie
+    # behavior is covered against a non-loopback URL via the proxy test below.
     jar = CookieJar(
         [
             _cookie("host", "1", domain="localhost", host_only=True),
             _cookie("domain", "1", domain="localhost", host_only=False),
             _cookie("admin", "1", domain="localhost", path="/admin", host_only=True),
-            _cookie("secure", "1", domain="localhost", secure=True),
             _cookie("expired", "1", domain="localhost", expires=1),
         ]
     )
@@ -669,7 +617,6 @@ def test_real_curl_cffi_enforces_cookie_policy_on_local_server(curl_cffi_local_s
     admin_parts = {part.strip() for part in (admin_cookie or "").split(";") if part.strip()}
     assert {"host=1", "domain=1"} <= root_parts
     assert "admin=1" not in root_parts
-    assert "secure=1" not in root_parts
     assert "expired=1" not in root_parts
     assert {"host=1", "domain=1", "admin=1"} <= admin_parts
     assert "host=1" not in (sub_cookie or "")
@@ -681,7 +628,7 @@ def test_real_curl_cffi_captures_response_attributes_and_redirects(curl_cffi_loc
     base = f"http://localhost:{port}"
 
     with WebPageCurlCffi(f"{base}/set") as page:
-        cookies = {cookie.name: cookie for cookie in page.cookie_jar}
+        cookies = {cookie.name: cookie for cookie in page.cookies}
 
         assert cookies["sid"].domain == "localhost"
         assert cookies["sid"].host_only is False
@@ -735,3 +682,52 @@ def test_real_curl_cffi_strips_auth_on_cross_origin_redirect(curl_cffi_local_ser
         "/auth-target",
     ]
     assert all(record["authorization"] == "Bearer secret" for record in same_origin)
+
+
+@pytest.mark.integration
+def test_real_curl_cffi_does_not_send_secure_cookie_to_remote_http(
+    curl_cffi_local_server,
+):
+    from pyscraper import Cookie, CookieJar
+
+    curl_requests = pytest.importorskip("curl_cffi.requests")
+    port = curl_cffi_local_server.server_address[1]
+    session = curl_requests.Session(proxies={"http": f"http://127.0.0.1:{port}"})
+    session.trust_env = False
+    jar = CookieJar(
+        [
+            Cookie("sec", "1", domain="example.com", secure=True),
+            Cookie("plain", "2", domain="example.com"),
+        ]
+    )
+
+    with WebPageCurlCffi(
+        "http://example.com/",
+        session=session,
+        cookies=jar,
+    ):
+        pass
+
+    record = curl_cffi_local_server.records[-1]
+    assert record["host"] == "example.com"
+    parts = {part.strip() for part in (record["cookie"] or "").split(";") if part.strip()}
+    assert "plain=2" in parts
+    assert "sec=1" not in parts
+
+
+@pytest.mark.integration
+def test_real_curl_cffi_cross_host_redirect_does_not_send_cookies(
+    curl_cffi_local_server,
+):
+    from pyscraper import Cookie, CookieJar
+
+    port = curl_cffi_local_server.server_address[1]
+    base = f"http://localhost:{port}"
+    jar = CookieJar([Cookie("host", "1", domain="localhost", host_only=True)])
+
+    with WebPageCurlCffi(f"{base}/cross-host-redirect", cookies=jar) as page:
+        assert page.url == f"http://127.0.0.1:{port}/"
+
+    target = next(record for record in curl_cffi_local_server.records if record["path"] == "/")
+    assert target["host"] == f"127.0.0.1:{port}"
+    assert target["cookie"] is None

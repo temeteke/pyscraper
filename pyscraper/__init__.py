@@ -1,10 +1,24 @@
 from importlib.metadata import PackageNotFoundError, version
 
 from .constants import HEADERS
-from .cookies import Cookie, CookieJar
+from .cookies import (
+    Cookie,
+    CookieJar,
+    CookieStore,
+    ResponseCookie,
+    mark_cookie_attributes,
+    parse_response_cookies,
+    sync_response_cookies,
+)
 from .cookies.session_store import UnsupportedCookieSessionError, apply_cookie_jar
 from .errors import PyscraperError
 from .hlsfile import HlsFile, HlsFileError
+from .requests import PyscraperRequestsSession
+from .sessions import (
+    adopt_cookie_policy,
+    create_curl_cffi_session,
+    create_requests_session,
+)
 from .webfile import (
     WebFile,
     WebFileClientError,
@@ -51,8 +65,17 @@ __all__ = [
     "RequestEntry",
     "Cookie",
     "CookieJar",
+    "CookieStore",
+    "ResponseCookie",
     "UnsupportedCookieSessionError",
     "apply_cookie_jar",
+    "mark_cookie_attributes",
+    "parse_response_cookies",
+    "PyscraperRequestsSession",
+    "adopt_cookie_policy",
+    "sync_response_cookies",
+    "create_requests_session",
+    "create_curl_cffi_session",
     "WebPageRequests",
     "WebPageSeleniumFirefox",
     "WebPageSeleniumChrome",

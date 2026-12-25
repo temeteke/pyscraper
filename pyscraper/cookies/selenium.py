@@ -14,12 +14,6 @@ from .core import (
 )
 
 
-def _selenium_host_matches(host: str | None, cookie: Cookie) -> bool:
-    if cookie.domain is None:
-        return True
-    return cookie.matches_host(host)
-
-
 def load_selenium_cookies(
     cookies: Iterable[Mapping[str, Any]] | None,
     *,
@@ -28,12 +22,12 @@ def load_selenium_cookies(
     result = jar_cls()
     for raw in cookies or ():
         domain = raw.get("domain")
-        host_only = True
-        if domain is not None:
-            raw_domain = str(domain).strip()
-            if not raw_domain.strip("."):
-                continue
-            host_only = not raw_domain.startswith(".")
+        if domain is None:
+            continue
+        raw_domain = str(domain).strip()
+        if not raw_domain.strip("."):
+            continue
+        host_only = not raw_domain.startswith(".")
         expires = raw.get("expiry", raw.get("expires"))
         try:
             result.add(
@@ -60,8 +54,7 @@ def dump_selenium_cookies(
     """Convert to Selenium ``add_cookie`` dictionaries.
 
     When ``url`` is supplied, only cookies assignable to that host (and
-    usable on its scheme) are returned. Unscoped cookies are bound to that
-    host as host-only cookies. Path restrictions are preserved in the
+    usable on its scheme) are returned. Path restrictions are preserved in the
     dictionary rather than filtering by the current URL path.
     """
     if now is None:
@@ -74,21 +67,13 @@ def dump_selenium_cookies(
         if cookie.is_expired(now):
             continue
         if url is not None:
-            if not _selenium_host_matches(host, cookie):
+            if not cookie.matches_host(host):
                 continue
             if cookie.secure and scheme != "https":
                 continue
-            if cookie.domain is None:
-                if not host:
-                    continue
-                domain = host
-                host_only = True
-            else:
-                domain = cookie.domain
-                host_only = cookie.host_only or is_ip_domain(cookie.domain)
+            domain = cookie.domain
+            host_only = cookie.host_only or is_ip_domain(cookie.domain)
         else:
-            if cookie.domain is None:
-                raise ValueError("url is required to convert unscoped cookies for Selenium")
             domain = cookie.domain
             host_only = cookie.host_only or is_ip_domain(cookie.domain)
 

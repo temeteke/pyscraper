@@ -68,9 +68,25 @@ console, see [Operations Guide](docs/operations.md).
 `WebPageChrome` and `WebPageFirefox` remain available as backward-compatible
 aliases of `WebPageSeleniumChrome` and `WebPageSeleniumFirefox`, respectively.
 
-Pass `cookies=` as a legacy `{name: value}` mapping, or as a `CookieJar` when
-domain, path, secure and expiry attributes matter; use `cookie_jar` to carry
-cookies collected during a session into a later request.
+Pass `cookies=` at construction with a `{name: value}` mapping (treated as
+host-only cookies for an HTTP(S) URL) or a `CookieJar` when domain, path,
+secure, and expiry attributes matter. Read cookies through `cookies`, which
+returns a detached `CookieJar` copy; use `cookies.get_dict()` for a simple
+name/value view, or pass the `CookieJar` into a later constructor.
+
+```python
+from pyscraper import Cookie, CookieJar, WebFile
+
+with WebFile("https://example.com/file", cookies={"session": "abc"}):
+    wf.read()
+
+jar = CookieJar([Cookie("sid", "abc", domain="example.com", path="/", secure=True)])
+with WebFile("https://example.com/file", cookies=jar) as wf:
+    cookies = wf.cookies
+```
+
+See the [Architecture Guide](docs/architecture.md) for cookie policies, session
+factories, and extension points.
 
 ### Downloading files
 

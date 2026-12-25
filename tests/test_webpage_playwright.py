@@ -263,7 +263,7 @@ class TestWebPagePlaywrightBase:
 
     def test_cookies_before_open(self):
         wp = WebPagePlaywrightChromium("https://example.com", cookies={"a": "1"})
-        assert wp.cookies["a"] == "1"
+        assert wp.cookies.get_dict()["a"] == "1"
 
     def test_params_encoding(self, url):
         wp = WebPagePlaywrightChromium(url, params={"p": "1"})
@@ -395,16 +395,10 @@ class TestWebPagePlaywrightChromium:
 
     def test_cookies_after_open(self, wp, mock_pw):
         context = mock_pw[2]
-        context.cookies.return_value = [{"name": "session", "value": "abc"}]
-        assert wp.cookies["session"] == "abc"
-
-    def test_cookies_setter(self, wp, mock_pw):
-        context = mock_pw[2]
         context.cookies.return_value = [
-            {"name": "new", "value": "cookie", "domain": "example.com", "path": "/"}
+            {"name": "session", "value": "abc", "domain": "example.com", "path": "/"}
         ]
-        wp.cookies = {"new": "cookie"}
-        assert wp.cookies["new"] == "cookie"
+        assert wp.cookies.get_dict()["session"] == "abc"
 
     def test_dump(self, wp, mock_pw):
         page_mock = mock_pw[0]
@@ -479,7 +473,7 @@ class TestWebPagePlaywrightCookieJar:
                     host_only=False,
                 ),
                 Cookie(name="other", value="2", domain="other.com", host_only=False),
-                Cookie(name="legacy", value="3"),
+                Cookie(name="legacy", value="3", domain="example.com"),
             ]
         )
         with WebPagePlaywrightChromium("https://example.com/app/page", cookies=jar):
@@ -526,7 +520,7 @@ class TestWebPagePlaywrightCookieJar:
                 },
             ]
 
-        jar = wp.cookie_jar
+        jar = wp.cookies
         server = next(c for c in jar if c.name == "server")
         assert server.domain == "example.com"
         assert server.host_only is False
@@ -536,7 +530,7 @@ class TestWebPagePlaywrightCookieJar:
         assert server.same_site == "strict"
         assert server.expires == 4102444800
         legacy = next(c for c in jar if c.name == "legacy")
-        assert legacy.domain is None
+        assert legacy.domain == "example.com"
         assert legacy.value == "2"
         assert len([c for c in jar if c.name == "legacy"]) == 1
 
@@ -556,7 +550,7 @@ class TestWebPagePlaywrightCookieJar:
                     "sameSite": "Lax",
                 }
             ]
-        assert wp.cookie_jar.get_dict() == {"a": "updated"}
+        assert wp.cookies.get_dict() == {"a": "updated"}
 
     def test_storage_state_cookies_are_imported_once_and_deleted_not_resurrected(self, mock_pw):
         _, _, context, _ = mock_pw
@@ -615,15 +609,12 @@ class TestWebPagePlaywrightCookieJar:
         assert wp._context is None
         assert wp._page is None
 
-    def test_about_blank_with_unscoped_cookie_keeps_cookie(self, mock_pw):
+    def test_mapping_cookie_requires_url_on_about_blank(self, mock_pw):
         _, _, context, _ = mock_pw
-        wp = WebPagePlaywrightChromium(cookies={"legacy": "1"})
-        wp.open()
-        assert wp.cookie_jar.get_dict() == {"legacy": "1"}
-        wp.close()
-        assert wp.cookie_jar.get_dict() == {"legacy": "1"}
+        with pytest.raises(ValueError):
+            WebPagePlaywrightChromium(cookies={"legacy": "1"})
 
-    def test_view_read_then_deleted_unscoped_is_not_reinjected(self, mock_pw):
+    def test_view_read_then_deleted_mapping_cookie_is_not_reinjected(self, mock_pw):
         _, _, context, _ = mock_pw
         wp = WebPagePlaywrightChromium("https://example.com/", cookies={"legacy": "1"})
         wp.open()
@@ -639,19 +630,18 @@ class TestWebPagePlaywrightCookieJar:
                 "sameSite": "Lax",
             }
         ]
-        assert wp.cookies["legacy"] == "1"
+        assert wp.cookies.get_dict()["legacy"] == "1"
         context.cookies.return_value = []
         context.add_cookies.reset_mock()
         wp.go("https://example.com/next")
         context.add_cookies.assert_not_called()
         wp.close()
-        assert "legacy" not in wp.cookie_jar.get_dict()
+        assert "legacy" not in wp.cookies.get_dict()
 
-    def test_view_change_keeps_harvested_browser_cookies(self, mock_pw):
+    def test_cookies_snapshot_is_detached(self, mock_pw):
         _, _, context, _ = mock_pw
         wp = WebPagePlaywrightChromium("https://example.com/")
         wp.open()
-        view = wp.cookies
         context.cookies.return_value = [
             {
                 "name": "server",
@@ -664,28 +654,27 @@ class TestWebPagePlaywrightCookieJar:
                 "sameSite": "Lax",
             }
         ]
-        context.add_cookies.reset_mock()
-        view["extra"] = "2"
-        passed = context.add_cookies.call_args.args[0]
-        assert {entry["name"] for entry in passed} == {"server", "extra"}
-        assert wp._cookie_jar.get_dict() == {"server": "yes", "extra": "2"}
+        snapshot = wp.cookies
+        assert snapshot.get_dict() == {"server": "yes"}
+        from pyscraper import Cookie
 
-    def test_forward_applies_unscoped_cookie_to_destination(self, mock_pw):
+        snapshot.add(Cookie("extra", "2", domain="example.com"))
+        assert "extra" not in wp.cookies.get_dict()
+
+    def test_forward_does_not_reinject_cookies(self, mock_pw):
         page_mock, _, context, _ = mock_pw
-        wp = WebPagePlaywrightChromium(cookies={"legacy": "1"})
+        wp = WebPagePlaywrightChromium("https://example.com/", cookies={"legacy": "1"})
         wp.open()
         context.add_cookies.reset_mock()
         wp.forward()
         page_mock.go_forward.assert_called_once()
-        passed = context.add_cookies.call_args.args[0]
-        assert passed[0]["name"] == "legacy"
-        page_mock.reload.assert_called_once()
+        context.add_cookies.assert_not_called()
+        page_mock.reload.assert_not_called()
 
-    def test_harvest_keeps_cookie_dict_view_alive(self, mock_pw):
+    def test_harvest_updates_cookies_property(self, mock_pw):
         _, _, context, _ = mock_pw
         wp = WebPagePlaywrightChromium("https://example.com/")
         wp.open()
-        view = wp.cookies
         context.cookies.return_value = [
             {
                 "name": "server",
@@ -699,58 +688,15 @@ class TestWebPagePlaywrightCookieJar:
             }
         ]
         wp.close()
-        assert view["server"] == "yes"
-        view["extra"] = "1"
-        assert wp.cookie_jar.get_dict()["extra"] == "1"
-
-    def test_request_cookies_setter_and_view_reapply_while_open(self, mock_pw):
-        _, _, context, _ = mock_pw
-        wp = WebPagePlaywrightChromium("https://example.com/")
-        wp.open()
-
-        context.add_cookies.reset_mock()
-        wp.request_cookies = {"new": "1"}
-        passed = context.add_cookies.call_args.args[0]
-        assert any(entry["name"] == "new" for entry in passed)
-
-        context.add_cookies.reset_mock()
-        wp.cookies["extra"] = "2"
-        passed = context.add_cookies.call_args.args[0]
-        assert any(entry["name"] == "extra" for entry in passed)
-
-    def test_go_binds_unscoped_cookie_from_about_blank(self, mock_pw):
-        _, _, context, _ = mock_pw
-        wp = WebPagePlaywrightChromium(cookies={"legacy": "1"})
-        wp.open()
-        context.add_cookies.reset_mock()
-        wp.go("https://example.com/path")
-        passed = context.add_cookies.call_args.args[0]
-        assert passed[0]["name"] == "legacy"
-        assert passed[0]["url"] == "https://example.com/"
+        assert wp.cookies.get_dict()["server"] == "yes"
 
     def test_go_does_not_reinject_bound_cookie_on_same_host(self, mock_pw):
         _, _, context, _ = mock_pw
-        wp = WebPagePlaywrightChromium(cookies={"legacy": "1"})
+        wp = WebPagePlaywrightChromium("https://example.com/", cookies={"legacy": "1"})
         wp.open()
-        wp.go("https://example.com/")
         context.add_cookies.reset_mock()
         wp.go("https://example.com/next")
         context.add_cookies.assert_not_called()
-
-    def test_cookie_setter_updates_context_without_restarting_page(self, mock_pw):
-        page_mock, _, context, _ = mock_pw
-        wp = WebPagePlaywrightChromium("https://example.com/")
-        wp.open()
-        page_mock.goto.reset_mock()
-        context.add_cookies.reset_mock()
-        wp.cookies = {"a": "1"}
-        page_mock.goto.assert_not_called()
-        passed = context.add_cookies.call_args.args[0]
-        assert any(entry["name"] == "a" for entry in passed)
-
-        with pytest.raises(TypeError):
-            wp.cookies = object()
-        assert wp._page is page_mock
 
 
 class TestWebPagePlaywrightConcreteClasses:

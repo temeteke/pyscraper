@@ -195,14 +195,12 @@ class TestWebFile:
             assert wf.headers["test"] == "test"
 
     def test_cookies_close(self):
-        assert (
-            WebFile("https://httpbin.org/cookies", cookies={"test": "test"}).cookies["test"]
-            == "test"
-        )
+        cookies = WebFile("https://httpbin.org/cookies", cookies={"test": "test"}).cookies
+        assert cookies.get_dict()["test"] == "test"
 
     def test_cookies_open(self):
         with WebFile("https://httpbin.org/cookies", cookies={"test": "test"}) as wf:
-            assert wf.cookies["test"] == "test"
+            assert wf.cookies.get_dict()["test"] == "test"
 
     def test_filestem_close(self):
         assert WebFile("https://httpbin.org/image/jpeg").filestem == "jpeg"
@@ -663,11 +661,16 @@ class TestWebFileMutableDefaults:
         w1.request_headers["X"] = "1"
         assert "X" not in w2.request_headers
 
-    def test_request_cookies_not_shared(self):
-        w1 = WebFile("https://a.com")
-        w2 = WebFile("https://b.com")
-        w1.request_cookies["session"] = "abc"
-        assert "session" not in w2.request_cookies
+    def test_cookies_not_shared(self):
+        from pyscraper import Cookie
+
+        w1 = WebFile("https://a.com", cookies={"session": "abc"})
+        w2 = WebFile("https://b.com", cookies={"other": "1"})
+        assert w1.cookies.get_dict() == {"session": "abc"}
+        assert w2.cookies.get_dict() == {"other": "1"}
+        view = w1.cookies
+        view.add(Cookie("mutated", "1", domain="a.com"))
+        assert "mutated" not in w1.cookies.get_dict()
 
 
 class TestWebFileIntegrationEdgeCases:

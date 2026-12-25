@@ -115,14 +115,12 @@ class MixinTestWebPageOpenClose:
             assert wp.url == "https://httpbin.org/"
 
     def test_cookies_close(self, web_page_class):
-        assert (
-            web_page_class("https://httpbin.org/cookies", cookies={"test": "test"}).cookies["test"]
-            == "test"
-        )
+        cookies = web_page_class("https://httpbin.org/cookies", cookies={"test": "test"}).cookies
+        assert cookies.get_dict()["test"] == "test"
 
     def test_cookies_open(self, web_page_class):
         with web_page_class("https://httpbin.org/cookies", cookies={"test": "test"}) as wp:
-            assert wp.cookies["test"] == "test"
+            assert wp.cookies.get_dict()["test"] == "test"
 
 
 class MixinTestWebPageSelenium:
@@ -1033,11 +1031,16 @@ class TestWebPageMutableDefaults:
         w1.request_headers["X"] = "1"
         assert "X" not in w2.request_headers
 
-    def test_request_cookies_not_shared(self):
-        w1 = WebPageRequests("https://a.com")
-        w2 = WebPageRequests("https://b.com")
-        w1.request_cookies["session"] = "abc"
-        assert "session" not in w2.request_cookies
+    def test_cookies_not_shared(self):
+        from pyscraper import Cookie
+
+        w1 = WebPageRequests("https://a.com", cookies={"session": "abc"})
+        w2 = WebPageRequests("https://b.com", cookies={"other": "1"})
+        assert w1.cookies.get_dict() == {"session": "abc"}
+        assert w2.cookies.get_dict() == {"other": "1"}
+        view = w1.cookies
+        view.add(Cookie("mutated", "1", domain="a.com"))
+        assert "mutated" not in w1.cookies.get_dict()
 
 
 class TestWebPageElementInnerText:

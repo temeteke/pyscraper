@@ -127,13 +127,13 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
             url,
             session=self.session,
             headers=self.request_headers,
-            cookies=self.cookie_jar,
+            cookies=self.cookies,
         )
 
-    def _replace_playlist_cookies(self, cookies):
+    def _replace_playlist_cookies(self, cookies, *, url=None):
         if cookies is None:
             return
-        replacement = coerce_cookie_jar(cookies)
+        replacement = coerce_cookie_jar(cookies, url=url or self.request_url)
         with self._cookie_lock:
             self._cookie_jar.replace(replacement)
 
@@ -155,7 +155,7 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
             return content, base_uri, None
         finally:
             try:
-                self._replace_playlist_cookies(web_file.cookie_jar)
+                self._replace_playlist_cookies(web_file.cookies, url=url)
             except Exception:
                 logger.debug("Failed to collect playlist cookies", exc_info=True)
 
@@ -163,7 +163,7 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
     def m3u8_obj(self):
         def get_best_playlist(url):
             content, base_uri, cookies = self._fetch_playlist(url)
-            self._replace_playlist_cookies(cookies)
+            self._replace_playlist_cookies(cookies, url=url)
             if base_uri is None:
                 base_uri = url
             if not isinstance(content, str):
@@ -285,7 +285,7 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         return WebFile(
             _apply_base_query_string(absolute_uri, base_qs),
             headers=dict(self.headers),
-            cookies=self.cookie_jar,
+            cookies=self.cookies,
             directory=temp_directory,
             filename=mapping[absolute_uri],
         )
@@ -300,15 +300,17 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
     def _prepare_resource_cookies(self, web_file):
         if self._resource_is_open(web_file):
             return False
-        web_file.cookie_jar = self.cookie_jar
+        with self._cookie_lock:
+            jar = self._refresh_cookie_jar().copy()
+        web_file._replace_cookie_jar(jar)
         return True
 
     def _collect_resource_cookies(self, web_file, replaced):
         with self._cookie_lock:
             if replaced:
-                self._cookie_jar.replace(web_file.cookie_jar)
+                self._cookie_jar.replace(web_file.cookies)
             else:
-                self._cookie_jar.update(web_file.cookie_jar)
+                self._cookie_jar.update(web_file.cookies)
 
     @contextmanager
     def _open_resource(self, web_file):

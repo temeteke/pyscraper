@@ -35,6 +35,7 @@ class WebPageHTTPMixin:
         cookies: CookieInput = None,
         session=None,
         timeout=10,
+        exception_translator=None,
     ):
         self.response = None
 
@@ -44,6 +45,7 @@ class WebPageHTTPMixin:
         self._init_cookies(cookies)
         self.session = session
         self.timeout = timeout
+        self.exception_translator = exception_translator
 
     @property
     def url(self):
@@ -113,6 +115,10 @@ class WebPageHTTPMixin:
             self.response = self._request_page()
         except Exception as exc:
             translated = self._translate_request_exception(exc)
+            if self.exception_translator is not None:
+                custom = self.exception_translator(exc, translated)
+                if custom is not None:
+                    translated = custom
             if translated is None:
                 raise
             raise translated from exc

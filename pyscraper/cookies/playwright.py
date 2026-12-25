@@ -57,6 +57,8 @@ def load_playwright_cookies(
             domain = parsed.hostname
             if path is None:
                 path = default_cookie_path(parsed.path)
+        else:
+            continue
         expires = raw.get("expires")
         if expires is not None and float(expires) < 0:
             expires = None
@@ -86,8 +88,7 @@ def dump_playwright_cookies(
 
     Domain cookies use ``domain`` + ``path``. Host-only cookies use a URL
     so the browser does not widen them to subdomains; the URL path is
-    chosen so the browser derives the original cookie path. Unscoped
-    cookies are bound to the origin of ``url`` at path ``/``.
+    chosen so the browser derives the original cookie path.
     """
     if now is None:
         now = time.time()
@@ -98,18 +99,7 @@ def dump_playwright_cookies(
         if cookie.is_expired(now):
             continue
         entry = {"name": cookie.name, "value": cookie.value}
-        if cookie.domain is None:
-            if not url or target is None:
-                raise ValueError("url is required to convert unscoped cookies for Playwright")
-            if not target.hostname:
-                # No host to bind to (for example about:blank); leave the
-                # unscoped cookie in the jar until a real URL is opened.
-                continue
-            scheme = _playwright_scheme(cookie.secure, target_scheme)
-            entry["url"] = _playwright_cookie_url(
-                scheme, normalize_host(target.hostname), cookie.path
-            )
-        elif cookie.host_only or is_ip_domain(cookie.domain):
+        if cookie.host_only or is_ip_domain(cookie.domain):
             scheme = _playwright_scheme(cookie.secure, target_scheme)
             entry["url"] = _playwright_cookie_url(scheme, cookie.domain, cookie.path)
         else:

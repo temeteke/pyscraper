@@ -11,7 +11,7 @@ import urllib3.exceptions
 from tqdm import tqdm
 
 from pyscraper.cookies.core import CookieInput
-from pyscraper.cookies.http_headers import _mark_cookie_attributes_from_response
+from pyscraper.cookies.http_headers import mark_cookie_attributes
 from pyscraper.errors import PyscraperError
 from pyscraper.requests import RequestsMixin
 from pyscraper.utils import get_filename_from_url
@@ -313,6 +313,7 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         filename: str = None,
         filestem: str = None,
         filesuffix: str = None,
+        exception_translator=None,
     ):
         self.response = None
 
@@ -329,6 +330,7 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         self.filename = filename
         self.filestem = filestem
         self.filesuffix = filesuffix
+        self.exception_translator = exception_translator
 
     def __enter__(self):
         return self.open()
@@ -441,6 +443,13 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         """Deprecated alias for :attr:`temp_file`."""
         return self.temp_file
 
+    def _translate_exception(self, exc, default):
+        if self.exception_translator is not None:
+            custom = self.exception_translator(exc, default)
+            if custom is not None:
+                return custom
+        return default
+
     def open_response(self):
         self.logger.debug("Getting {}".format(self.request_url))
         self.logger.debug("Request Headers: " + str(self.session.headers))
@@ -449,15 +458,22 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         # Order matters: ConnectionError/Timeout/HTTPError subclass RequestException.
         try:
             self.response = self.session.get(self.request_url, stream=True, timeout=self.timeout)
-        except requests.exceptions.ConnectionError as e:
-            raise WebFileConnectionError(e) from e
-        except requests.exceptions.Timeout as e:
-            raise WebFileTimeoutError(e) from e
-        except requests.exceptions.RequestException as e:
-            raise WebFileError(e) from e
+        except Exception as e:
+            if isinstance(e, requests.exceptions.ConnectionError):
+                translated = WebFileConnectionError(e)
+            elif isinstance(e, requests.exceptions.Timeout):
+                translated = WebFileTimeoutError(e)
+            elif isinstance(e, requests.exceptions.RequestException):
+                translated = WebFileError(e)
+            else:
+                translated = None
+            translated = self._translate_exception(e, translated)
+            if translated is None:
+                raise
+            raise translated from e
 
         self.logger.debug("Response Headers: " + str(self.response.headers))
-        _mark_cookie_attributes_from_response(self.response, self.session.cookies)
+        mark_cookie_attributes(self.response, self.session.cookies)
 
         try:
             self.response.raise_for_status()
@@ -465,11 +481,12 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
             self.close()
             status_code = e.response.status_code if e.response is not None else None
             if status_code is not None and 400 <= status_code < 500:
-                raise WebFileClientError(e, status_code=status_code) from e
+                translated = WebFileClientError(e, status_code=status_code)
             elif status_code is not None and 500 <= status_code < 600:
-                raise WebFileServerError(e, status_code=status_code) from e
+                translated = WebFileServerError(e, status_code=status_code)
             else:
-                raise WebFileError(e, status_code=status_code) from e
+                translated = WebFileError(e, status_code=status_code)
+            raise self._translate_exception(e, translated) from e
 
         self.response.raw.decode_content = True
 
@@ -509,7 +526,7 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         except urllib3.exceptions.ResponseNotChunked as e:
             # Subclasses ProtocolError, but signals response-format misuse
             # (and is a ValueError), not a broken connection.
-            raise WebFileError(e) from e
+            raise self._translate_exception(e, WebFileError(e)) from e
         except (
             # Also covers NameResolutionError. Checked before TimeoutError
             # because NewConnectionError is itself a TimeoutError (via
@@ -522,12 +539,12 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
             urllib3.exceptions.IncompleteRead,
             urllib3.exceptions.InvalidChunkLength,
         ) as e:
-            raise WebFileConnectionError(e) from e
+            raise self._translate_exception(e, WebFileConnectionError(e)) from e
         except urllib3.exceptions.TimeoutError as e:
-            raise WebFileTimeoutError(e) from e
+            raise self._translate_exception(e, WebFileTimeoutError(e)) from e
         except urllib3.exceptions.HTTPError as e:
             # DecodeError, PoolError, LocationValueError, generic HTTPError...
-            raise WebFileError(e) from e
+            raise self._translate_exception(e, WebFileError(e)) from e
         return chunk
 
     def seek(self, offset: int):

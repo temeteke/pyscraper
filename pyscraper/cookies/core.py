@@ -2,15 +2,15 @@
 
 The rest of the library keeps a :class:`CookieJar` as the canonical cookie
 store and converts to/from the formats used by ``requests``, Selenium and
-Playwright at the edges. A cookie created from a plain mapping has no domain
-scope and keeps the historical "send everywhere" behaviour.
+Playwright at the edges. Every cookie has a domain scope; plain mappings are
+accepted at the API boundary and bound to the request URL as host-only cookies.
 """
 
 from __future__ import annotations
 
 import time
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime
 from http.cookiejar import Cookie as HttpCookie
 from http.cookiejar import CookieJar as HttpCookieJar
@@ -43,9 +43,7 @@ def is_ip_domain(value: str | None) -> bool:
     return True
 
 
-def _host_matches(domain: str | None, host: str | None, host_only: bool) -> bool:
-    if domain is None:
-        return True
+def _host_matches(domain: str, host: str | None, host_only: bool) -> bool:
     normalized_host = normalize_host(host)
     if not normalized_host:
         return False
@@ -74,7 +72,7 @@ class HostOnlyCookiePolicy(DefaultCookiePolicy):
     def return_ok_domain(self, cookie, request):
         domain = cookie.domain or ""
         if not domain:
-            return True
+            return False
         host = self._request_host(request)
         if not host:
             return False
@@ -94,9 +92,9 @@ def _normalize_same_site(value: Any) -> SameSite | None:
     return None
 
 
-def _normalize_domain(domain: Any, host_only: bool) -> tuple[str | None, bool]:
+def _normalize_domain(domain: Any, host_only: bool) -> tuple[str, bool]:
     if domain is None:
-        return None, host_only
+        raise ValueError("Cookie domain is required")
     raw = str(domain).strip().lower()
     if raw.startswith("."):
         host_only = False
@@ -130,15 +128,13 @@ def _normalize_path(path: Any) -> str:
 class Cookie:
     """A single HTTP cookie with RFC 6265 attributes.
 
-    ``domain=None`` represents an unscoped cookie created from a plain mapping:
-    it matches every host and keeps the historical fixed-cookie behaviour.
-    ``host_only=True`` limits an explicit ``domain`` to that exact host;
+    ``domain`` is required. ``host_only=True`` limits it to that exact host;
     ``host_only=False`` also matches subdomains.
     """
 
     name: str
     value: str
-    domain: str | None = None
+    domain: str
     path: str = "/"
     secure: bool = False
     http_only: bool = False
@@ -180,25 +176,20 @@ class Cookie:
             return True
         return request_path[len(cookie_path) :].startswith("/")
 
-    def matches(self, url: str, now: float | None = None) -> bool:
-        parsed = urlsplit(url)
-        scheme = parsed.scheme.lower()
-        if self.secure and scheme != "https":
-            return False
-        if self.is_expired(now):
-            return False
-        if not self.matches_host(parsed.hostname):
-            return False
-        return self.matches_path(parsed.path or "/")
-
 
 def _cookie_from_http_cookie(
-    cookie: HttpCookie, *, zero_expiry_is_session: bool = False
+    cookie: HttpCookie,
+    *,
+    zero_expiry_is_session: bool = False,
+    fallback_domain: str | None = None,
 ) -> Cookie:
     raw_domain = cookie.domain or ""
     if not raw_domain:
-        domain = None
-        host_only = True
+        if fallback_domain:
+            domain = fallback_domain
+            host_only = True
+        else:
+            raise ValueError("Cookie domain is required")
     else:
         host_only = not (
             cookie.domain_specified or cookie.domain_initial_dot or raw_domain.startswith(".")
@@ -235,16 +226,14 @@ def _cookie_from_http_cookie(
 
 
 def cookie_to_http_cookie(cookie: Cookie) -> HttpCookie:
-    domain = ""
     domain_specified = False
     domain_initial_dot = False
-    if cookie.domain is not None:
-        if cookie.host_only or is_ip_domain(cookie.domain):
-            domain = cookie.domain
-        else:
-            domain = "." + cookie.domain
-            domain_specified = True
-            domain_initial_dot = True
+    if cookie.host_only or is_ip_domain(cookie.domain):
+        domain = cookie.domain
+    else:
+        domain = "." + cookie.domain
+        domain_specified = True
+        domain_initial_dot = True
 
     rest: dict[str, Any] = {}
     if cookie.http_only:
@@ -284,20 +273,19 @@ def default_cookie_path(path: str) -> str:
 class CookieJar:
     """A mutable, ordered collection of :class:`Cookie` objects.
 
-    Cookies are keyed by ``(name, domain, path, host_only)``; adding a cookie
-    with the same key replaces it while keeping its original insertion
-    position. Instances are not thread-safe.
+    Cookies are keyed by ``(name, domain, path)``; adding a cookie with the
+    same key replaces it (and updates its host-only flag and other attributes)
+    while keeping its original insertion position. Instances are not
+    thread-safe.
     """
 
-    def __init__(self, cookies: CookieJar | Iterable[Cookie] | Mapping[str, str] | None = None):
-        self._cookies: dict[tuple[str, str, str, bool], Cookie] = {}
-        if isinstance(cookies, Mapping):
-            self.update(self.from_mapping(cookies))
-        elif cookies is not None:
+    def __init__(self, cookies: CookieJar | Iterable[Cookie] | None = None):
+        self._cookies: dict[tuple[str, str, str], Cookie] = {}
+        if cookies is not None:
             self.update(cookies)
 
-    def _key(self, cookie: Cookie) -> tuple[str, str, str, bool]:
-        return (cookie.name, cookie.domain or "", cookie.path, cookie.host_only)
+    def _key(self, cookie: Cookie) -> tuple[str, str, str]:
+        return (cookie.name, cookie.domain, cookie.path)
 
     def add(self, cookie: Cookie) -> None:
         if not isinstance(cookie, Cookie):
@@ -370,32 +358,8 @@ class CookieJar:
             result.setdefault(cookie.name, cookie.value)
         return result
 
-    def bind_unscoped(self, host: str) -> CookieJar:
-        """Return a copy with unscoped cookies bound to ``host`` as host-only."""
-        result = CookieJar()
-        for cookie in self:
-            if cookie.domain is None:
-                cookie = replace(cookie, domain=host, host_only=True)
-            result.add(cookie)
-        return result
-
-    def remove_for_host(self, host: str | None) -> None:
-        """Remove cookies that apply to ``host`` (used before browser harvest)."""
-        if not host:
-            return
-        for key in [
-            key
-            for key, cookie in self._cookies.items()
-            if cookie.domain is None or cookie.matches_host(host)
-        ]:
-            del self._cookies[key]
-
     def remove_for_url(self, url: str, now: float | None = None) -> None:
-        """Remove scoped cookies applicable to ``url`` (including expired ones).
-
-        Unscoped cookies and cookies for other paths/schemes/hosts are kept,
-        matching what a browser exposes for the current page URL.
-        """
+        """Remove cookies applicable to ``url`` (including expired ones)."""
         parsed = urlsplit(url)
         scheme = parsed.scheme.lower()
         host = parsed.hostname
@@ -403,69 +367,78 @@ class CookieJar:
         for key in [
             key
             for key, cookie in self._cookies.items()
-            if cookie.domain is not None
-            and not (cookie.secure and scheme != "https")
+            if not (cookie.secure and scheme != "https")
             and cookie.matches_host(host)
             and cookie.matches_path(request_path)
         ]:
             del self._cookies[key]
 
-    def remove_unscoped(self, name: str | None = None, path: str | None = None) -> None:
-        for key in [
-            key
-            for key, cookie in self._cookies.items()
-            if cookie.domain is None
-            and (name is None or cookie.name == name)
-            and (path is None or cookie.path == path)
-        ]:
-            del self._cookies[key]
-
-    def set_unscoped_value(self, name: str, value: Any, path: str | None = None) -> None:
-        keys = [
-            key
-            for key, cookie in self._cookies.items()
-            if cookie.name == name
-            and cookie.domain is None
-            and (path is None or cookie.path == path)
-        ]
-        for key in keys:
-            self._cookies[key] = replace(self._cookies[key], value=value)
-
-    def set_name_value(self, name: str, value: Any) -> None:
-        """Update all cookies with ``name``; add an unscoped one when absent."""
-        keys = [key for key, cookie in self._cookies.items() if cookie.name == name]
-        if not keys:
-            self.add(Cookie(name=name, value=value))
-            return
-        for key in keys:
-            self._cookies[key] = replace(self._cookies[key], value=value)
-
-    def delete_name(self, name: str) -> bool:
-        keys = [key for key, cookie in self._cookies.items() if cookie.name == name]
-        for key in keys:
-            del self._cookies[key]
-        return bool(keys)
-
     @classmethod
-    def from_mapping(cls, cookies: Mapping[str, Any] | None) -> CookieJar:
+    def from_mapping(
+        cls,
+        cookies: Mapping[str, Any] | None,
+        *,
+        url: str | None = None,
+        domain: str | None = None,
+        path: str = "/",
+        host_only: bool = True,
+    ) -> CookieJar:
+        """Build a host-only jar from a plain mapping.
+
+        A non-empty mapping has no scope information of its own, so either
+        ``domain`` or the host of ``url`` is required. An empty mapping
+        produces an empty jar without requiring either.
+        """
         jar = cls()
         if not cookies:
             return jar
+        if domain is None:
+            parsed = urlsplit(url or "")
+            if parsed.scheme.lower() not in ("http", "https"):
+                raise ValueError(
+                    "A domain or HTTP(S) URL with a host is required for mapping cookies"
+                )
+            domain = normalize_host(parsed.hostname)
+        if not domain:
+            raise ValueError("A domain or HTTP(S) URL with a host is required for mapping cookies")
         for name, value in cookies.items():
-            jar.add(Cookie(name=name, value=value))
+            jar.add(
+                Cookie(
+                    name=name,
+                    value=value,
+                    domain=domain,
+                    path=path,
+                    host_only=host_only,
+                )
+            )
         return jar
 
     @classmethod
     def from_http_cookiejar(
-        cls, jar: HttpCookieJar | Iterable[HttpCookie], *, zero_expiry_is_session: bool = False
+        cls,
+        jar: HttpCookieJar | Iterable[HttpCookie],
+        *,
+        zero_expiry_is_session: bool = False,
+        url: str | None = None,
+        domain: str | None = None,
     ) -> CookieJar:
+        fallback_domain = domain
+        if fallback_domain is None and url:
+            fallback_domain = normalize_host(urlsplit(url).hostname) or None
         result = cls()
         for cookie in jar:
             if isinstance(cookie, HttpCookie):
+                raw_domain = getattr(cookie, "domain", "") or ""
+                if not raw_domain and not fallback_domain:
+                    raise ValueError(
+                        "A domain or URL with a host is required for cookies without a domain"
+                    )
                 try:
                     result.add(
                         _cookie_from_http_cookie(
-                            cookie, zero_expiry_is_session=zero_expiry_is_session
+                            cookie,
+                            zero_expiry_is_session=zero_expiry_is_session,
+                            fallback_domain=fallback_domain,
                         )
                     )
                 except ValueError:
@@ -473,8 +446,14 @@ class CookieJar:
         return result
 
     @classmethod
-    def from_requests(cls, jar: HttpCookieJar | Iterable[HttpCookie]) -> CookieJar:
-        return cls.from_http_cookiejar(jar)
+    def from_requests(
+        cls,
+        jar: HttpCookieJar | Iterable[HttpCookie],
+        *,
+        url: str | None = None,
+        domain: str | None = None,
+    ) -> CookieJar:
+        return cls.from_http_cookiejar(jar, url=url, domain=domain)
 
     def to_http_cookiejar(self) -> HttpCookieJar:
         jar = HttpCookieJar()
@@ -520,155 +499,29 @@ class CookieJar:
         return dump_playwright_cookies(self, url=url, now=now)
 
 
-class CookieDict(dict):
-    """Live ``dict`` compatibility view over a :class:`CookieJar`.
-
-    Reads refresh from the jar and writes update the jar by cookie name, so
-    legacy in-place mutations such as ``obj.request_cookies["a"] = "b"`` keep
-    working without exposing the jar object itself.
-    """
-
-    def __init__(self, jar: CookieJar, on_change=None):
-        self._jar = jar
-        self._on_change = on_change
-        super().__init__(jar.get_dict())
-
-    def _refresh(self) -> None:
-        super().clear()
-        super().update(self._jar.get_dict())
-
-    def _changed(self, names=None) -> None:
-        self._refresh()
-        if self._on_change is not None:
-            self._on_change(names)
-
-    def __getitem__(self, key):
-        self._refresh()
-        return super().__getitem__(key)
-
-    def __setitem__(self, key, value) -> None:
-        self._jar.set_name_value(key, value)
-        self._changed({key})
-
-    def __delitem__(self, key) -> None:
-        if not self._jar.delete_name(key):
-            raise KeyError(key)
-        self._changed({key})
-
-    def __iter__(self):
-        self._refresh()
-        return super().__iter__()
-
-    def __len__(self) -> int:
-        self._refresh()
-        return super().__len__()
-
-    def __contains__(self, key) -> bool:
-        self._refresh()
-        return super().__contains__(key)
-
-    def get(self, key, default=None):
-        self._refresh()
-        return super().get(key, default)
-
-    def keys(self):
-        self._refresh()
-        return super().keys()
-
-    def items(self):
-        self._refresh()
-        return super().items()
-
-    def values(self):
-        self._refresh()
-        return super().values()
-
-    def update(self, *args, **kwargs) -> None:
-        changes = dict(*args, **kwargs)
-        for key, value in changes.items():
-            self._jar.set_name_value(key, value)
-        self._changed(set(changes))
-
-    def __ior__(self, other):
-        self.update(other)
-        return self
-
-    def __or__(self, other):
-        self._refresh()
-        return super().__or__(other)
-
-    def __ror__(self, other):
-        self._refresh()
-        return super().__ror__(other)
-
-    def __reversed__(self):
-        self._refresh()
-        return super().__reversed__()
-
-    def setdefault(self, key, default=None):
-        if key in self:
-            return self[key]
-        self[key] = default
-        return default
-
-    def pop(self, key, *args):
-        if len(args) > 1:
-            raise TypeError(f"pop expected at most 2 arguments, got {len(args) + 1}")
-        if key in self:
-            value = self[key]
-            del self[key]
-            return value
-        if args:
-            return args[0]
-        raise KeyError(key)
-
-    def popitem(self):
-        items = list(self.items())
-        if not items:
-            raise KeyError("popitem(): dictionary is empty")
-        key, value = items[-1]
-        del self[key]
-        return key, value
-
-    def clear(self) -> None:
-        names = set(self.keys())
-        for key in list(names):
-            self._jar.delete_name(key)
-        self._changed(names)
-
-    def copy(self) -> dict:
-        return dict(self.items())
-
-    def __eq__(self, other):
-        self._refresh()
-        if isinstance(other, CookieDict):
-            other._refresh()
-        return super().__eq__(other)
-
-    def __ne__(self, other):
-        result = self.__eq__(other)
-        if result is NotImplemented:
-            return NotImplemented
-        return not result
-
-    def __repr__(self) -> str:
-        self._refresh()
-        return super().__repr__()
-
-
 CookieInput = CookieJar | Mapping[str, str] | HttpCookieJar | Iterable[Cookie] | None
 
 
-def coerce_cookie_jar(cookies: Any) -> CookieJar:
-    """Normalize any supported cookie container into a new :class:`CookieJar`."""
+def coerce_cookie_jar(
+    cookies: Any,
+    *,
+    url: str | None = None,
+    domain: str | None = None,
+) -> CookieJar:
+    """Normalize any supported cookie container into a new :class:`CookieJar`.
+
+    Non-empty plain mappings require a ``url`` or ``domain`` so they can be
+    bound as host-only cookies instead of being sent to every host. An empty
+    mapping produces an empty jar.
+    """
     if cookies is None:
         return CookieJar()
     if isinstance(cookies, CookieJar):
         return cookies.copy()
     if isinstance(cookies, HttpCookieJar):
-        return CookieJar.from_http_cookiejar(cookies)
+        return CookieJar.from_http_cookiejar(cookies, url=url, domain=domain)
     if isinstance(cookies, Mapping):
-        return CookieJar.from_mapping(cookies)
+        return CookieJar.from_mapping(cookies, url=url, domain=domain)
     if isinstance(cookies, Cookie):
         jar = CookieJar()
         jar.add(cookies)

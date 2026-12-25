@@ -1,6 +1,6 @@
 import requests
 
-from pyscraper.cookies.http_headers import _mark_cookie_attributes_from_response
+from pyscraper.cookies.http_headers import mark_cookie_attributes
 from pyscraper.requests import RequestsMixin
 from pyscraper.webpage import (
     WebPage,
@@ -25,4 +25,4 @@ class WebPageRequests(WebPageHTTPMixin, RequestsMixin, WebPage):
         return None
 
     def _after_response(self, response):
-        _mark_cookie_attributes_from_response(response, self.session.cookies)
+        mark_cookie_attributes(response, self.session.cookies)

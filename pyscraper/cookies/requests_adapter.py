@@ -5,7 +5,7 @@ from requests.cookies import RequestsCookieJar
 from .core import CookieJar, HostOnlyCookiePolicy, cookie_to_http_cookie
 
 
-class ScopedRequestsCookieJar(RequestsCookieJar):
+class HostOnlyRequestsCookieJar(RequestsCookieJar):
     """Requests cookie jar using :class:`HostOnlyCookiePolicy` by default."""
 
     def __init__(self):
@@ -14,24 +14,24 @@ class ScopedRequestsCookieJar(RequestsCookieJar):
 
 
 def to_requests_jar(jar: CookieJar) -> RequestsCookieJar:
-    """Convert a canonical :class:`CookieJar` to a scoped requests jar."""
-    result = ScopedRequestsCookieJar()
+    """Convert a canonical :class:`CookieJar` to a host-only requests jar."""
+    result = HostOnlyRequestsCookieJar()
     for cookie in jar:
         result.set_cookie(cookie_to_http_cookie(cookie))
     return result
 
 
-def _scope_prepared_cookies(prepared, keep_existing_header=False):
+def _apply_host_only_cookie_policy(prepared, keep_existing_header=False):
     source = getattr(prepared, "_cookies", None)
     if source is None:
         return
-    scoped = ScopedRequestsCookieJar()
+    host_only = HostOnlyRequestsCookieJar()
     lock = getattr(source, "_cookies_lock", None)
     with lock if lock is not None else nullcontext():
         cookies = list(source)
     for cookie in cookies:
-        scoped.set_cookie(cookie)
-    prepared._cookies = scoped
+        host_only.set_cookie(cookie)
+    prepared._cookies = host_only
     if not keep_existing_header:
         prepared.headers.pop("Cookie", None)
-        prepared.prepare_cookies(scoped)
+        prepared.prepare_cookies(host_only)

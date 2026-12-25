@@ -20,14 +20,15 @@ pyscraper/webpage_playwright.py Playwright backend (Chromium/Firefox/WebKit)
 pyscraper/webfile.py       File downloads (range, progress, file I/O)
 pyscraper/hlsfile.py       HLS playlists, segments, FFmpeg merging
 pyscraper/http_session.py  Backend-independent session/headers/cookie mixin
-pyscraper/requests.py      requests session factory mixin and prepared scoping
+pyscraper/requests.py      requests session factory mixin and host-only policy
+pyscraper/sessions.py      Public session adoption/factories
 pyscraper/cookies/         Cookie model, matching, and backend adapters
   core.py                  Canonical model and stdlib conversion
   http_headers.py          Set-Cookie parsing and cookie attribute marking
   selenium.py              Selenium cookie conversion
   playwright.py            Playwright cookie conversion
   session_store.py         Session storage adapters (jar, wrapper, mapping)
-  requests_adapter.py      requests jar and prepared-request scoping
+  requests_adapter.py      requests jar and prepared-request host-only policy
 pyscraper/utils.py         CachedGenerator, LazyList, URL helpers
 pyscraper/constants.py     Shared constants
 ```
@@ -42,12 +43,13 @@ XPath/CSS selectors). Each backend subclasses it:
 - `WebPageCurlCffi` (`WebPageHTTPMixin`, `HTTPSessionMixin`, `WebPage`) -
   optional curl_cffi backend with TLS
   impersonation. `curl_cffi` is imported lazily so importing `pyscraper` and
-  using other backends work without the `curl-cffi` extra. Owned sessions
-  scope cookies per request and redirect hop using the canonical jar;
-  externally supplied sessions are borrowed transport and keep their own
-  cookie policy. Owned redirects also strip `Authorization` and
-  `Proxy-Authorization` when the origin changes, following `requests`
-  rules. `session=` and `impersonate=` are mutually exclusive.
+  using other backends work without the `curl-cffi` extra. The canonical jar
+  is converted into curl_cffi's cookie container (preserving host-only and
+  domain flags), and curl_cffi/libcurl handles request and redirect cookie
+  matching, redirect limits, redirect safety modes, and credential handling.
+  pyscraper only preserves response cookie attributes on cookies already
+  stored by curl_cffi/libcurl. Externally supplied sessions remain borrowed
+  transport. `session=` and `impersonate=` are mutually exclusive.
 - `WebPageCurl` (`WebPage`) - `curl` subprocess for restricted environments
 - `WebPageSelenium` (`WebPage`, abstract) - Selenium WebDriver base with
   `profile=` / `node=` / `capabilities=` support; `WebPageSeleniumFirefox` and
@@ -72,26 +74,43 @@ validation goes through `_ensure_open()`.
   `HTTPSessionMixin` directly. Cookies are stored canonically as a
   `pyscraper.cookies.CookieJar` (attributes such as
   domain/path/secure/expires/host-only are retained) and converted to/from
-  requests, Selenium and Playwright formats at the edges. Response cookies are
-  harvested back into the jar so it can be passed to a later acquisition.
+  requests, Selenium and Playwright formats at the edges. Every canonical
+  `Cookie` requires a domain scope; there is no "send everywhere" cookie in
+  the internal model. Plain mappings are accepted only at API boundaries and
+  are bound to the request URL (or an explicit domain) as host-only cookies;
+  non-empty mappings without a URL/domain are rejected (empty mappings produce
+  an empty jar). Response cookies are harvested back into the jar so it can be
+  passed to a later acquisition. `cookies` returns a detached canonical
+  `CookieJar` copy (preserving attributes and multiple scopes); use
+  `cookies.get_dict()` only for a lossy name/value view. Plain mappings are
+  accepted at construction time, not for post-initialization mutation.
   `cookies/core.py` keeps the canonical model free of backend imports;
-  backend-independent Set-Cookie header parsing lives in
+  backend-independent Set-Cookie metadata parsing and attribute marking live in
   `cookies/http_headers.py`, and requests-specific jar conversion and
-  prepared-request scoping live in `cookies/requests_adapter.py`. A shared
-  cookie-store adapter mutates the underlying cookie jar (stdlib or compatible
-  jar-like object) rather than flattening wrapper mappings, preserving scoped
-  attributes and same-name cookies with different domains or paths. Plain
-  mappings retain names and values only.
-  `apply_cookie_jar(session, cookies)` is the public storage-only helper.
-  Sessions created and owned by pyscraper apply `HostOnlyCookiePolicy` when
-  preparing each request (requests) or scope the canonical jar per request
-  and redirect hop (curl_cffi). Owned curl_cffi sessions also avoid injecting
-  the default User-Agent when `impersonate=` is active so impersonation
-  headers are not overridden. Sessions supplied through `session=` are
+  prepared-request host-only policy live in `cookies/requests_adapter.py`. Cookie
+  storage, expiry, insertion, deletion, and send policy stay with the
+  transport (requests, curl_cffi/libcurl, browsers); pyscraper harvests cookies
+  from their stores and preserves attributes such as HttpOnly/SameSite on
+  existing cookies. Plain wrapper mappings cannot retain attributes; custom
+  wrappers pass an explicit `CookieStore` to `sync_response_cookies()` (never
+  installed implicitly). `apply_cookie_jar(session, cookies, url=...)` is the
+  public storage-only helper. `adopt_cookie_policy(session)` explicitly adopts an
+  external `requests.Session`, preserving its class, cookie container identity,
+  custom request preparation, and ownership; `create_requests_session()`
+  exposes `response_class` / adapter extension points while
+  `create_curl_cffi_session()` is a thin native curl_cffi factory.
+  Exception translators are explicit `exception_translator=` constructor
+  arguments on HTTP `WebPage` backends (requests / curl_cffi) and `WebFile`
+  (not Selenium/Playwright). Sessions created and owned by pyscraper apply
+  `HostOnlyCookiePolicy` when preparing each requests request; for curl_cffi,
+  request/redirect/cookie matching is delegated to curl_cffi/libcurl and
+  pyscraper only maintains the canonical jar and response attributes. Owned
+  curl_cffi sessions also avoid injecting the default User-Agent when
+  `impersonate=` is active so impersonation headers are not overridden.
+  Sessions supplied through `session=` without `adopt_cookie_policy()` remain
   borrowed transport: pyscraper reads and writes their cookies without
   replacing `prepare_request`, changing their cookie policy, or guaranteeing
-  outbound host-only enforcement. Callers that need backend-specific outbound
-  policy retain responsibility for it.
+  outbound host-only enforcement.
 - `WebFile` (`WebFileMixin`, `RequestsMixin`, `FileIOBase`) handles
   downloads with range requests, progress callbacks, and seek support.
 - `HlsFile` (`HlsFileMixin`, `RequestsMixin`, `FileIOBase`) reuses the
@@ -111,6 +130,45 @@ validation goes through `_ensure_open()`.
   `Content-Disposition` rules.
 - `utils.py` provides `CachedGenerator` / `LazyList` for lazy evaluation
   of large element and segment collections.
+
+### Cookie API and extension points
+
+Cookies are configured at construction time. A plain `{name: value}` mapping
+is bound to an HTTP(S) request URL as host-only cookies; non-HTTP URLs and
+non-empty mappings without a domain/URL are rejected. A `CookieJar` preserves
+domain, path, host-only, `Secure`, `HttpOnly`, `SameSite`, and expiry
+attributes. `cookies` returns a detached canonical `CookieJar` copy;
+`cookies.get_dict()` is a lossy name/value convenience view. Post-initialization
+setters, `cookie_jar` accessors, and live dict views are intentionally not part
+of the API.
+
+Session factories and extension points are explicit:
+
+```python
+from pyscraper import (
+    CookieStore,
+    adopt_cookie_policy,
+    create_curl_cffi_session,
+    create_requests_session,
+    mark_cookie_attributes,
+    sync_response_cookies,
+)
+
+adopt_cookie_policy(external_requests_session)
+session = create_requests_session(response_class=MyResponse)
+curl_session = create_curl_cffi_session(impersonate="chrome124")
+mark_cookie_attributes(response, session.cookies)
+# Custom wrappers may pass an explicit CookieStore:
+# sync_response_cookies(wrapper, response, store=my_store)
+```
+
+`adopt_cookie_policy()` accepts requests sessions without domainless cookies;
+`create_requests_session()` exposes `response_class` / adapter factories, while
+`create_curl_cffi_session()` delegates to native curl_cffi options.
+`mark_cookie_attributes()` and `sync_response_cookies()` only preserve
+attributes on cookies already stored by the transport. HTTP `WebPage` backends
+and `WebFile` accept an explicit `exception_translator(exc, default)` callback;
+Selenium and Playwright do not.
 
 ## Design decisions
 
