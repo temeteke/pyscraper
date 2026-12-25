@@ -9,7 +9,7 @@ from requests.cookies import MockRequest, RequestsCookieJar, create_cookie
 
 from pyscraper import Cookie, CookieJar, WebFile, WebFileConnectionError, WebPageRequests
 from pyscraper.cookies import CookieJar as PublicCookieJar
-from pyscraper.cookies import coerce_cookie_jar
+from pyscraper.cookies import coerce_cookie_jar, mark_cookie_attributes
 
 
 def _cookie(name, value="v", **kwargs):
@@ -755,8 +755,6 @@ class TestRequestsIntegration:
     def test_http_only_redirect_and_multiple_paths(self):
         from types import SimpleNamespace
 
-        from pyscraper.cookies.http_headers import _mark_cookie_attributes_from_response
-
         class RawHeaders:
             def __init__(self, values):
                 self.values = values
@@ -794,7 +792,7 @@ class TestRequestsIntegration:
         response = SimpleNamespace(
             history=history, url=final.url, headers=final.headers, raw=final.raw
         )
-        _mark_cookie_attributes_from_response(response, jar)
+        mark_cookie_attributes(response, jar)
 
         by_path = {cookie.path: cookie for cookie in jar}
         assert "HttpOnly" not in by_path["/"]._rest
@@ -802,8 +800,6 @@ class TestRequestsIntegration:
 
     def test_http_only_host_only_parent_not_marked(self):
         from types import SimpleNamespace
-
-        from pyscraper.cookies.http_headers import _mark_cookie_attributes_from_response
 
         jar = RequestsCookieJar()
         parent = create_cookie("s", "1", domain="example.com", path="/")
@@ -815,13 +811,11 @@ class TestRequestsIntegration:
             headers={"Set-Cookie": "s=1; Path=/; HttpOnly"},
             raw=None,
         )
-        _mark_cookie_attributes_from_response(response, jar)
+        mark_cookie_attributes(response, jar)
         assert parent._rest.get("HttpOnly") is not True
 
     def test_http_only_marking_resolves_wrapped_jar(self):
         from types import SimpleNamespace
-
-        from pyscraper.cookies.http_headers import _mark_cookie_attributes_from_response
 
         raw_jar = HttpCookieJar()
         cookie = create_cookie("s", "1", domain="example.com", path="/")
@@ -835,7 +829,7 @@ class TestRequestsIntegration:
             raw=None,
         )
 
-        _mark_cookie_attributes_from_response(response, wrapper)
+        mark_cookie_attributes(response, wrapper)
 
         assert cookie._rest.get("HttpOnly") is True
 

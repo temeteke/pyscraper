@@ -157,11 +157,6 @@ class TestSeleniumClickTranslation:
         assert exc.value.__cause__ is failure
         assert page.driver is None
 
-    def test_webdriver_error_alias(self):
-        from pyscraper import webpage as webpage_module
-
-        assert webpage_module.WebPageWebDriverError is WebPageBrowserError
-
     @pytest.mark.parametrize("method", ["move_to", "go", "forward", "back", "refresh"])
     def test_navigation_translates(self, mocker, method):
         from selenium.webdriver.common.action_chains import ActionChains

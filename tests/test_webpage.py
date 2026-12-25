@@ -21,24 +21,19 @@ from pyscraper.webpage_selenium import (
 )
 
 
-@pytest.mark.parametrize(
-    ("legacy_name", "new_name"),
-    [
-        ("WebPageChrome", "WebPageSeleniumChrome"),
-        ("WebPageFirefox", "WebPageSeleniumFirefox"),
-    ],
-)
-def test_selenium_public_names_and_legacy_aliases(legacy_name, new_name):
+def test_selenium_public_names():
     import pyscraper
     from pyscraper import webpage_selenium
 
-    page_class = getattr(webpage_selenium, new_name)
-    assert page_class.__name__ == new_name
-    assert getattr(webpage_selenium, legacy_name) is page_class
-    assert getattr(pyscraper, new_name) is page_class
-    assert getattr(pyscraper, legacy_name) is page_class
-    assert new_name in pyscraper.__all__
-    assert legacy_name in pyscraper.__all__
+    for name in ("WebPageSeleniumFirefox", "WebPageSeleniumChrome"):
+        page_class = getattr(webpage_selenium, name)
+        assert page_class.__name__ == name
+        assert getattr(pyscraper, name) is page_class
+        assert name in pyscraper.__all__
+    assert not hasattr(pyscraper, "WebPageChrome")
+    assert not hasattr(pyscraper, "WebPageFirefox")
+    assert not hasattr(webpage_selenium, "WebPageChrome")
+    assert not hasattr(webpage_selenium, "WebPageFirefox")
 
 
 @pytest.fixture
@@ -752,57 +747,6 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
         opts = kwargs["options"]
         profile = kwargs.get("firefox_profile") or getattr(opts, "profile", None)
         assert profile is not None
-
-    def test_firefox_local_user_data_dir(self, selenium_driver):
-        import tempfile
-
-        profile_dir = tempfile.mkdtemp()
-        try:
-            with patch("pyscraper.webpage_selenium.webdriver.Firefox") as mock_firefox:
-                selenium_driver(WebPageSeleniumFirefox, user_data_dir=profile_dir)
-        finally:
-            import shutil
-
-            shutil.rmtree(profile_dir, ignore_errors=True)
-        mock_firefox.assert_called_once()
-        _, kwargs = mock_firefox.call_args
-        opts = kwargs["options"]
-        profile = kwargs.get("firefox_profile") or getattr(opts, "profile", None)
-        assert profile is not None
-
-    def test_chrome_local_user_data_dir(self, selenium_driver):
-        with patch("pyscraper.webpage_selenium.webdriver.Chrome") as mock_chrome:
-            selenium_driver(WebPageSeleniumChrome, user_data_dir="/tmp/local-udd")
-        mock_chrome.assert_called_once()
-        _, kwargs = mock_chrome.call_args
-        assert "--user-data-dir=/tmp/local-udd" in kwargs["options"].arguments
-
-    def test_firefox_grid_user_data_dir(self, selenium_driver):
-        env = {"SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub"}
-        with patch("pyscraper.webpage_selenium.webdriver.Remote") as mock_remote:
-            selenium_driver(WebPageSeleniumFirefox, env, user_data_dir="/tmp/grid-udd")
-        options = self._remote_options(mock_remote)
-        assert "-profile" in options.arguments
-        assert "/tmp/grid-udd" in options.arguments
-
-    def test_chrome_grid_user_data_dir(self, selenium_driver):
-        env = {"SELENIUM_CHROME_URL": "http://chrome:9515/wd/hub"}
-        with patch("pyscraper.webpage_selenium.webdriver.Remote") as mock_remote:
-            selenium_driver(WebPageSeleniumChrome, env, user_data_dir="/tmp/grid-udd")
-        options = self._remote_options(mock_remote)
-        assert "--user-data-dir=/tmp/grid-udd" in options.arguments
-
-    def test_profile_overrides_user_data_dir(self, selenium_driver):
-        with patch("pyscraper.webpage_selenium.webdriver.Chrome") as mock_chrome:
-            with pytest.warns(UserWarning, match="profile takes precedence"):
-                selenium_driver(
-                    WebPageSeleniumChrome,
-                    profile="/tmp/profile",
-                    user_data_dir="/tmp/udd",
-                )
-        _, kwargs = mock_chrome.call_args
-        assert "--user-data-dir=/tmp/profile" in kwargs["options"].arguments
-        assert "--user-data-dir=/tmp/udd" not in kwargs["options"].arguments
 
     def test_firefox_grid_page_load_strategy_argument_wins(self, selenium_driver):
         env = {"SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub"}

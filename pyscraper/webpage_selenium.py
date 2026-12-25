@@ -41,7 +41,6 @@ from pyscraper.webpage import (
     dump_html,
     iter_scroll_positions,
     merge_url_params,
-    resolve_profile,
 )
 
 logger = logging.getLogger(__name__)
@@ -244,14 +243,13 @@ class WebPageSelenium(WebPage, ABC):
         cookies_file=None,
         page_load_strategy=None,
         profile=None,
-        user_data_dir: str | None = None,
         capabilities: dict | None = None,
         node: str | None = None,
     ):
         self.driver = None
         self.cookies_file = cookies_file
         self.page_load_strategy = page_load_strategy
-        self.profile = resolve_profile(profile, user_data_dir)
+        self.profile = profile
         self.capabilities = dict(capabilities) if capabilities else None
         self.node = node
         if not url:
@@ -560,8 +558,8 @@ class WebPageSeleniumFirefox(WebPageSelenium):
     ``proxy`` cannot be set via ``capabilities``; configure it with the
     ``HTTP_PROXY`` / ``HTTPS_PROXY`` / ``NO_PROXY`` environment variables.
     Unsupported capabilities are logged as warnings. The ``profile`` argument
-    (or its alias ``user_data_dir``) takes precedence over the legacy
-    ``SELENIUM_FIREFOX_PROFILE`` environment variable. The ``node`` argument
+    takes precedence over the legacy ``SELENIUM_FIREFOX_PROFILE`` environment
+    variable. The ``node`` argument
     is forwarded as the ``pyscraper:node`` capability so a Selenium Grid can
     route the session to the node that hosts the matching persistent profile.
     The ``language`` argument sets ``intl.accept_languages``.
@@ -578,7 +576,6 @@ class WebPageSeleniumFirefox(WebPageSelenium):
         cookies_file=None,
         page_load_strategy=None,
         profile=None,
-        user_data_dir: str | None = None,
         language=None,
         capabilities: dict | None = None,
         node: str | None = None,
@@ -591,7 +588,6 @@ class WebPageSeleniumFirefox(WebPageSelenium):
             cookies_file=cookies_file,
             page_load_strategy=page_load_strategy,
             profile=profile,
-            user_data_dir=user_data_dir,
             capabilities=capabilities,
             node=node,
         )
@@ -648,9 +644,8 @@ class WebPageSeleniumChrome(WebPageSelenium):
     supported and must not be passed. ``proxy`` cannot be set via
     ``capabilities``; configure it with the ``HTTP_PROXY`` / ``HTTPS_PROXY`` /
     ``NO_PROXY`` environment variables. Unsupported capabilities are logged as
-    warnings. The ``profile`` argument (or its alias ``user_data_dir``) takes
-    precedence over the legacy ``SELENIUM_CHROME_PROFILE`` environment
-    variable. The ``node`` argument is forwarded as the ``pyscraper:node``
+    warnings. The ``profile`` argument takes precedence over the legacy
+    ``SELENIUM_CHROME_PROFILE`` environment variable. The ``node`` argument is forwarded as the ``pyscraper:node``
     capability for Grid node routing. The ``language`` argument adds
     ``--lang=<language>`` to the Chrome launch options.
     """
@@ -666,7 +661,6 @@ class WebPageSeleniumChrome(WebPageSelenium):
         cookies_file=None,
         page_load_strategy=None,
         profile=None,
-        user_data_dir: str | None = None,
         capabilities: dict | None = None,
         node: str | None = None,
         language=None,
@@ -679,7 +673,6 @@ class WebPageSeleniumChrome(WebPageSelenium):
             cookies_file=cookies_file,
             page_load_strategy=page_load_strategy,
             profile=profile,
-            user_data_dir=user_data_dir,
             capabilities=capabilities,
             node=node,
         )
@@ -701,7 +694,7 @@ class WebPageSeleniumChrome(WebPageSelenium):
             if profile:
                 if self.node:
                     logger.warning(
-                        "profile= / user_data_dir= / SELENIUM_CHROME_PROFILE sends "
+                        "profile= / SELENIUM_CHROME_PROFILE sends "
                         "a client-side --user-data-dir; with node %r this may "
                         "override the node-owned profile (if any); omit it for "
                         "profile nodes",
@@ -720,8 +713,3 @@ class WebPageSeleniumChrome(WebPageSelenium):
             if self.profile:
                 options.add_argument(f"--user-data-dir={self.profile}")
             return webdriver.Chrome(options=options)
-
-
-# Backward-compatible aliases for the original Selenium class names.
-WebPageChrome = WebPageSeleniumChrome
-WebPageFirefox = WebPageSeleniumFirefox

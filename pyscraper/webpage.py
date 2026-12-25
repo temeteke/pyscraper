@@ -1,6 +1,5 @@
 import logging
 import os
-import warnings
 from abc import ABC, abstractmethod
 from datetime import datetime
 from pathlib import Path
@@ -47,21 +46,6 @@ def merge_url_params(url, params: dict | None = None, encoding=None):
     return urlunparse(
         parsed_url._replace(query=urlencode(parsed_qs, doseq=True, encoding=encoding))
     )
-
-
-def resolve_profile(profile, user_data_dir):
-    """Resolve the effective browser profile directory.
-
-    ``user_data_dir`` is an alias for ``profile``. When both are given,
-    ``profile`` takes precedence and a warning is emitted.
-    """
-    if user_data_dir is not None and profile is not None:
-        warnings.warn(
-            "profile takes precedence over user_data_dir; user_data_dir is ignored",
-            UserWarning,
-            stacklevel=2,
-        )
-    return profile if profile is not None else user_data_dir
 
 
 def configure_no_proxy_for_remote(remote_url):
@@ -129,11 +113,6 @@ class WebPageStaleElementReferenceError(WebPageError):
 
 class WebPageBrowserError(WebPageError):
     """Any other browser automation failure, wrapped with its cause."""
-
-
-# Backward-compatible alias: the generic browser failure was originally
-# named after Selenium's WebDriver.
-WebPageWebDriverError = WebPageBrowserError
 
 
 class WebPageConnectionError(WebPageError):

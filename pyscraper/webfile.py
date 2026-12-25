@@ -438,11 +438,6 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         """Temporary path used while downloading (default ``<filepath>.part``)."""
         return self.filepath.with_name(self.filepath.name + ".part")
 
-    @property
-    def tempfile(self):
-        """Deprecated alias for :attr:`temp_file`."""
-        return self.temp_file
-
     def _translate_exception(self, exc, default):
         if self.exception_translator is not None:
             custom = self.exception_translator(exc, default)

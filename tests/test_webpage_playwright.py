@@ -749,7 +749,7 @@ class TestWebPagePlaywrightConcreteClasses:
 
 
 # ---------------------------------------------------------------------------
-# Persistent context (user_data_dir) tests
+# Persistent context (profile) tests
 # ---------------------------------------------------------------------------
 
 
@@ -763,7 +763,7 @@ class TestWebPagePlaywrightPersistent:
     @pytest.mark.parametrize("page_class,browser_attr", BROWSERS)
     def test_persistent_context_launched(self, mock_pw, page_class, browser_attr):
         page_mock, browser, context, pw_instance = mock_pw
-        with page_class("https://example.com", user_data_dir="/tmp/profile"):
+        with page_class("https://example.com", profile="/tmp/profile"):
             getattr(pw_instance, browser_attr).launch_persistent_context.assert_called_once()
         kwargs = getattr(pw_instance, browser_attr).launch_persistent_context.call_args[1]
         assert kwargs["user_data_dir"] == "/tmp/profile"
@@ -772,13 +772,13 @@ class TestWebPagePlaywrightPersistent:
     @pytest.mark.parametrize("page_class,browser_attr", BROWSERS)
     def test_persistent_context_headless_false(self, mock_pw, page_class, browser_attr):
         page_mock, browser, context, pw_instance = mock_pw
-        with page_class("https://example.com", headless=False, user_data_dir="/tmp/profile"):
+        with page_class("https://example.com", headless=False, profile="/tmp/profile"):
             pass
         kwargs = getattr(pw_instance, browser_attr).launch_persistent_context.call_args[1]
         assert kwargs["headless"] is False
 
     @pytest.mark.parametrize("page_class,browser_attr", BROWSERS)
-    def test_no_persistent_without_user_data_dir(self, mock_pw, page_class, browser_attr):
+    def test_no_persistent_without_profile(self, mock_pw, page_class, browser_attr):
         page_mock, browser, context, pw_instance = mock_pw
         with page_class("https://example.com"):
             pass
@@ -788,30 +788,10 @@ class TestWebPagePlaywrightPersistent:
     @pytest.mark.parametrize("page_class,browser_attr", BROWSERS)
     def test_persistent_browser_bound_from_context(self, mock_pw, page_class, browser_attr):
         page_mock, browser, context, pw_instance = mock_pw
-        wp = page_class("https://example.com", user_data_dir="/tmp/profile")
+        wp = page_class("https://example.com", profile="/tmp/profile")
         with wp:
             assert wp._browser is context.browser
             assert wp._persistent is True
-
-    @pytest.mark.parametrize("page_class,browser_attr", BROWSERS)
-    def test_profile_alias_launches_persistent(self, mock_pw, page_class, browser_attr):
-        page_mock, browser, context, pw_instance = mock_pw
-        with page_class("https://example.com", profile="/tmp/profile"):
-            getattr(pw_instance, browser_attr).launch_persistent_context.assert_called_once()
-        kwargs = getattr(pw_instance, browser_attr).launch_persistent_context.call_args[1]
-        assert kwargs["user_data_dir"] == "/tmp/profile"
-        assert kwargs["headless"] is True
-
-    @pytest.mark.parametrize("page_class,browser_attr", BROWSERS)
-    def test_profile_preferred_over_user_data_dir(self, mock_pw, page_class, browser_attr):
-        page_mock, browser, context, pw_instance = mock_pw
-        with pytest.warns(UserWarning, match="profile takes precedence"):
-            with page_class(
-                "https://example.com", profile="/tmp/profile", user_data_dir="/tmp/udd"
-            ):
-                pass
-        kwargs = getattr(pw_instance, browser_attr).launch_persistent_context.call_args[1]
-        assert kwargs["user_data_dir"] == "/tmp/profile"
 
     @pytest.mark.parametrize("page_class,browser_attr", BROWSERS)
     def test_remote_with_node_header(self, playwright_env, mock_pw, page_class, browser_attr):
@@ -869,7 +849,7 @@ class TestWebPagePlaywrightPersistent:
         for k, v in {"HTTP_PROXY": "http://proxy:8080", "NO_PROXY": "localhost"}.items():
             playwright_env.setenv(k, v)
         page_mock, browser, context, pw_instance = mock_pw
-        with page_class("https://example.com", user_data_dir="/tmp/profile"):
+        with page_class("https://example.com", profile="/tmp/profile"):
             pass
         kwargs = getattr(pw_instance, browser_attr).launch_persistent_context.call_args[1]
         assert kwargs["proxy"]["server"] == "http://proxy:8080"
@@ -885,7 +865,7 @@ class TestWebPagePlaywrightPersistent:
         }.items():
             playwright_env.setenv(k, v)
         page_mock, browser, context, pw_instance = mock_pw
-        with page_class("https://example.com", user_data_dir="/tmp/profile"):
+        with page_class("https://example.com", profile="/tmp/profile"):
             pass
         kwargs = getattr(pw_instance, browser_attr).launch_persistent_context.call_args[1]
         assert kwargs["proxy"]["server"] == "http://https-proxy:8080"
@@ -893,7 +873,7 @@ class TestWebPagePlaywrightPersistent:
     @pytest.mark.parametrize("page_class,browser_attr", BROWSERS)
     def test_no_proxy_env_means_proxy_none_in_persistent(self, mock_pw, page_class, browser_attr):
         page_mock, browser, context, pw_instance = mock_pw
-        with page_class("https://example.com", user_data_dir="/tmp/profile"):
+        with page_class("https://example.com", profile="/tmp/profile"):
             pass
         kwargs = getattr(pw_instance, browser_attr).launch_persistent_context.call_args[1]
         assert kwargs["proxy"] is None
@@ -906,15 +886,15 @@ class TestWebPagePlaywrightPersistent:
             (WebPagePlaywrightWebKit, "PLAYWRIGHT_WEBKIT_URL", "webkit"),
         ],
     )
-    def test_remote_wins_over_user_data_dir(
+    def test_remote_wins_over_profile(
         self, playwright_env, mock_pw, page_class, env_var, browser_attr
     ):
-        # A remote URL takes precedence; user_data_dir is local-only.
+        # A remote URL takes precedence; profile is local-only.
         # Remote persistence uses storage_state= instead.
         playwright_env.setenv(env_var, "ws://playwright:4444/ws")
         page_mock, browser, context, pw_instance = mock_pw
-        with pytest.warns(UserWarning, match="user_data_dir is ignored"):
-            with page_class("https://example.com", user_data_dir="/tmp/profile"):
+        with pytest.warns(UserWarning, match="profile is ignored"):
+            with page_class("https://example.com", profile="/tmp/profile"):
                 pass
         getattr(pw_instance, browser_attr).connect.assert_called_once()
         getattr(pw_instance, browser_attr).launch_persistent_context.assert_not_called()
@@ -922,7 +902,7 @@ class TestWebPagePlaywrightPersistent:
     @pytest.mark.parametrize("page_class,browser_attr", BROWSERS)
     def test_close_does_not_double_close_browser(self, mock_pw, page_class, browser_attr):
         page_mock, browser, context, pw_instance = mock_pw
-        with page_class("https://example.com", user_data_dir="/tmp/profile"):
+        with page_class("https://example.com", profile="/tmp/profile"):
             pass
         context.close.assert_called_once()
         browser.close.assert_not_called()
@@ -1083,7 +1063,7 @@ class TestWebPagePlaywrightStorageState:
         with pytest.warns(UserWarning, match="storage_state is ignored"):
             with page_class(
                 "https://example.com",
-                user_data_dir="/tmp/profile",
+                profile="/tmp/profile",
                 storage_state={"cookies": [], "origins": []},
             ):
                 pass

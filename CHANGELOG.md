@@ -25,7 +25,7 @@ tag.
   `CookieStore` protocol. They only preserve attributes on cookies already
   stored by the transport; cookie creation, expiry, deletion, and domain/path
   policy remain with requests, curl_cffi/libcurl, and browsers.
-  `_mark_cookie_attributes_from_response` remains as a compatibility alias.
+
 
 ### Changed
 
@@ -39,6 +39,10 @@ tag.
   of host-only status. `PyscraperRequestsSession` is the public requests
   session, and `HostOnlyRequestsCookieJar` replaces the former
   `ScopedRequestsCookieJar` without a compatibility alias.
+- Removed backward-compatibility aliases: `WebPageChrome`,
+  `WebPageFirefox`, `WebPageWebDriverError`, `WebFile.tempfile`,
+  `_mark_cookie_attributes_from_response`, and the `user_data_dir=` alias for
+  browser `profile=`.
 - `WebPageCurlCffi` no longer reimplements redirect handling or per-hop cookie
   selection; curl_cffi/libcurl owns those behaviors, while pyscraper converts
   the canonical jar and preserves attributes of cookies already stored by the

@@ -13,8 +13,6 @@ filesystems (a failed cross-filesystem copy can leave a partial output file).
 | `HlsFile.temp_file` | ffmpeg merge output | `.<filename>` (same directory as the output) |
 | `HlsFile.temp_directory` | Segment/playlist scratch directory | `<directory>/<filestem>` |
 
-`WebFile.tempfile` is a deprecated alias for `WebFile.temp_file`.
-
 ## Overriding temporary paths
 
 `WebFile.download()` accepts `temp_file=`. `HlsFile.download()` accepts both

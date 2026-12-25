@@ -246,11 +246,6 @@ def mark_cookie_attributes(response, jar):
                     rest.pop("SameSite", None)
 
 
-def _mark_cookie_attributes_from_response(response, jar):
-    """Deprecated private alias for :func:`mark_cookie_attributes`."""
-    return mark_cookie_attributes(response, jar)
-
-
 def sync_response_cookies(session, response, *, store=None) -> CookieJar | None:
     """Mark response cookie attributes on cookies already stored in ``session``.
 

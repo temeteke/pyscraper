@@ -55,7 +55,7 @@ XPath/CSS selectors). Each backend subclasses it:
   `profile=` / `node=` / `capabilities=` support; `WebPageSeleniumFirefox` and
   `WebPageSeleniumChrome` are thin browser-specific subclasses
 - `WebPagePlaywright` (`WebPage`, abstract) - Playwright base with
-  `profile=` / `user_data_dir=` (local persistent contexts) / `node=`
+  `profile=` (local persistent contexts) / `node=`
   (Hub routing) / `storage_state=` / `context_options=` support;
   `WebPagePlaywrightChromium` / `WebPagePlaywrightFirefox` /
   `WebPagePlaywrightWebKit` are thin browser-specific subclasses.
@@ -257,10 +257,8 @@ in review without new threat information:
 
 `pyscraper.errors.PyscraperError` is the common base class for the
 `WebPage*` / `WebFile*` / `HlsFile*` families, so callers can catch
-failures cross-cutting with a single `except PyscraperError`. Existing
-subclass names and inheritance are unchanged (additive only), except
-that `WebPageWebDriverError` is now an alias of the unified generic
-`WebPageBrowserError`.
+failures cross-cutting with a single `except PyscraperError`.
+`WebPageBrowserError` is the unified generic browser automation failure.
 
 - Browser backends translate automation failures into `WebPage*` errors
   at the public boundary (`open`, `click`, `wait`, navigation, scripts,

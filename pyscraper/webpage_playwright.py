@@ -31,7 +31,6 @@ from pyscraper.webpage import (
     dump_html,
     iter_scroll_positions,
     merge_url_params,
-    resolve_profile,
 )
 
 logger = logging.getLogger(__name__)
@@ -181,7 +180,6 @@ class WebPagePlaywright(WebPage, ABC):
         cookies: CookieInput = None,
         headless: bool = True,
         profile: str | None = None,
-        user_data_dir: str | None = None,
         node: str | None = None,
         storage_state: str | os.PathLike | dict | None = None,
         context_options: dict | None = None,
@@ -193,7 +191,6 @@ class WebPagePlaywright(WebPage, ABC):
         self._page = None
         self._storage_state_imported = False
         self._headless = headless
-        self._user_data_dir = resolve_profile(profile, user_data_dir)
         self.profile = profile
         self.node = node
         self._storage_state = storage_state
@@ -488,9 +485,9 @@ class WebPagePlaywright(WebPage, ABC):
                     f"PLAYWRIGHT_{self._browser_name.upper()}_URL must be a ws:// "
                     "launch-server URL (CDP over http/https was removed in v2.0.0)"
                 )
-            if self._user_data_dir is not None:
+            if self.profile is not None:
                 warnings.warn(
-                    "user_data_dir is ignored for remote connections; "
+                    "profile is ignored for remote connections; "
                     "use storage_state= for remote persistence",
                     UserWarning,
                     stacklevel=2,
@@ -501,17 +498,17 @@ class WebPagePlaywright(WebPage, ABC):
                 remote_url,
                 headers={"x-playwright-launch-options": json.dumps(options)},
             )
-        elif self._user_data_dir is not None:
+        elif self.profile is not None:
             if self._storage_state is not None:
                 warnings.warn(
                     "storage_state is ignored for persistent contexts "
-                    "(profile/user_data_dir); use save_storage_state instead",
+                    "(profile); use save_storage_state instead",
                     UserWarning,
                     stacklevel=2,
                 )
             proxy_settings = self._proxy_settings()
             self._context = browser.launch_persistent_context(
-                user_data_dir=self._user_data_dir,
+                user_data_dir=self.profile,
                 headless=self._headless,
                 proxy=proxy_settings or None,
             )

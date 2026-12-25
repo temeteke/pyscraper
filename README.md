@@ -65,9 +65,6 @@ with WebPagePlaywrightChromium("https://example.com") as web_page:
 For Grid/Hub routing (`node=`), profiles vs `storage_state`, and the browser
 console, see [Operations Guide](docs/operations.md).
 
-`WebPageChrome` and `WebPageFirefox` remain available as backward-compatible
-aliases of `WebPageSeleniumChrome` and `WebPageSeleniumFirefox`, respectively.
-
 Pass `cookies=` at construction with a `{name: value}` mapping (treated as
 host-only cookies for an HTTP(S) URL) or a `CookieJar` when domain, path,
 secure, and expiry attributes matter. Read cookies through `cookies`, which

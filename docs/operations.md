@@ -77,9 +77,9 @@ Notes:
   Chrome uses `--user-data-dir`). It takes precedence over the legacy
   `SELENIUM_FIREFOX_PROFILE` / `SELENIUM_CHROME_PROFILE` environment
   variables. For Chrome Grid sessions, `profile=` /
-  `user_data_dir=` / `SELENIUM_CHROME_PROFILE` adds a client-side
-  `--user-data-dir`; with `node=` this may override the node-owned profile
-  (if any). Omit them for profile nodes.
+  `SELENIUM_CHROME_PROFILE` adds a client-side `--user-data-dir`; with
+  `node=` this may override the node-owned profile (if any). Omit them
+  for profile nodes.
 - `capabilities` and `node` are ignored during local (non-Grid) execution.
 
 ## Playwright Hub
@@ -95,7 +95,7 @@ Selenium and Playwright persist sessions differently, so pyscraper treats
 them differently on purpose:
 
 - Selenium: the node (browser side) owns a persistent profile
-  (`profile` / `user_data_dir`). A fixed Grid node keeps the profile
+  (`profile`). A fixed Grid node keeps the profile
   volume and the client routes to it with `node=`. Persistence is closed
   on the node side.
 - Playwright: `storage_state` (a JSON of cookies + localStorage) is read
@@ -123,8 +123,7 @@ remote persistence works the same way for Chromium, Firefox, and WebKit.
 
 ### Local persistence and storage_state
 
-Local `profile=` (or its alias `user_data_dir=`; `profile` takes
-precedence when both are given) launches with
+Local `profile=` launches with
 `launch_persistent_context`, as before. Cookies and storage survive
 across sessions:
 
@@ -151,7 +150,7 @@ with WebPagePlaywrightChromium("https://example.com", storage_state="state.json"
 etc.) through to context creation. If both `context_options["proxy"]`
 and proxy env (`HTTPS_PROXY`/`HTTP_PROXY`) are set, the env wins.
 `storage_state` is ignored with a warning for local persistent contexts
-(`profile=`/`user_data_dir=`).
+(`profile=`).
 
 ```python
 with WebPagePlaywrightChromium(
@@ -229,8 +228,8 @@ works:
 - Remote browsers are always headed (the client's `headless` flag only
   reaches the Hub as routing metadata; nodes run headed under Xvfb for
   noVNC observability). Expect higher CPU/memory than headless operation.
-- `user_data_dir`/`profile` is ignored with a warning for remote
-  connections; use `storage_state=` for remote persistence.
+- `profile` is ignored with a warning for remote connections; use
+  `storage_state=` for remote persistence.
 - Remote sessions are disposable: closing the client closes the
   node-side browser. Persist with `save_storage_state()` before closing.
 

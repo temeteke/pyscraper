@@ -299,9 +299,6 @@ class TestWebFile:
         assert webfile.temp_file == webfile.filepath.with_name(webfile.filepath.name + ".part")
         assert webfile.temp_file == Path("test.txt.part")
 
-    def test_tempfile_alias(self, webfile):
-        assert webfile.tempfile == webfile.temp_file
-
     def test_download_temp_file_override(self, url, tmp_path):
         wf = WebFile(url, filename="test.txt", directory=tmp_path)
         temp_file = tmp_path / "custom.part"

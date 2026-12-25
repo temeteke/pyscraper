@@ -36,7 +36,6 @@ from .webpage import (
     WebPageNoSuchElementError,
     WebPageStaleElementReferenceError,
     WebPageTimeoutError,
-    WebPageWebDriverError,
 )
 from .webpage_curl import WebPageCurl
 from .webpage_curl_cffi import WebPageCurlCffi
@@ -49,8 +48,6 @@ from .webpage_playwright import (
 )
 from .webpage_requests import WebPageRequests
 from .webpage_selenium import (
-    WebPageChrome,
-    WebPageFirefox,
     WebPageSeleniumChrome,
     WebPageSeleniumFirefox,
 )
@@ -79,8 +76,6 @@ __all__ = [
     "WebPageRequests",
     "WebPageSeleniumFirefox",
     "WebPageSeleniumChrome",
-    "WebPageFirefox",
-    "WebPageChrome",
     "WebPageCurl",
     "WebPageCurlCffi",
     "WebPagePlaywrightChromium",
@@ -92,7 +87,6 @@ __all__ = [
     "WebPageClickInterceptedError",
     "WebPageStaleElementReferenceError",
     "WebPageBrowserError",
-    "WebPageWebDriverError",
     "WebPageConnectionError",
     "PyscraperError",
     "WebFile",
