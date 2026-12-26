@@ -7,6 +7,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
+pytestmark = pytest.mark.no_mock
+
 _BLOCKER = """
 import sys
 
@@ -31,20 +33,24 @@ def _run(code):
     assert proc.returncode == 0, proc.stderr or proc.stdout
 
 
-def test_core_and_http_work_without_browser_extras():
+def test_core_and_http_work_without_optional_extras():
     _run(
         _BLOCKER
         + """
-sys.meta_path.insert(0, _Block(["selenium", "playwright", "curl_cffi"]))
+sys.meta_path.insert(0, _Block(["selenium", "playwright", "curl_cffi", "m3u8", "ffmpy"]))
 import pyscraper
-from pyscraper import Cookie, CookieJar, HlsFile, WebFile, WebPageRequests
+from pyscraper import Cookie, CookieJar, WebFile, WebPageRequests
 
 assert "selenium" not in sys.modules
 assert "playwright" not in sys.modules
 assert "curl_cffi" not in sys.modules
+assert "m3u8" not in sys.modules
+assert "ffmpy" not in sys.modules
 assert "WebPageSeleniumChrome" not in pyscraper.__all__
 assert "WebPagePlaywrightChromium" not in pyscraper.__all__
 assert "WebPageCurlCffi" not in pyscraper.__all__
+assert "HlsFile" not in pyscraper.__all__
+assert "HlsFileError" not in pyscraper.__all__
 
 namespace = {}
 exec("from pyscraper import *", namespace)
@@ -52,17 +58,21 @@ assert namespace["WebPageRequests"] is WebPageRequests
 assert "WebPageSeleniumChrome" not in namespace
 assert "WebPagePlaywrightChromium" not in namespace
 assert "WebPageCurlCffi" not in namespace
+assert "HlsFile" not in namespace
+assert "HlsFileError" not in namespace
 
 page = WebPageRequests("https://example.com/")
 assert page.cookies.get_dict() == {}
 assert WebFile("https://example.com/file").cookies.get_dict() == {}
 assert Cookie("a", "1", domain="example.com")
-assert CookieJar()
+assert len(CookieJar()) == 0
 
 for name, extra in (
     ("WebPageSeleniumChrome", "selenium"),
     ("WebPagePlaywrightChromium", "playwright"),
     ("WebPageCurlCffi", "curl-cffi"),
+    ("HlsFile", "hls"),
+    ("HlsFileError", "hls"),
 ):
     try:
         getattr(pyscraper, name)
@@ -74,7 +84,7 @@ for name, extra in (
     )
 
 
-def test_setup_cfg_extras_do_not_add_browser_deps_to_core():
+def test_setup_cfg_extras_do_not_add_optional_deps_to_core():
     import configparser
 
     config = configparser.ConfigParser()
@@ -97,11 +107,15 @@ def test_setup_cfg_extras_do_not_add_browser_deps_to_core():
     assert "selenium" not in core_names
     assert "playwright" not in core_names
     assert "curl-cffi" not in core_names
+    assert "ffmpy" not in core_names
+    assert "m3u8" not in core_names
 
     extras = config["options.extras_require"]
     assert extras["selenium"].strip() == "selenium"
     assert extras["playwright"].strip().startswith("playwright==")
     assert extras["curl-cffi"].strip().startswith("curl-cffi")
+    assert "ffmpy" in extras["hls"]
+    assert "m3u8" in extras["hls"]
 
 
 def test_playwright_pin_and_dockerfile_extras_are_in_sync():
@@ -126,7 +140,7 @@ def test_playwright_pin_and_dockerfile_extras_are_in_sync():
         assert docker_version.group(1) == version, name
 
     for name in ("Dockerfile", "Dockerfile.standalone"):
-        assert ".[selenium,playwright]" in (ROOT / name).read_text(), name
+        assert ".[selenium,playwright,hls]" in (ROOT / name).read_text(), name
 
 
 def test_missing_selenium_reports_extra_hint():
@@ -261,5 +275,50 @@ from pyscraper import WebPagePlaywrightChromium, WebPageSeleniumChrome
 
 assert WebPagePlaywrightChromium.__name__ == "WebPagePlaywrightChromium"
 assert WebPageSeleniumChrome.__name__ == "WebPageSeleniumChrome"
+"""
+    )
+
+
+@pytest.mark.parametrize(
+    "blocked",
+    [["m3u8"], ["ffmpy"], ["m3u8", "ffmpy"]],
+    ids=["missing-m3u8", "missing-ffmpy", "missing-both"],
+)
+def test_missing_hls_reports_extra_hint(blocked):
+    _run(
+        _BLOCKER
+        + f"""
+sys.meta_path.insert(0, _Block({blocked!r}))
+import pyscraper
+
+for accessor in (
+    lambda: pyscraper.HlsFile,
+    lambda: pyscraper.HlsFileError,
+    lambda: __import__("pyscraper.hlsfile"),
+):
+    try:
+        accessor()
+    except ImportError as exc:
+        assert "pyscraper[hls]" in str(exc)
+    else:
+        raise AssertionError("expected hls install hint")
+"""
+    )
+
+
+@pytest.mark.skipif(
+    importlib.util.find_spec("m3u8") is None or importlib.util.find_spec("ffmpy") is None,
+    reason="hls extra not installed",
+)
+def test_hls_imports_when_extra_installed():
+    _run(
+        """
+import pyscraper
+from pyscraper import HlsFile, HlsFileError
+
+assert pyscraper.HlsFile is HlsFile
+assert pyscraper.HlsFileError is HlsFileError
+assert "HlsFile" in pyscraper.__all__
+assert "HlsFileError" in pyscraper.__all__
 """
     )

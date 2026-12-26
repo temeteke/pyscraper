@@ -31,8 +31,6 @@ from .cookies.session_store import (
     apply_cookie_jar as apply_cookie_jar,
 )
 from .errors import PyscraperError as PyscraperError
-from .hlsfile import HlsFile as HlsFile
-from .hlsfile import HlsFileError as HlsFileError
 from .requests import PyscraperRequestsSession as PyscraperRequestsSession
 from .sessions import adopt_cookie_policy as adopt_cookie_policy
 from .sessions import create_curl_cffi_session as create_curl_cffi_session
@@ -54,8 +52,10 @@ from .webpage import WebPageTimeoutError as WebPageTimeoutError
 from .webpage.curl import WebPageCurl as WebPageCurl
 from .webpage.requests import WebPageRequests as WebPageRequests
 
-_LAZY_BACKENDS = {
+_LAZY_EXPORTS = {
     "CaptureSession": (".webpage.playwright", "CaptureSession"),
+    "HlsFile": (".hlsfile", "HlsFile"),
+    "HlsFileError": (".hlsfile", "HlsFileError"),
     "RequestEntry": (".webpage.playwright", "RequestEntry"),
     "WebPageCurlCffi": (".webpage.curl_cffi", "WebPageCurlCffi"),
     "WebPagePlaywrightChromium": (".webpage.playwright", "WebPagePlaywrightChromium"),
@@ -67,7 +67,7 @@ _LAZY_BACKENDS = {
 
 
 def __getattr__(name):
-    target = _LAZY_BACKENDS.get(name)
+    target = _LAZY_EXPORTS.get(name)
     if target is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     module_name, attr_name = target
@@ -117,16 +117,15 @@ _CORE_EXPORTS = [
     "WebFileClientError",
     "WebFileServerError",
     "WebFileSeekError",
-    "HlsFile",
-    "HlsFileError",
     "HEADERS",
     "__version__",
 ]
 
 _OPTIONAL_EXPORTS = (
-    ("selenium", ("WebPageSeleniumFirefox", "WebPageSeleniumChrome")),
+    ("selenium", ("selenium",), ("WebPageSeleniumFirefox", "WebPageSeleniumChrome")),
     (
         "playwright",
+        ("playwright",),
         (
             "CaptureSession",
             "RequestEntry",
@@ -135,7 +134,8 @@ _OPTIONAL_EXPORTS = (
             "WebPagePlaywrightWebKit",
         ),
     ),
-    ("curl_cffi", ("WebPageCurlCffi",)),
+    ("curl-cffi", ("curl_cffi",), ("WebPageCurlCffi",)),
+    ("hls", ("m3u8", "ffmpy"), ("HlsFile", "HlsFileError")),
 )
 
 
@@ -148,7 +148,7 @@ def _optional_available(module_name):
 
 __all__ = _CORE_EXPORTS + [
     name
-    for module_name, names in _OPTIONAL_EXPORTS
-    if _optional_available(module_name)
+    for _extra, modules, names in _OPTIONAL_EXPORTS
+    if all(_optional_available(module) for module in modules)
     for name in names
 ]

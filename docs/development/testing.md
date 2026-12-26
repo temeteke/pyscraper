@@ -50,13 +50,13 @@ Covered areas:
 - `WebPage` / `WebPageRequests` / `WebPageCurlCffi` (fake curl_cffi module) /
   `WebPagePlaywright` (HTML, XPath, encoding, proxy)
 
-### Optional backend extras
+### Optional extras
 
-Selenium, Playwright, and curl_cffi are optional extras. The full unit suite
-needs all three:
+Selenium, Playwright, curl_cffi, and HLS (`hls`) are optional extras. The full
+unit suite needs all of them:
 
 ```sh
-pip install -e ".[console,selenium,playwright,curl-cffi]"
+pip install -e ".[console,selenium,playwright,curl-cffi,hls]"
 pytest tests/
 ```
 
@@ -67,14 +67,14 @@ pytest tests/test_optional_extras.py -v
 ```
 
 CI runs this test file in a matrix for `.[console]`, `.[console,selenium]`,
-`.[console,playwright]`, `.[console,curl-cffi]`, and
+`.[console,playwright]`, `.[console,curl-cffi]`, `.[console,hls]`, and
 `.[console,selenium,playwright]`, alongside core HTTP/cookie tests. When the
 matching extra is installed, the Selenium lane also runs
 `tests/test_cookies_backends.py`, the Playwright lane runs
-`tests/test_webpage_playwright.py`, and the curl-cffi lane runs
-`tests/test_webpage_curl_cffi.py` unit tests. `tests/test_optional_extras.py`
-simulates missing modules via subprocess import blocking and checks the install
-hints.
+`tests/test_webpage_playwright.py`, the curl-cffi lane runs
+`tests/test_webpage_curl_cffi.py` unit tests, and the HLS lane runs
+`tests/test_hlsfile.py` unit tests. `tests/test_optional_extras.py` simulates
+missing modules via subprocess import blocking and checks the install hints.
 
 ### Tool-dependent tests
 
@@ -129,7 +129,7 @@ Requirements:
 
 ```sh
 # Network and optional extras
-pip install -e ".[selenium,playwright,curl-cffi]"
+pip install -e ".[selenium,playwright,curl-cffi,hls]"
 
 # Local tools
 curl --version

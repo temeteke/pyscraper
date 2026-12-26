@@ -159,7 +159,6 @@ def mock_useragent(request, mocker):
     mock_ua.random = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
     mocker.patch("fake_useragent.UserAgent", return_value=mock_ua)
     mocker.patch("pyscraper.http_session.UserAgent", return_value=mock_ua)
-    mocker.patch("pyscraper.hlsfile.UserAgent", return_value=mock_ua)
 
     yield
 
@@ -214,50 +213,50 @@ def mock_ffmpeg(request, mocker):
 
         return mock_result
 
-    # Check if ffmpy is being used (for HLS tests)
+    mock_run = mocker.patch("subprocess.run", side_effect=mock_subprocess_run)
+
+    from importlib.util import find_spec
+
+    if find_spec("ffmpy") is None or find_spec("m3u8") is None:
+        yield mock_run
+        return
+
+    # Create a custom mock for ffmpy.FFmpeg that creates the output file when run() is called
+    class MockFFmpeg:
+        """Mock FFmpeg that doesn't actually run ffmpeg."""
+
+        def __init__(self, inputs=None, outputs=None, global_options=None, executable="ffmpeg"):
+            # Don't call super().__init__() to avoid actual ffmpeg initialization
+            # Just store the parameters we need
+            self.inputs = inputs or {}
+            self.outputs = outputs or {}
+            self.global_options = global_options or []
+            self.executable = executable
+            self.cmd = f"mock ffmpeg: {inputs} -> {outputs}"
+            self.process = None
+
+        def run(self, *args, **kwargs):
+            """Override run to create the output file without calling ffmpeg."""
+            # Extract the output filename from stored outputs
+            if self.outputs:
+                output_file = list(self.outputs.keys())[0]
+                # Create the output file with some dummy content
+                from pathlib import Path
+
+                output_path = Path(output_file)
+                output_path.parent.mkdir(parents=True, exist_ok=True)
+                output_path.write_bytes(b"mock ffmpeg output")
+            return None
+
+        def __repr__(self):
+            return f"<MockFFmpeg: {self.cmd}>"
+
     try:
-        # Mock subprocess.run for direct subprocess usage
-        mock_run = mocker.patch("subprocess.run", side_effect=mock_subprocess_run)
-
-        # Create a custom mock for ffmpy.FFmpeg that creates the output file when run() is called
-        class MockFFmpeg:
-            """Mock FFmpeg that doesn't actually run ffmpeg."""
-
-            def __init__(
-                self, inputs=None, outputs=None, global_options=None, executable="ffmpeg"
-            ):
-                # Don't call super().__init__() to avoid actual ffmpeg initialization
-                # Just store the parameters we need
-                self.inputs = inputs or {}
-                self.outputs = outputs or {}
-                self.global_options = global_options or []
-                self.executable = executable
-                self.cmd = f"mock ffmpeg: {inputs} -> {outputs}"
-                self.process = None
-
-            def run(self, *args, **kwargs):
-                """Override run to create the output file without calling ffmpeg."""
-                # Extract the output filename from stored outputs
-                if self.outputs:
-                    output_file = list(self.outputs.keys())[0]
-                    # Create the output file with some dummy content
-                    from pathlib import Path
-
-                    output_path = Path(output_file)
-                    output_path.parent.mkdir(parents=True, exist_ok=True)
-                    output_path.write_bytes(b"mock ffmpeg output")
-                return None
-
-            def __repr__(self):
-                return f"<MockFFmpeg: {self.cmd}>"
-
         mocker.patch("ffmpy.FFmpeg", MockFFmpeg)
         mocker.patch("pyscraper.hlsfile.ffmpy.FFmpeg", MockFFmpeg)
-
-        yield mock_run
     except Exception:
-        # If mocking fails, just yield
-        yield
+        pass
+    yield mock_run
 
 
 @pytest.fixture

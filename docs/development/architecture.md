@@ -12,7 +12,7 @@ after refactors. Use `pytest --collect-only -q` for the current test inventory.
 
 ```text
 pyscraper/
-  __init__.py              Public API (lazy optional-backend exports)
+  __init__.py              Public API (lazy optional exports)
   errors.py                Common PyscraperError base for all families
   constants.py             Shared constants
   utils.py                 CachedGenerator, LazyList, URL helpers
@@ -20,7 +20,7 @@ pyscraper/
   requests.py              requests session factory mixin and host-only policy
   sessions.py              Public session adoption/factories
   webfile.py               File downloads (range, progress, file I/O)
-  hlsfile.py               HLS playlists, segments, FFmpeg merging
+  hlsfile.py               HLS playlists, segments, FFmpeg merging (optional hls extra)
   webpage/
     __init__.py            WebPage base API re-exports
     base.py                Abstract WebPage base, parser mixin, element class

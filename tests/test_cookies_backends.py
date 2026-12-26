@@ -1,10 +1,16 @@
 import time
+from importlib.util import find_spec
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 
-from pyscraper import Cookie, CookieJar, HlsFile, WebPageBrowserError
+from pyscraper import Cookie, CookieJar, WebPageBrowserError
+
+if find_spec("m3u8") is not None and find_spec("ffmpy") is not None:
+    from pyscraper import HlsFile
+else:
+    HlsFile = None
 from pyscraper.cookies import coerce_cookie_jar
 from pyscraper.webpage.selenium import WebPageSeleniumChrome
 
@@ -439,6 +445,7 @@ class _FakeWebFile:
         return False
 
 
+@pytest.mark.skipif(HlsFile is None, reason="hls extra not installed")
 class TestHlsCookies:
     def test_child_web_file_receives_cookie_jar_attributes(self, tmp_path):
         jar = CookieJar(

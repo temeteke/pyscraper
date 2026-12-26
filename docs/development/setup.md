@@ -9,8 +9,8 @@ Local environment, Dev Container behavior, and lint/format tooling.
 git clone https://github.com/temeteke/pyscraper.git
 cd pyscraper
 
-# Install dependencies for console and all backend tests
-pip install -e ".[console,selenium,playwright,curl-cffi]"
+# Install dependencies for console, HLS, and all backend tests
+pip install -e ".[console,selenium,playwright,curl-cffi,hls]"
 pip install pytest pytest-cov pytest-mock
 
 # Run tests

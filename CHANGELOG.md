@@ -52,7 +52,11 @@ tag.
 - Moved Selenium and Playwright out of core `install_requires` into optional
   extras `[selenium]` and `[playwright]`; top-level backend exports are loaded
   lazily and missing extras raise install hints. `pip install pyscraper` no
-  longer installs browser backends; HTTP, file, and HLS features remain core.
+  longer installs browser backends.
+- Moved HLS dependencies (`ffmpy`, `m3u8`) into the optional `[hls]` extra;
+  `HlsFile` and `HlsFileError` are lazy exports and missing extras raise an
+  installation hint. `pip install "pyscraper[hls]"` and an `ffmpeg` executable
+  on `PATH` are required for HLS downloads. HTTP and file features remain core.
 - The canonical `Cookie` model now always has a domain scope; the legacy
   unscoped "send everywhere" cookie state and its helpers were removed. Plain
   mapping cookies are accepted at API boundaries and bound to the request URL

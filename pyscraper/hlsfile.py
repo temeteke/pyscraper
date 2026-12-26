@@ -9,10 +9,6 @@ from inspect import getattr_static
 from pathlib import Path
 from urllib.parse import urljoin, urlparse, urlunparse
 
-import ffmpy
-import m3u8
-from fake_useragent import UserAgent  # noqa: F401 -- patched by tests
-
 from pyscraper.cookies.model import CookieInput, coerce_cookie_jar
 from pyscraper.errors import PyscraperError
 from pyscraper.requests import RequestsMixin
@@ -25,6 +21,25 @@ from pyscraper.webfile import (
     WebFileError,
     WebFileMixin,
 )
+
+_HLS_INSTALL_HINT = (
+    "HLS support requires the optional 'hls' extra. "
+    'Install it with: pip install "pyscraper[hls]"'
+)
+
+try:
+    import ffmpy
+except ImportError as exc:
+    if (exc.name or "").split(".")[0] != "ffmpy":
+        raise
+    raise ImportError(_HLS_INSTALL_HINT) from exc
+
+try:
+    import m3u8
+except ImportError as exc:
+    if (exc.name or "").split(".")[0] != "m3u8":
+        raise
+    raise ImportError(_HLS_INSTALL_HINT) from exc
 
 logger = logging.getLogger(__name__)
 

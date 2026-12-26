@@ -126,7 +126,7 @@ Workflow actions in `.github/workflows/` are pinned to full commit SHAs with a
 replace a SHA pin with a floating tag.
 
 Runtime dependencies live in `setup.cfg` (`install_requires` plus the
-`selenium`, `playwright`, `curl-cffi`, and `console` extras), which Dependabot's
+`selenium`, `playwright`, `curl-cffi`, `hls`, and `console` extras), which Dependabot's
 pip ecosystem does not parse, so Python bumps are manual. `playwright`,
 `fastapi`, `uvicorn`, and `websockets` are pinned in several files (or, for
 `websockets`, capped because the Hub uses the legacy API) and must always be

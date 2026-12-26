@@ -72,7 +72,8 @@ size is unknown rather than saving a partial body as the complete file.
 
 ## HlsFile
 
-`HlsFile` maps playlist decode, playlist parse, and ffmpeg merge failures to
+`HlsFileError` is available with the optional `hls` extra. `HlsFile` maps
+playlist decode, playlist parse, and ffmpeg merge failures to
 `HlsFileError`. An HTTP 200 response with an empty playlist also raises
 `HlsFileError` (HTTP failures such as 404 still surface as the inner `WebFile*`
 error). Segment download failures propagate as `WebFile*` errors carrying their

@@ -5,6 +5,10 @@ Behavior of `WebFile` (HTTP) and `HlsFile` (HLS).
 Implementation: [`pyscraper/webfile.py`](../../pyscraper/webfile.py) and
 [`pyscraper/hlsfile.py`](../../pyscraper/hlsfile.py).
 
+`WebFile` is available in the core install. `HlsFile` and `HlsFileError`
+require the optional `hls` extra (`pip install "pyscraper[hls]"`); `HlsFile`
+also requires an `ffmpeg` executable on `PATH`.
+
 `WebFile` and `HlsFile` download to a temporary path and move the
 result to the final `filepath` only once the transfer completes. The move uses
 `shutil.move`: a rename on the same filesystem, and copy + delete across

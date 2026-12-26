@@ -8,12 +8,12 @@ PyScraper is a Python library for scraping web content and downloading files. It
 - Parse and extract content from web pages using XPath
 - Support for Selenium WebDriver for dynamic web pages (optional extra)
 - Support for Playwright (Chromium/Firefox/WebKit) for dynamic web pages (optional extra)
-- Download HLS media files and merge segments
+- Download HLS media files and merge segments (optional `hls` extra)
 - Integration with Docker for easy setup and deployment
 
 ## Installation
 
-To install PyScraper (HTTP, file, and HLS downloads without browser backends):
+To install PyScraper (HTTP and file downloads without browser or HLS extras):
 
 ```sh
 pip install pyscraper
@@ -33,7 +33,15 @@ For TLS-impersonating HTTP requests, install the optional `curl-cffi` extra:
 pip install "pyscraper[curl-cffi]"
 ```
 
-Importing a browser backend without its extra raises an installation hint.
+For HLS downloads, install the optional `hls` extra and have an `ffmpeg`
+executable available on `PATH`:
+
+```sh
+pip install "pyscraper[hls]"
+```
+
+Importing an optional backend or HLS feature without its extra raises an
+installation hint.
 
 ## Usage
 
@@ -102,7 +110,8 @@ factories, and extension points.
 ### Downloading files
 
 `WebFile` and `HlsFile` download to a temporary path and move the result to the
-final `filepath` when the transfer completes. See the
+final `filepath` when the transfer completes. `HlsFile` requires the `hls`
+extra and an `ffmpeg` executable. See the
 [Downloads specification](docs/spec/downloads.md) for temporary path defaults, per-call
 overrides, cleanup, and `Content-Disposition` filename resolution.
 
