@@ -75,7 +75,8 @@ with WebPagePlaywrightChromium("https://example.com") as web_page:
 ```
 
 For Grid/Hub routing (`node=`), profiles vs `storage_state`, and the browser
-console, see [Operations Guide](docs/operations.md).
+console, see [Operations](docs/operations/README.md) and the
+[WebPage specification](docs/spec/webpages.md).
 
 Pass `cookies=` at construction with a `{name: value}` mapping (treated as
 host-only cookies for an HTTP(S) URL) or a `CookieJar` when domain, path,
@@ -94,14 +95,15 @@ with WebFile("https://example.com/file", cookies=jar) as wf:
     cookies = wf.cookies
 ```
 
-See the [Architecture Guide](docs/architecture.md) for cookie policies, session
+See the [Cookie specification](docs/spec/cookies.md) and
+[Session specification](docs/spec/sessions.md) for cookie policies, session
 factories, and extension points.
 
 ### Downloading files
 
 `WebFile` and `HlsFile` download to a temporary path and move the result to the
 final `filepath` when the transfer completes. See the
-[Downloading Guide](docs/downloading.md) for temporary path defaults, per-call
+[Downloads specification](docs/spec/downloads.md) for temporary path defaults, per-call
 overrides, cleanup, and `Content-Disposition` filename resolution.
 
 ## Testing
@@ -114,7 +116,7 @@ pytest tests/
 pytest tests/ -m integration -v
 ```
 
-For details, see [Testing Guide](docs/testing.md). To check the current
+For details, see [Testing](docs/development/testing.md). To check the current
 test inventory, use `pytest --collect-only -q` (test counts are
 intentionally not hardcoded in docs).
 
@@ -127,8 +129,9 @@ The published set includes the browser console and both session managers, so
 and exposes the browser console through the local Traefik instance.
 The same release workflow publishes the Helm chart (including the console)
 to GHCR after the images and channel moves.
-See [Operations Guide](docs/operations.md) for the image table, tag
-semantics, Compose/Traefik usage, and console configuration.
+See [Docker operations](docs/operations/docker.md) for the image table, tag
+semantics, and Compose/Traefik usage. For console UI and registry
+configuration, see [Console operations](docs/operations/console.md).
 
 `make up` starts the stack without forcing a rebuild; Compose builds an image
 only when it is missing. Run `make build up` after changing source.
@@ -137,7 +140,7 @@ apply `.env`, Compose, or image changes. Use `make pull` to refresh the publishe
 images.
 
 Kubernetes deployments use the Helm chart in `charts/pyscraper`; see
-[Kubernetes Guide](docs/kubernetes.md).
+[Kubernetes operations](docs/operations/kubernetes.md).
 
 Run Compose lifecycle targets (`up`, `down`, `restart`, `build`) on the Docker
 host. The Dev Container keeps Docker access for reference targets (`ps`,
@@ -157,10 +160,5 @@ bypasses Dev Container features and lifecycle commands such as
 
 ## Documentation
 
-- **[Operations Guide](docs/operations.md)** - Grid/Hub operation and Docker
-- **[Kubernetes Guide](docs/kubernetes.md)** - Helm chart for the Grid/Hub stack
-- **[Testing Guide](docs/testing.md)** - Testing documentation
-- **[Development Guide](docs/development.md)** - Development setup and guidelines
-- **[Architecture](docs/architecture.md)** - Module responsibilities and design decisions
-- **[Downloading Guide](docs/downloading.md)** - Temporary paths, overrides, and filename resolution
-- **[Changelog](CHANGELOG.md)** - Release notes and breaking changes
+- [Documentation index](docs/README.md) - specifications, operations, and development guides
+- [Changelog](CHANGELOG.md) - release notes and breaking changes

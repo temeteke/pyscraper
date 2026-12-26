@@ -243,8 +243,8 @@ services:
       - PLAYWRIGHT_HUB_REGISTER_INTERVAL=10
       # Desktop size (Xvfb) shown in noVNC (default 1280x720 to match the
       # default 16:9 console tiles; launch flags only size the startup
-      # window, per-page windows follow the session viewport, see
-      # operations.md). Override to change, restart to apply:
+      # window, per-page windows follow the session viewport). Override to
+      # change, restart to apply:
       # - PLAYWRIGHT_SCREEN_WIDTH=1920
       # - PLAYWRIGHT_SCREEN_HEIGHT=1080
     expose:
@@ -282,7 +282,7 @@ services:
       - PLAYWRIGHT_HUB_REGISTER_INTERVAL=10
       # Desktop size (Xvfb) shown in noVNC (default 1280x720 to match the
       # default 16:9 console tiles; the WebKit window follows the session
-      # viewport, see operations.md). Override to change, restart to apply:
+      # viewport). Override to change, restart to apply:
       # - PLAYWRIGHT_SCREEN_WIDTH=1920
       # - PLAYWRIGHT_SCREEN_HEIGHT=1080
     expose:
@@ -380,7 +380,7 @@ services:
       # Firefox: {"<node>": {"args": [...], "prefs": {...}}}.
       # --user-data-dir (Chrome) and profile selectors -profile/-P/--profile
       # (incl. = forms, Firefox) are rejected: fixed profiles are owned by
-      # the node volume and pyscraper:node routing (see docs/operations.md).
+      # the node volume and pyscraper:node routing.
       # Browser proxy goes in args as --proxy-server=...; Grid control
       # traffic always bypasses proxy env. Restart to apply, e.g.:
       # - 'SELENIUM_NODE_CHROME_OPTIONS={"chrome-profile": {"args": ["--disable-blink-features=AutomationControlled", "--proxy-server=http://proxy.example:3128"], "excludeSwitches": ["enable-automation"]}}'

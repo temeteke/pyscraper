@@ -404,11 +404,11 @@ tag.
   `except ValueError` is no longer needed for fetch failures. Library
   code raises without `logger.error` prefix; logging stays with the
   caller. Failed `download()` calls keep their scratch files for
-  inspection (see the retry notes in `docs/downloading.md`).
+  inspection (see the retry notes in `docs/spec/downloads.md`).
 - `WebPageRequests` still has no `raise_for_status`: non-2xx responses
   remain successful fetches. Deliberately not wrapped: programmer errors,
   local filesystem failures, and the `RemoteDisconnected` retry policy
-  (see the Error model in `docs/architecture.md`).
+  (see the Error model in `docs/spec/errors.md`).
 
 ## [3.3.0]
 
@@ -432,7 +432,7 @@ tag.
 - Dev Containers run as the non-root `vscode` user, with Python dependencies
   installed in the user's writable package directory. Rebuild existing
   containers to apply the configuration; see
-  [development.md](docs/development.md).
+  [setup](docs/development/setup.md).
 
 ## [3.1.0]
 
@@ -446,7 +446,7 @@ tag.
   `selenium-firefox` sessions on that node only). When unset or blank the
   session request keeps its legacy shape. Invalid values fail fast at
   manager startup; profile selectors (`--user-data-dir`, `-profile`/`-P`/
-  `--profile` forms) are rejected. See [operations.md](docs/operations.md).
+  `--profile` forms) are rejected. See [console operations](docs/operations/console.md).
 
 ### Fixed
 
@@ -580,7 +580,7 @@ The `temeteke/pyscraper-gateway` image is not updated past 2.x; use
 | `gateway/` directory | `console/` |
 | `Dockerfile.gateway` | `Dockerfile.console` |
 | `temeteke/pyscraper-gateway` | `temeteke/pyscraper-console` |
-| `GATEWAY_*` env vars | `CONSOLE_*` (see operations.md) |
+| `GATEWAY_*` env vars | `CONSOLE_*` (see console operations) |
 | public path `/` (empty base) | `/` by default; `CONSOLE_BASE_PATH=/console` serves under `/console/` (`/` then `308`-redirects) |
 | `GET /api/endpoints` -> `{endpoints: [...]}` | static `<base>/config.json` -> `{ui, targets: [...]}` |
 | registry `endpoints:` | `targets:` |

@@ -404,8 +404,7 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         """Resolve the output filename.
 
         Prefers the ``Content-Disposition`` ``filename*`` parameter (RFC 5987),
-        then ``filename``, then the URL basename. See docs/downloading.md for
-        the full rules.
+        then ``filename``, then the URL basename.
         """
         if self.response is not None:
             if content_disposition := self.response.headers.get("Content-Disposition"):

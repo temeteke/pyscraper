@@ -23,3 +23,11 @@ repos:
         args:
           - --fix
       - id: ruff-format
+  - repo: local
+    hooks:
+      - id: check-doc-links
+        name: check Markdown links
+        entry: python3 scripts/check_doc_links.py
+        language: system
+        pass_filenames: false
+        always_run: true

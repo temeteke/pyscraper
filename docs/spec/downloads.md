@@ -1,6 +1,11 @@
-# Downloading Guide
+# Downloads specification
 
-`WebFile` (HTTP) and `HlsFile` (HLS) download to a temporary path and move the
+Behavior of `WebFile` (HTTP) and `HlsFile` (HLS).
+
+Implementation: [`pyscraper/webfile.py`](../../pyscraper/webfile.py) and
+[`pyscraper/hlsfile.py`](../../pyscraper/hlsfile.py).
+
+`WebFile` and `HlsFile` download to a temporary path and move the
 result to the final `filepath` only once the transfer completes. The move uses
 `shutil.move`: a rename on the same filesystem, and copy + delete across
 filesystems (a failed cross-filesystem copy can leave a partial output file).
@@ -59,8 +64,8 @@ tests). Neither call retries automatically on failure.
   `temp_directory`. To retry, call `download()` again with the same arguments;
   a stale `temp_directory` from a prior failure is reused, not duplicated.
 - Failures surface as `WebFileError` / `HlsFileError` (both under
-  `PyscraperError`), so a retry loop catches one base type. See the Error
-  model in [architecture.md](architecture.md).
+  `PyscraperError`), so a retry loop catches one base type. See the
+  [error specification](errors.md).
 - A malformed `Content-Length` / `Content-Range` header also surfaces as
   `WebFileError` (the original `ValueError` is chained for non-integers),
   so `download()` failures stay catchable as `WebFileError`. Negative

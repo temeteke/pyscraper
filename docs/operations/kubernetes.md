@@ -1,6 +1,7 @@
-# Kubernetes Guide
+# Kubernetes operations
 
-The Helm chart in `charts/pyscraper` deploys the whole Grid/Hub stack:
+The Helm chart in [`charts/pyscraper`](../../charts/pyscraper) deploys the
+whole Grid/Hub stack:
 
 - Selenium Grid hub and Selenium browser nodes
 - Playwright hub and Playwright browser nodes

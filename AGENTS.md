@@ -18,11 +18,15 @@ HLS video downloads.
 
 ## Pointers
 
-- **Testing strategy**: `docs/testing.md`
-- **Grid/Hub operation, Docker images**: `docs/operations.md`
-- **Kubernetes / Helm charts**: `docs/kubernetes.md`
-- **Setup, TDD flow, release**: `docs/development.md`
-- **Module responsibilities, design decisions**: `docs/architecture.md`
+- **Behavioral specifications**: `docs/spec/` (`webpages`, `cookies`,
+  `sessions`, `downloads`, `errors`)
+- **Testing strategy**: `docs/development/testing.md`
+- **Grid/Hub operation, Docker images**: `docs/operations/README.md`
+- **Kubernetes / Helm charts**: `docs/operations/kubernetes.md`
+- **Setup**: `docs/development/setup.md`
+- **TDD and contributing**: `docs/development/contributing.md`
+- **Release**: `docs/development/release.md`
+- **Module responsibilities, design decisions**: `docs/development/architecture.md`
 - **Mock infrastructure**: `tests/conftest.py`
 - **Pytest config/markers**: `pyproject.toml`
 
@@ -77,7 +81,7 @@ editing and tests, not stack management.
   (label/framework/browser/node/group/context_options/storage_state.states/
   novnc). Session-manager requests take `browser` (renamed from `target`
   in v2.0.0, no alias); the `CONSOLE_*` overrides are documented in
-  [operations.md](docs/operations.md).
+  [Console operations](docs/operations/console.md).
 - `playwright` client/node protocol pinned in `setup.cfg`,
   `Dockerfile.playwright-node`, `Dockerfile.playwright-session-manager`,
   and `Dockerfile.standalone`; keep in sync. The Hub's

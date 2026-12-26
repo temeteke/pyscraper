@@ -1,0 +1,204 @@
+# Architecture
+
+Internal structure, module responsibilities, and key design decisions for
+PyScraper. Behavioral contracts live in the
+[specifications](../spec/README.md); this document explains how the
+implementation is organized and why.
+
+No line numbers, test counts, or coverage figures are listed here; they rot
+after refactors. Use `pytest --collect-only -q` for the current test inventory.
+
+## Module responsibilities
+
+```text
+pyscraper/
+  __init__.py              Public API (lazy optional-backend exports)
+  errors.py                Common PyscraperError base for all families
+  constants.py             Shared constants
+  utils.py                 CachedGenerator, LazyList, URL helpers
+  http_session.py          Backend-independent session/headers/cookie mixin
+  requests.py              requests session factory mixin and host-only policy
+  sessions.py              Public session adoption/factories
+  webfile.py               File downloads (range, progress, file I/O)
+  hlsfile.py               HLS playlists, segments, FFmpeg merging
+  webpage/
+    __init__.py            WebPage base API re-exports
+    base.py                Abstract WebPage base, parser mixin, element class
+    http.py                Shared HTTP page lifecycle mixin and reachability
+    requests.py            requests-based backend
+    curl.py                curl subprocess backend
+    curl_cffi.py           Optional curl_cffi backend (guarded import)
+    selenium.py            Optional Selenium backend (Firefox/Chrome)
+    playwright.py          Optional Playwright backend (Chromium/Firefox/WebKit)
+  cookies/
+    __init__.py            Cookie public API exports
+    model.py               Canonical model and stdlib conversion
+    http_headers.py        Set-Cookie parsing and cookie attribute marking
+    selenium.py            Selenium cookie conversion
+    playwright.py          Playwright cookie conversion
+    session_store.py       Session storage adapters (jar, wrapper, mapping)
+    requests_adapter.py    requests jar and prepared-request host-only policy
+```
+
+### Implementation entry points
+
+- Public API: [`pyscraper/__init__.py`](../../pyscraper/__init__.py)
+- Shared sessions and file handling:
+  [`pyscraper/http_session.py`](../../pyscraper/http_session.py),
+  [`pyscraper/requests.py`](../../pyscraper/requests.py),
+  [`pyscraper/sessions.py`](../../pyscraper/sessions.py),
+  [`pyscraper/webfile.py`](../../pyscraper/webfile.py),
+  [`pyscraper/hlsfile.py`](../../pyscraper/hlsfile.py)
+- Services: [`servers/playwright_hub.py`](../../servers/playwright_hub.py),
+  [`servers/playwright_node.py`](../../servers/playwright_node.py),
+  [`servers/playwright_session_manager.py`](../../servers/playwright_session_manager.py),
+  [`servers/selenium_session_manager.py`](../../servers/selenium_session_manager.py)
+- Console: [`console/entrypoint.sh`](../../console/entrypoint.sh),
+  [`console/generate.jq`](../../console/generate.jq),
+  [`console/config.yaml`](../../console/config.yaml)
+- Local stack and tests: [`compose.yaml`](../../compose.yaml),
+  [`tests/conftest.py`](../../tests/conftest.py)
+
+### Repository layout
+
+```text
+pyscraper/
+├── pyscraper/              # Library source (module tree above)
+├── tests/                  # Unit and integration tests
+│   ├── conftest.py         # Autouse fixtures and mocks
+│   └── test_*.py
+├── servers/                # Hub, node, and session-manager services
+├── console/                # Console registry, entrypoint, UI, and nginx config
+├── charts/pyscraper/       # Helm chart
+├── docs/                   # spec/, operations/, development/
+├── scripts/                # CI and validation helper scripts
+├── .github/workflows/      # CI and release workflows
+├── Dockerfile.*            # Base, standalone, node, console, manager images
+├── compose.yaml            # Local stack
+├── Makefile                # Host-side stack and test convenience targets
+├── setup.cfg               # Package metadata, dependencies, and extras
+└── pyproject.toml          # Tooling, pytest, and ruff configuration
+```
+
+## Shared session and file architecture
+
+- `HTTPSessionMixin` owns the backend-independent HTTP session lifecycle,
+  headers, cookies, and default User-Agent handling. `RequestsMixin` subclasses
+  it to supply a requests session factory. `WebPageRequests`, `WebFile`, and
+  `HlsFile` use `RequestsMixin`; `WebPageCurlCffi` uses `HTTPSessionMixin`
+  directly. The full contract is in [Sessions](../spec/sessions.md).
+- `WebFile` (`WebFileMixin`, `RequestsMixin`, `FileIOBase`) handles downloads
+  with range requests, progress callbacks, and seek support.
+- `HlsFile` (`HlsFileMixin`, `RequestsMixin`, `FileIOBase`) reuses the
+  `WebFile` machinery for HLS segments (`HlsFileMixin` extends `WebFileMixin`);
+  it is not a subclass of `WebFile`. Playlist retrieval is replaceable through
+  `_web_file_class` / `_make_playlist_file()` or the lower-level
+  `_fetch_playlist()` hook without duplicating variant selection or cookie
+  merging. Custom fetch hooks own cookie collection when they raise.
+  `clear_cache()` clears cached properties defined anywhere in the MRO.
+- Temporary paths are canonical `temp_file` / `temp_directory` properties with
+  call-local (non-mutating) overrides. `HlsFile` builds segment `WebFile`s from
+  the resolved directory rather than the cached `web_files`, so a prior
+  `exists()` cannot pin a stale directory, and it validates `temp_directory`
+  before `shutil.rmtree`. The final move uses `shutil.move`. See the
+  [Downloads specification](../spec/downloads.md) for the defaults, override
+  and cleanup contract, safety guard, and `Content-Disposition` rules.
+- `utils.py` provides `CachedGenerator` / `LazyList` for lazy evaluation of
+  large element and segment collections.
+
+## Design decisions
+
+### Two-tier test classification
+
+Unit tests (mocked, fast, offline) run by default; integration tests (real
+network/browsers, slow) are opt-in via `@pytest.mark.integration`. Rationale:
+fast feedback during development with production compatibility verified before
+releases. See [Testing](testing.md).
+
+### Mock everything by default
+
+Autouse fixtures in `tests/conftest.py` mock HTTP, FFmpeg, user-agent
+generation, and curl for non-integration tests. Rationale: speed, offline
+capability, and reproducibility.
+
+### Grid/Hub routing via capabilities
+
+- Selenium: the client forwards `node=` as the `pyscraper:node` Grid
+  capability; nodes declare matching stereotypes so the distributor routes
+  sessions to the node hosting the requested persistent profile.
+- Playwright: `servers/playwright_hub.py` keeps a node registry and relays
+  `launch-server` websocket connections; nodes are stateless and
+  interchangeable, persistence is client-owned via `storage_state`, and the Hub
+  is fail-closed (unknown requests are rejected, never misrouted). Selenium
+  keeps node-owned profiles; the ownership models are deliberately separated.
+- Rationale: fixed profiles live on specific nodes, so Selenium routing must be
+  explicit rather than load-balanced; Playwright sessions are disposable, so
+  the Hub stays a simple relay. See
+  [Selenium Grid operations](../operations/selenium.md) and
+  [Playwright Hub operations](../operations/playwright.md).
+
+### Console and session managers
+
+`console` (dedicated `Dockerfile.console` image, published as
+`temeteke/pyscraper-console`) is the single browser entry point: tile overview,
+single-browser views (`/view/<id>`), raw noVNC (`/vnc/<id>/`), and `/api/`
+proxies to the session managers. It is registry-driven: at start
+`console/entrypoint.sh` validates `console/config.yaml` with
+`console/generate.jq` (jq) and renders the nginx config
+(`/etc/nginx/conf.d/console.conf`) and the UI's target list
+(`/run/console/config.json`, served at `<base>/config.json`);
+`/etc/resolv.conf` supplies the resolver. The registry carries `ui` (columns /
+group_by / tile_min_width / tile_aspect), optional root `context_options`
+(Playwright context defaults merged per target), and `targets` with `label`,
+`framework`, `browser`, optional `node`/`group`, `storage_state.states`, and
+`novnc` upstreams.
+
+`servers/playwright_session_manager.py` (open/close/save via the Hub relay, one
+owner thread per session, `storage_state` load/save, plus the `states` id
+resource; `context_options` is passed to `new_context`) and
+`servers/selenium_session_manager.py` (open/close via the Grid REST API, no
+state restore) are both FastAPI apps (Pydantic validation, `422` on invalid
+bodies, auto-generated `/openapi.json` + `/docs`), published alongside the
+console. The browser target field is `browser` (renamed from `target` in
+v2.0.0). The Hub registry and the node's Python wrapper stay stdlib-only (the
+node image also ships Playwright). State files live in the `session-states`
+compose volume shared with the host. No auth (closed compose network, local dev
+use). See [Console and session managers](../operations/console.md).
+
+### Trust boundary: closed network, trusted clients
+
+The console stack assumes a closed compose network and trusted clients.
+Consequences, decided deliberately and not to be re-litigated in review without
+new threat information:
+
+- Error details are returned verbatim (`str(exc)` in `{"detail"}`) and
+  reflected validation input is Starlette's default (untruncated). No
+  fixed-message substitution, no truncation helpers, no body-size cap on client
+  requests.
+- `<base>/config.json` is served unauthenticated: it exposes the registry's
+  target metadata, including storage-state labels/prefill URLs and resolved
+  `context_options` (`extra_http_headers` values included). Do not put secrets
+  (tokens, `Authorization`, `Cookie`) in `states[].url` or
+  `context_options.extra_http_headers`.
+- There is no `?force` escape hatch. Restarting the owning manager container
+  only discards the in-memory handle; the Grid session or node-side browser is
+  NOT released by that restart and must be cleaned up separately (see the
+  recovery note in
+  [Console and session managers](../operations/console.md#session-managers)).
+- Prior reflection-hardening work (custom 422 handler, `_safe_str`,
+  `_truncate_*`, 413 middleware, `?force`) was removed for this reason. Future
+  review findings of the form "unbounded reflection" should be closed by
+  pointing here unless the trust assumption changes.
+
+### Error model
+
+Error translation is part of the public contract and lives in the
+[error specification](../spec/errors.md). The design rule is that translation
+happens at public boundaries, preserves the original cause, and does not add
+automatic transient/permanent classification or retries.
+
+### Version from Git tags
+
+The version is resolved by setuptools-scm from `vX.Y.Z` tags at build time and
+exposed as `pyscraper.__version__`; it is never written to source files. See
+[Release](release.md) for the release procedure.

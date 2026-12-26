@@ -21,9 +21,8 @@ is no longer accepted).
 Validation errors are ``422`` with Starlette's default ``{"detail": ...}``
 shape; unknown sessions are ``404``; Grid failures are ``502``
 (``{"detail": ..., "retryable": true}`` when a close may succeed on
-retry). No body-size cap (closed network, trusted clients; see the
-trust boundary note in docs/architecture.md). Explicitly handled errors
-use the ``{"detail": ...}`` envelope; uncaught exceptions fall back to
+retry). No body-size cap (closed network, trusted clients). Explicitly
+handled errors use the ``{"detail": ...}`` envelope; uncaught exceptions fall back to
 Starlette's default plain-text ``500``. A malformed session entry is a
 bug, so it returns ``500`` (never retryable).
 

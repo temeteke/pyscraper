@@ -43,7 +43,7 @@ def _validate_temp_directory(temp_directory, filepath):
 
     Raises ``ValueError`` for empty or whitespace-only values, ``.``, ``..``,
     the current working directory or its ancestors, the filesystem root, and the
-    output file or its ancestors. See docs/downloading.md for the full contract.
+    output file or its ancestors.
     """
     raw = str(temp_directory)
     if raw.rstrip("/\\").strip() in ("", ".", ".."):
