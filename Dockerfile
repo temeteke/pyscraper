@@ -13,5 +13,5 @@ COPY pyproject.toml setup.py setup.cfg ./
 COPY pyscraper pyscraper/
 RUN VERSION_CLEAN="$(echo "$VERSION" | sed 's/^v//' | grep -oE '^[0-9]+\.[0-9]+\.[0-9]+' || echo '0.0')" && \
     SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYSCRAPER="$VERSION_CLEAN" \
-    pip install --no-cache-dir . && \
+    pip install --no-cache-dir ".[selenium,playwright]" && \
     rm -r *

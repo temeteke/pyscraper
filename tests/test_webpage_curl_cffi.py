@@ -1,3 +1,4 @@
+import importlib.util
 import socket
 import subprocess
 import sys
@@ -8,15 +9,26 @@ from types import SimpleNamespace
 
 import pytest
 
-from pyscraper import (
-    Cookie,
-    CookieJar,
-    WebPageConnectionError,
-    WebPageCurlCffi,
-    WebPageError,
-    WebPageTimeoutError,
-)
 from pyscraper.cookies.core import cookie_to_http_cookie
+
+try:
+    from pyscraper import (
+        Cookie,
+        CookieJar,
+        WebPageConnectionError,
+        WebPageCurlCffi,
+        WebPageError,
+        WebPageTimeoutError,
+    )
+except ImportError as exc:
+    cause = exc.__cause__
+    if (
+        isinstance(cause, ModuleNotFoundError)
+        and (cause.name or "").split(".")[0] == "curl_cffi"
+        and importlib.util.find_spec("curl_cffi") is None
+    ):
+        pytest.skip(str(exc), allow_module_level=True)
+    raise
 
 
 def _cookie(name, value="v", **kwargs):
@@ -143,22 +155,15 @@ class FakeCurlCffi:
         module = SimpleNamespace(requests=requests_module)
         monkeypatch.setitem(sys.modules, "curl_cffi", module)
         monkeypatch.setitem(sys.modules, "curl_cffi.requests", requests_module)
+        monkeypatch.setattr(
+            "pyscraper.webpage_curl_cffi.curl_requests",
+            requests_module,
+        )
 
 
 @pytest.fixture
 def fake_curl_cffi(monkeypatch):
     return FakeCurlCffi(monkeypatch)
-
-
-def test_missing_extra_raises_install_hint(monkeypatch):
-    monkeypatch.setitem(sys.modules, "curl_cffi", None)
-    monkeypatch.setitem(sys.modules, "curl_cffi.requests", None)
-
-    with pytest.raises(ImportError) as exc:
-        WebPageCurlCffi("https://example.com/")
-
-    assert "pyscraper[curl-cffi]" in str(exc.value)
-    assert isinstance(exc.value.__cause__, ImportError)
 
 
 @pytest.mark.no_mock
@@ -174,16 +179,21 @@ class BlockCurlCffi:
 
 sys.meta_path.insert(0, BlockCurlCffi())
 import pyscraper
-from pyscraper import WebPageRequests, WebPageCurlCffi
+from pyscraper import WebPageRequests
 
 assert "curl_cffi" not in sys.modules
+assert "WebPageCurlCffi" not in pyscraper.__all__
 assert WebPageRequests("https://example.com/").url == "https://example.com/"
-try:
-    WebPageCurlCffi("https://example.com/")
-except ImportError as exc:
-    assert "pyscraper[curl-cffi]" in str(exc)
-else:
-    raise AssertionError("WebPageCurlCffi should require the optional extra")
+for accessor in (
+    lambda: pyscraper.WebPageCurlCffi,
+    lambda: __import__("pyscraper.webpage_curl_cffi"),
+):
+    try:
+        accessor()
+    except ImportError as exc:
+        assert "pyscraper[curl-cffi]" in str(exc)
+    else:
+        raise AssertionError("WebPageCurlCffi should require the optional extra")
 """
     proc = subprocess.run(
         [sys.executable, "-c", code],

@@ -12,8 +12,6 @@ from threading import RLock
 
 import lxml.etree
 import lxml.html
-from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from pyscraper.cookies.core import (
     CookieInput,
@@ -32,6 +30,19 @@ from pyscraper.webpage import (
     iter_scroll_positions,
     merge_url_params,
 )
+
+_PLAYWRIGHT_INSTALL_HINT = (
+    "Playwright support requires the optional 'playwright' extra. "
+    'Install it with: pip install "pyscraper[playwright]"'
+)
+
+try:
+    from playwright.sync_api import Error as PlaywrightError
+    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+except ImportError as exc:
+    if (exc.name or "").split(".")[0] != "playwright":
+        raise
+    raise ImportError(_PLAYWRIGHT_INSTALL_HINT) from exc
 
 logger = logging.getLogger(__name__)
 

@@ -13,14 +13,7 @@ from urllib.parse import urlparse, urlsplit
 
 import lxml.etree
 import lxml.html
-import selenium.common.exceptions
 from retry import retry
-from selenium import webdriver
-from selenium.webdriver.common import proxy
-from selenium.webdriver.common.action_chains import ActionChains
-from selenium.webdriver.common.by import By
-from selenium.webdriver.support import expected_conditions as EC
-from selenium.webdriver.support.ui import WebDriverWait
 
 from pyscraper.cookies.core import (
     CookieInput,
@@ -42,6 +35,24 @@ from pyscraper.webpage import (
     iter_scroll_positions,
     merge_url_params,
 )
+
+_SELENIUM_INSTALL_HINT = (
+    "Selenium support requires the optional 'selenium' extra. "
+    'Install it with: pip install "pyscraper[selenium]"'
+)
+
+try:
+    import selenium.common.exceptions
+    from selenium import webdriver
+    from selenium.webdriver.common import proxy
+    from selenium.webdriver.common.action_chains import ActionChains
+    from selenium.webdriver.common.by import By
+    from selenium.webdriver.support import expected_conditions as EC
+    from selenium.webdriver.support.ui import WebDriverWait
+except ImportError as exc:
+    if (exc.name or "").split(".")[0] != "selenium":
+        raise
+    raise ImportError(_SELENIUM_INSTALL_HINT) from exc
 
 logger = logging.getLogger(__name__)
 

@@ -6,17 +6,25 @@ PyScraper is a Python library for scraping web content and downloading files. It
 
 - Handle web requests with custom headers and cookies
 - Parse and extract content from web pages using XPath
-- Support for Selenium WebDriver for dynamic web pages
-- Support for Playwright (Chromium/Firefox/WebKit) for dynamic web pages
+- Support for Selenium WebDriver for dynamic web pages (optional extra)
+- Support for Playwright (Chromium/Firefox/WebKit) for dynamic web pages (optional extra)
 - Download HLS media files and merge segments
 - Integration with Docker for easy setup and deployment
 
 ## Installation
 
-To install PyScraper:
+To install PyScraper (HTTP, file, and HLS downloads without browser backends):
 
 ```sh
 pip install pyscraper
+```
+
+Browser backends are optional extras. Install only the ones you use:
+
+```sh
+pip install "pyscraper[selenium]"
+pip install "pyscraper[playwright]"
+pip install "pyscraper[selenium,playwright]"
 ```
 
 For TLS-impersonating HTTP requests, install the optional `curl-cffi` extra:
@@ -24,6 +32,8 @@ For TLS-impersonating HTTP requests, install the optional `curl-cffi` extra:
 ```sh
 pip install "pyscraper[curl-cffi]"
 ```
+
+Importing a browser backend without its extra raises an installation hint.
 
 ## Usage
 
@@ -47,6 +57,7 @@ with WebPageCurlCffi("https://example.com", impersonate="chrome") as web_page:
 missing. `session=` and `impersonate=` cannot be used together.
 
 ```python
+# Requires: pip install "pyscraper[selenium]"
 from pyscraper import WebPageSeleniumFirefox
 
 with WebPageSeleniumFirefox("https://example.com") as web_page:
@@ -55,6 +66,7 @@ with WebPageSeleniumFirefox("https://example.com") as web_page:
 ```
 
 ```python
+# Requires: pip install "pyscraper[playwright]"
 from pyscraper import WebPagePlaywrightChromium
 
 with WebPagePlaywrightChromium("https://example.com") as web_page:

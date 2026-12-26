@@ -39,7 +39,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[console]"
+          pip install -e ".[console,selenium,playwright,curl-cffi]"
           pip install pytest==9.2.0 pytest-cov==7.1.0 pytest-mock==3.17.0
 
       - name: Install console render tools (yq, jq, nginx)
@@ -65,6 +65,52 @@ jobs:
       - name: Run unit tests
         run: |
           pytest tests/ -v --cov=pyscraper --cov-report=term-missing
+
+  optional-extras:
+    name: Optional extras (${{ matrix.extras || 'core' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        extras: ['', 'selenium', 'playwright', 'curl-cffi', 'selenium,playwright']
+
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -n "${{ matrix.extras }}" ]; then
+            pip install -e ".[console,${{ matrix.extras }}]"
+          else
+            pip install -e ".[console]"
+          fi
+          pip install pytest==9.2.0 pytest-cov==7.1.0 pytest-mock==3.17.0
+
+      - name: Run optional-extra and core HTTP tests
+        run: |
+          pytest tests/test_optional_extras.py tests/test_cookies.py tests/test_sessions.py -v
+
+      - name: Run Playwright backend tests
+        if: contains(matrix.extras, 'playwright')
+        run: pytest tests/test_webpage_playwright.py -q
+
+      - name: Run Selenium cookie tests
+        if: contains(matrix.extras, 'selenium')
+        run: pytest tests/test_cookies_backends.py -q
+
+      - name: Run curl_cffi backend tests
+        if: contains(matrix.extras, 'curl-cffi')
+        run: pytest tests/test_webpage_curl_cffi.py -q -m "not integration"
 
   chart:
     name: Validate Helm chart

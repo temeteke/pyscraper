@@ -11,10 +11,8 @@ Development guide for the pyscraper project.
 git clone https://github.com/temeteke/pyscraper.git
 cd pyscraper
 
-# Install dependencies (console extra covers the base install)
-pip install -e ".[console]"
-# Optional: curl_cffi backend and its real-package integration tests
-pip install -e ".[curl-cffi]"
+# Install dependencies for console and all backend tests
+pip install -e ".[console,selenium,playwright,curl-cffi]"
 pip install pytest pytest-cov pytest-mock
 
 # Run tests
@@ -76,8 +74,8 @@ pyscraper/
 │   ├── webpage_requests.py  # requests-based backend
 │   ├── webpage_curl.py      # curl subprocess backend
 │   ├── webpage_curl_cffi.py # Optional curl_cffi backend
-│   ├── webpage_selenium.py  # Selenium backend (Firefox/Chrome)
-│   ├── webpage_playwright.py  # Playwright backend (Chromium/Firefox/WebKit)
+│   ├── webpage_selenium.py  # Optional Selenium backend (Firefox/Chrome)
+│   ├── webpage_playwright.py  # Optional Playwright backend (Chromium/Firefox/WebKit)
 │   ├── webfile.py      # Web file download
 │   ├── hlsfile.py      # HLS stream handling
 │   ├── http_session.py # Backend-independent session/header/cookie mixin

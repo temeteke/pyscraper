@@ -8,15 +8,15 @@ current test inventory.
 ## Module responsibilities
 
 ```text
-pyscraper/__init__.py      Public API (exports main classes)
+pyscraper/__init__.py      Public API (lazy optional-backend exports)
 pyscraper/errors.py         Common PyscraperError base for all families
 pyscraper/webpage.py       Abstract WebPage base, parser mixin, element class
 pyscraper/webpage_http.py      Shared HTTP page lifecycle mixin and reachability
 pyscraper/webpage_requests.py  requests-based backend
 pyscraper/webpage_curl.py      curl subprocess backend
-pyscraper/webpage_curl_cffi.py Optional curl_cffi backend (lazy import)
-pyscraper/webpage_selenium.py  Selenium backend (Firefox/Chrome)
-pyscraper/webpage_playwright.py Playwright backend (Chromium/Firefox/WebKit)
+pyscraper/webpage_curl_cffi.py Optional curl_cffi backend (guarded import; lazy top-level export)
+pyscraper/webpage_selenium.py  Optional Selenium backend (Firefox/Chrome)
+pyscraper/webpage_playwright.py Optional Playwright backend (Chromium/Firefox/WebKit)
 pyscraper/webfile.py       File downloads (range, progress, file I/O)
 pyscraper/hlsfile.py       HLS playlists, segments, FFmpeg merging
 pyscraper/http_session.py  Backend-independent session/headers/cookie mixin
@@ -35,13 +35,21 @@ pyscraper/constants.py     Shared constants
 
 ### WebPage family
 
+Selenium, Playwright, and curl_cffi are optional extras; importing a missing
+backend raises an `ImportError` with the matching `pip install "pyscraper[...]"`
+hint. Top-level `pyscraper` backend names are loaded lazily so core HTTP/file
+use needs no browser dependencies. Direct attribute access on a missing optional
+backend raises `ImportError` (so use `importlib.util.find_spec()` for feature
+detection instead of `hasattr()`). `curl_cffi.requests` is imported when the
+curl_cffi backend module loads, while its top-level export remains lazy.
+
 `WebPage` is the abstract base class (HTML fetching/parsing contract,
 XPath/CSS selectors). Each backend subclasses it:
 
 - `WebPageRequests` (`WebPageHTTPMixin`, `RequestsMixin`, `WebPage`) - plain
   HTTP via `requests`
 - `WebPageCurlCffi` (`WebPageHTTPMixin`, `HTTPSessionMixin`, `WebPage`) -
-  optional curl_cffi backend with TLS
+  optional curl_cffi backend (extra `curl-cffi`) with TLS
   impersonation. `curl_cffi` is imported lazily so importing `pyscraper` and
   using other backends work without the `curl-cffi` extra. The canonical jar
   is converted into curl_cffi's cookie container (preserving host-only and
@@ -51,11 +59,12 @@ XPath/CSS selectors). Each backend subclasses it:
   stored by curl_cffi/libcurl. Externally supplied sessions remain borrowed
   transport. `session=` and `impersonate=` are mutually exclusive.
 - `WebPageCurl` (`WebPage`) - `curl` subprocess for restricted environments
-- `WebPageSelenium` (`WebPage`, abstract) - Selenium WebDriver base with
-  `profile=` / `node=` / `capabilities=` support; `WebPageSeleniumFirefox` and
+- `WebPageSelenium` (`WebPage`, abstract) - optional Selenium WebDriver
+  backend (extra `selenium`) with `profile=` / `node=` / `capabilities=`
+  support; `WebPageSeleniumFirefox` and
   `WebPageSeleniumChrome` are thin browser-specific subclasses
-- `WebPagePlaywright` (`WebPage`, abstract) - Playwright base with
-  `profile=` (local persistent contexts) / `node=`
+- `WebPagePlaywright` (`WebPage`, abstract) - optional Playwright backend
+  (extra `playwright`) with `profile=` (local persistent contexts) / `node=`
   (Hub routing) / `storage_state=` / `context_options=` support;
   `WebPagePlaywrightChromium` / `WebPagePlaywrightFirefox` /
   `WebPagePlaywrightWebKit` are thin browser-specific subclasses.
