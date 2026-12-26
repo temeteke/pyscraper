@@ -2,13 +2,13 @@ import logging
 
 from pyscraper.cookies.http_headers import sync_response_cookies
 from pyscraper.http_session import HTTPSessionMixin
-from pyscraper.webpage import (
+from pyscraper.webpage.base import (
     WebPage,
     WebPageConnectionError,
     WebPageError,
     WebPageTimeoutError,
 )
-from pyscraper.webpage_http import WebPageHTTPMixin
+from pyscraper.webpage.http import WebPageHTTPMixin
 
 logger = logging.getLogger(__name__)
 

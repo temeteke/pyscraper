@@ -13,12 +13,12 @@ from threading import RLock
 import lxml.etree
 import lxml.html
 
-from pyscraper.cookies.core import (
+from pyscraper.cookies.model import (
     CookieInput,
     CookieJar,
     coerce_cookie_jar,
 )
-from pyscraper.webpage import (
+from pyscraper.webpage.base import (
     WebPage,
     WebPageBrowserError,
     WebPageElement,

@@ -13,7 +13,7 @@ import ffmpy
 import m3u8
 from fake_useragent import UserAgent  # noqa: F401 -- patched by tests
 
-from pyscraper.cookies.core import CookieInput, coerce_cookie_jar
+from pyscraper.cookies.model import CookieInput, coerce_cookie_jar
 from pyscraper.errors import PyscraperError
 from pyscraper.requests import RequestsMixin
 from pyscraper.utils import get_filename_from_url

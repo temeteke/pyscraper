@@ -10,8 +10,8 @@ import requests
 import urllib3.exceptions
 from tqdm import tqdm
 
-from pyscraper.cookies.core import CookieInput
 from pyscraper.cookies.http_headers import mark_cookie_attributes
+from pyscraper.cookies.model import CookieInput
 from pyscraper.errors import PyscraperError
 from pyscraper.requests import RequestsMixin
 from pyscraper.utils import get_filename_from_url

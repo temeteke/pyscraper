@@ -181,7 +181,7 @@ def create_curl_cffi_session(
     :func:`sync_response_cookies` explicitly if response attribute metadata is
     needed for direct session usage.
     """
-    from pyscraper.webpage_curl_cffi import curl_requests
+    from pyscraper.webpage.curl_cffi import curl_requests
 
     if session_class is None:
         session_class = curl_requests.Session

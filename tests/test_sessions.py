@@ -534,8 +534,6 @@ class _FakeCurlSession:
 def fake_curl(monkeypatch):
     import importlib
 
-    import pyscraper
-
     module = SimpleNamespace()
     module.Session = _FakeCurlSession
     module.exceptions = SimpleNamespace(
@@ -544,10 +542,11 @@ def fake_curl(monkeypatch):
         Timeout=TimeoutError,
         TooManyRedirects=RuntimeError,
     )
-    module_name = "pyscraper.webpage_curl_cffi"
+    module_name = "pyscraper.webpage.curl_cffi"
     had_module = module_name in sys.modules
-    had_package_attr = "webpage_curl_cffi" in pyscraper.__dict__
-    original_package_attr = pyscraper.__dict__.get("webpage_curl_cffi")
+    webpage_package = importlib.import_module("pyscraper.webpage")
+    had_package_attr = "curl_cffi" in webpage_package.__dict__
+    original_package_attr = webpage_package.__dict__.get("curl_cffi")
     monkeypatch.setitem(sys.modules, "curl_cffi", SimpleNamespace(requests=module))
     monkeypatch.setitem(sys.modules, "curl_cffi.requests", module)
     webpage_module = importlib.import_module(module_name)
@@ -556,9 +555,9 @@ def fake_curl(monkeypatch):
     if not had_module:
         sys.modules.pop(module_name, None)
     if had_package_attr:
-        pyscraper.__dict__["webpage_curl_cffi"] = original_package_attr
+        webpage_package.__dict__["curl_cffi"] = original_package_attr
     else:
-        pyscraper.__dict__.pop("webpage_curl_cffi", None)
+        webpage_package.__dict__.pop("curl_cffi", None)
 
 
 def test_adopt_cookie_policy_rejects_domainless_cookies():

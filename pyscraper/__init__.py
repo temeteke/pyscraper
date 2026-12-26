@@ -51,18 +51,18 @@ from .webpage import WebPageError as WebPageError
 from .webpage import WebPageNoSuchElementError as WebPageNoSuchElementError
 from .webpage import WebPageStaleElementReferenceError as WebPageStaleElementReferenceError
 from .webpage import WebPageTimeoutError as WebPageTimeoutError
-from .webpage_curl import WebPageCurl as WebPageCurl
-from .webpage_requests import WebPageRequests as WebPageRequests
+from .webpage.curl import WebPageCurl as WebPageCurl
+from .webpage.requests import WebPageRequests as WebPageRequests
 
 _LAZY_BACKENDS = {
-    "CaptureSession": (".webpage_playwright", "CaptureSession"),
-    "RequestEntry": (".webpage_playwright", "RequestEntry"),
-    "WebPageCurlCffi": (".webpage_curl_cffi", "WebPageCurlCffi"),
-    "WebPagePlaywrightChromium": (".webpage_playwright", "WebPagePlaywrightChromium"),
-    "WebPagePlaywrightFirefox": (".webpage_playwright", "WebPagePlaywrightFirefox"),
-    "WebPagePlaywrightWebKit": (".webpage_playwright", "WebPagePlaywrightWebKit"),
-    "WebPageSeleniumChrome": (".webpage_selenium", "WebPageSeleniumChrome"),
-    "WebPageSeleniumFirefox": (".webpage_selenium", "WebPageSeleniumFirefox"),
+    "CaptureSession": (".webpage.playwright", "CaptureSession"),
+    "RequestEntry": (".webpage.playwright", "RequestEntry"),
+    "WebPageCurlCffi": (".webpage.curl_cffi", "WebPageCurlCffi"),
+    "WebPagePlaywrightChromium": (".webpage.playwright", "WebPagePlaywrightChromium"),
+    "WebPagePlaywrightFirefox": (".webpage.playwright", "WebPagePlaywrightFirefox"),
+    "WebPagePlaywrightWebKit": (".webpage.playwright", "WebPagePlaywrightWebKit"),
+    "WebPageSeleniumChrome": (".webpage.selenium", "WebPageSeleniumChrome"),
+    "WebPageSeleniumFirefox": (".webpage.selenium", "WebPageSeleniumFirefox"),
 }
 
 

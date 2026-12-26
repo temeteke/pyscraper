@@ -8,29 +8,33 @@ current test inventory.
 ## Module responsibilities
 
 ```text
-pyscraper/__init__.py      Public API (lazy optional-backend exports)
-pyscraper/errors.py         Common PyscraperError base for all families
-pyscraper/webpage.py       Abstract WebPage base, parser mixin, element class
-pyscraper/webpage_http.py      Shared HTTP page lifecycle mixin and reachability
-pyscraper/webpage_requests.py  requests-based backend
-pyscraper/webpage_curl.py      curl subprocess backend
-pyscraper/webpage_curl_cffi.py Optional curl_cffi backend (guarded import; lazy top-level export)
-pyscraper/webpage_selenium.py  Optional Selenium backend (Firefox/Chrome)
-pyscraper/webpage_playwright.py Optional Playwright backend (Chromium/Firefox/WebKit)
-pyscraper/webfile.py       File downloads (range, progress, file I/O)
-pyscraper/hlsfile.py       HLS playlists, segments, FFmpeg merging
-pyscraper/http_session.py  Backend-independent session/headers/cookie mixin
-pyscraper/requests.py      requests session factory mixin and host-only policy
-pyscraper/sessions.py      Public session adoption/factories
-pyscraper/cookies/         Cookie model, matching, and backend adapters
-  core.py                  Canonical model and stdlib conversion
-  http_headers.py          Set-Cookie parsing and cookie attribute marking
-  selenium.py              Selenium cookie conversion
-  playwright.py            Playwright cookie conversion
-  session_store.py         Session storage adapters (jar, wrapper, mapping)
-  requests_adapter.py      requests jar and prepared-request host-only policy
-pyscraper/utils.py         CachedGenerator, LazyList, URL helpers
-pyscraper/constants.py     Shared constants
+pyscraper/
+  __init__.py              Public API (lazy optional-backend exports)
+  errors.py                Common PyscraperError base for all families
+  constants.py             Shared constants
+  utils.py                 CachedGenerator, LazyList, URL helpers
+  http_session.py          Backend-independent session/headers/cookie mixin
+  requests.py              requests session factory mixin and host-only policy
+  sessions.py              Public session adoption/factories
+  webfile.py               File downloads (range, progress, file I/O)
+  hlsfile.py               HLS playlists, segments, FFmpeg merging
+  webpage/
+    __init__.py            WebPage base API re-exports
+    base.py                Abstract WebPage base, parser mixin, element class
+    http.py                Shared HTTP page lifecycle mixin and reachability
+    requests.py            requests-based backend
+    curl.py                curl subprocess backend
+    curl_cffi.py           Optional curl_cffi backend (guarded import)
+    selenium.py            Optional Selenium backend (Firefox/Chrome)
+    playwright.py          Optional Playwright backend (Chromium/Firefox/WebKit)
+  cookies/
+    __init__.py            Cookie public API exports
+    model.py               Canonical model and stdlib conversion
+    http_headers.py        Set-Cookie parsing and cookie attribute marking
+    selenium.py            Selenium cookie conversion
+    playwright.py          Playwright cookie conversion
+    session_store.py       Session storage adapters (jar, wrapper, mapping)
+    requests_adapter.py    requests jar and prepared-request host-only policy
 ```
 
 ### WebPage family
@@ -97,7 +101,7 @@ validation goes through `_ensure_open()`.
   `CookieJar` copy (preserving attributes and multiple scopes); use
   `cookies.get_dict()` only for a lossy name/value view. Plain mappings are
   accepted at construction time, not for post-initialization mutation.
-  `cookies/core.py` keeps the canonical model free of backend imports;
+  `cookies/model.py` keeps the canonical model free of backend imports;
   backend-independent Set-Cookie metadata parsing and attribute marking live in
   `cookies/http_headers.py`, and requests-specific jar conversion and
   prepared-request host-only policy live in `cookies/requests_adapter.py`. Cookie

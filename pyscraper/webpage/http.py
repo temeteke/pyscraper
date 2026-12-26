@@ -2,8 +2,8 @@ import logging
 
 import lxml.html
 
-from pyscraper.cookies.core import CookieInput
-from pyscraper.webpage import WebPageError
+from pyscraper.cookies.model import CookieInput
+from pyscraper.webpage.base import WebPageError
 
 logger = logging.getLogger(__name__)
 

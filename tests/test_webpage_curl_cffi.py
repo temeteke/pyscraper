@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from pyscraper.cookies.core import cookie_to_http_cookie
+from pyscraper.cookies.model import cookie_to_http_cookie
 
 try:
     from pyscraper import (
@@ -156,7 +156,7 @@ class FakeCurlCffi:
         monkeypatch.setitem(sys.modules, "curl_cffi", module)
         monkeypatch.setitem(sys.modules, "curl_cffi.requests", requests_module)
         monkeypatch.setattr(
-            "pyscraper.webpage_curl_cffi.curl_requests",
+            "pyscraper.webpage.curl_cffi.curl_requests",
             requests_module,
         )
 
@@ -186,7 +186,7 @@ assert "WebPageCurlCffi" not in pyscraper.__all__
 assert WebPageRequests("https://example.com/").url == "https://example.com/"
 for accessor in (
     lambda: pyscraper.WebPageCurlCffi,
-    lambda: __import__("pyscraper.webpage_curl_cffi"),
+    lambda: __import__("pyscraper.webpage.curl_cffi"),
 ):
     try:
         accessor()

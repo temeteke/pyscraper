@@ -4,7 +4,7 @@ from threading import RLock
 
 from fake_useragent import UserAgent
 
-from pyscraper.cookies.core import (
+from pyscraper.cookies.model import (
     CookieInput,
     CookieJar,
     coerce_cookie_jar,

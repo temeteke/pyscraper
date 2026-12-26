@@ -1,16 +1,16 @@
-from .core import (
+from .http_headers import (
+    ResponseCookie,
+    mark_cookie_attributes,
+    parse_response_cookies,
+    sync_response_cookies,
+)
+from .model import (
     Cookie,
     CookieInput,
     CookieJar,
     HostOnlyCookiePolicy,
     SameSite,
     coerce_cookie_jar,
-)
-from .http_headers import (
-    ResponseCookie,
-    mark_cookie_attributes,
-    parse_response_cookies,
-    sync_response_cookies,
 )
 from .requests_adapter import HostOnlyRequestsCookieJar
 from .session_store import CookieStore

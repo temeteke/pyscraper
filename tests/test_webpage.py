@@ -12,9 +12,9 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.remote.webelement import WebElement
 
 from pyscraper.webpage import WebPageError, WebPageNoSuchElementError, WebPageTimeoutError
-from pyscraper.webpage_curl import WebPageCurl
-from pyscraper.webpage_requests import WebPageRequests
-from pyscraper.webpage_selenium import (
+from pyscraper.webpage.curl import WebPageCurl
+from pyscraper.webpage.requests import WebPageRequests
+from pyscraper.webpage.selenium import (
     SeleniumWebPageElement,
     WebPageSeleniumChrome,
     WebPageSeleniumFirefox,
@@ -23,7 +23,7 @@ from pyscraper.webpage_selenium import (
 
 def test_selenium_public_names():
     import pyscraper
-    from pyscraper import webpage_selenium
+    from pyscraper.webpage import selenium as webpage_selenium
 
     for name in ("WebPageSeleniumFirefox", "WebPageSeleniumChrome"):
         page_class = getattr(webpage_selenium, name)
@@ -397,7 +397,7 @@ class TestWebPageCurlCommand:
     """Unit checks for how WebPageCurl invokes curl (no real network)."""
 
     def test_html_passes_check_and_captures_stderr(self):
-        with patch("pyscraper.webpage_curl.subprocess.run") as run:
+        with patch("pyscraper.webpage.curl.subprocess.run") as run:
             run.return_value.stdout = b"<html></html>"
             assert WebPageCurl("https://example.com").html == "<html></html>"
         kwargs = run.call_args.kwargs
@@ -513,7 +513,7 @@ class TestConfigureNoProxyForRemote:
         env_vars = {key: value.format(host=host) for key, value in env_vars.items()}
         env_vars[remote_env] = remote_url
         with selenium_env(env_vars):
-            with patch("pyscraper.webpage_selenium.webdriver.Remote") as mock_remote:
+            with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
                 with page_class("http://example.com"):
                     pass
             mock_remote.assert_called_once()
@@ -576,7 +576,7 @@ class TestConfigureNoProxyForRemote:
     def test_firefox_proxy(self, selenium_env, env_vars, expected_proxy, expected_no_proxy):
         env_vars = {"SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub", **env_vars}
         with selenium_env(env_vars):
-            with patch("pyscraper.webpage_selenium.webdriver.Remote") as mock_remote:
+            with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
                 with WebPageSeleniumFirefox("http://example.com"):
                     pass
             mock_remote.assert_called_once()
@@ -599,7 +599,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
     def test_firefox_grid_capabilities(self, selenium_driver):
         env = {"SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub"}
         caps = {"grid:profile": "fixed-profile", "se:name": "my-session"}
-        with patch("pyscraper.webpage_selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumFirefox, env, capabilities=caps)
         options = self._remote_options(mock_remote)
         assert options.capabilities["grid:profile"] == "fixed-profile"
@@ -607,7 +607,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
 
     def test_firefox_grid_profile_argument(self, selenium_driver):
         env = {"SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub"}
-        with patch("pyscraper.webpage_selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumFirefox, env, profile="/tmp/arg-profile")
         options = self._remote_options(mock_remote)
         assert "-profile" in options.arguments
@@ -618,7 +618,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
             "SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub",
             "SELENIUM_FIREFOX_PROFILE": "/tmp/env-profile",
         }
-        with patch("pyscraper.webpage_selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumFirefox, env)
         options = self._remote_options(mock_remote)
         assert "-profile" in options.arguments
@@ -629,7 +629,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
             "SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub",
             "SELENIUM_FIREFOX_PROFILE": "/tmp/env-profile",
         }
-        with patch("pyscraper.webpage_selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumFirefox, env, profile="/tmp/arg-profile")
         options = self._remote_options(mock_remote)
         assert "-profile" in options.arguments
@@ -639,7 +639,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
     def test_chrome_grid_capabilities(self, selenium_driver):
         env = {"SELENIUM_CHROME_URL": "http://chrome:9515/wd/hub"}
         caps = {"grid:profile": "fixed-profile", "se:name": "my-session"}
-        with patch("pyscraper.webpage_selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumChrome, env, capabilities=caps)
         options = self._remote_options(mock_remote)
         assert options.capabilities["grid:profile"] == "fixed-profile"
@@ -647,13 +647,13 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
 
     def test_chrome_grid_language_argument(self, selenium_driver):
         env = {"SELENIUM_CHROME_URL": "http://chrome:9515/wd/hub"}
-        with patch("pyscraper.webpage_selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumChrome, env, language="ja")
         options = self._remote_options(mock_remote)
         assert "--lang=ja" in options.arguments
 
     def test_chrome_local_language_argument(self, selenium_driver):
-        with patch("pyscraper.webpage_selenium.webdriver.Chrome") as mock_chrome:
+        with patch("pyscraper.webpage.selenium.webdriver.Chrome") as mock_chrome:
             selenium_driver(WebPageSeleniumChrome, language="ja")
         mock_chrome.assert_called_once()
         _, kwargs = mock_chrome.call_args
@@ -661,7 +661,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
 
     def test_chrome_grid_profile_argument(self, selenium_driver):
         env = {"SELENIUM_CHROME_URL": "http://chrome:9515/wd/hub"}
-        with patch("pyscraper.webpage_selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumChrome, env, profile="/tmp/arg-profile")
         options = self._remote_options(mock_remote)
         assert "--user-data-dir=/tmp/arg-profile" in options.arguments
@@ -671,7 +671,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
             "SELENIUM_CHROME_URL": "http://chrome:9515/wd/hub",
             "SELENIUM_CHROME_PROFILE": "/tmp/env-profile",
         }
-        with patch("pyscraper.webpage_selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumChrome, env)
         options = self._remote_options(mock_remote)
         assert "--user-data-dir=/tmp/env-profile" in options.arguments
@@ -681,7 +681,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
             "SELENIUM_CHROME_URL": "http://chrome:9515/wd/hub",
             "SELENIUM_CHROME_PROFILE": "/tmp/env-profile",
         }
-        with patch("pyscraper.webpage_selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumChrome, env, profile="/tmp/arg-profile")
         options = self._remote_options(mock_remote)
         assert "--user-data-dir=/tmp/arg-profile" in options.arguments
@@ -689,7 +689,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
 
     def test_chrome_grid_node_and_profile_warns(self, selenium_driver, caplog):
         env = {"SELENIUM_CHROME_URL": "http://chrome:9515/wd/hub"}
-        with patch("pyscraper.webpage_selenium.webdriver.Remote"):
+        with patch("pyscraper.webpage.selenium.webdriver.Remote"):
             selenium_driver(
                 WebPageSeleniumChrome,
                 env,
@@ -702,27 +702,27 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
 
     def test_firefox_grid_node_capability(self, selenium_driver):
         env = {"SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub"}
-        with patch("pyscraper.webpage_selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumFirefox, env, node="cf")
         options = self._remote_options(mock_remote)
         assert options.capabilities["pyscraper:node"] == "cf"
 
     def test_chrome_grid_node_capability(self, selenium_driver):
         env = {"SELENIUM_CHROME_URL": "http://chrome:9515/wd/hub"}
-        with patch("pyscraper.webpage_selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumChrome, env, node="cf")
         options = self._remote_options(mock_remote)
         assert options.capabilities["pyscraper:node"] == "cf"
 
     def test_chrome_local_profile(self, selenium_driver):
-        with patch("pyscraper.webpage_selenium.webdriver.Chrome") as mock_chrome:
+        with patch("pyscraper.webpage.selenium.webdriver.Chrome") as mock_chrome:
             selenium_driver(WebPageSeleniumChrome, profile="/tmp/local-profile")
         mock_chrome.assert_called_once()
         _, kwargs = mock_chrome.call_args
         assert "--user-data-dir=/tmp/local-profile" in kwargs["options"].arguments
 
     def test_chrome_local_no_profile(self, selenium_driver):
-        with patch("pyscraper.webpage_selenium.webdriver.Chrome") as mock_chrome:
+        with patch("pyscraper.webpage.selenium.webdriver.Chrome") as mock_chrome:
             selenium_driver(WebPageSeleniumChrome)
         mock_chrome.assert_called_once()
         _, kwargs = mock_chrome.call_args
@@ -735,7 +735,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
 
         profile_dir = tempfile.mkdtemp()
         try:
-            with patch("pyscraper.webpage_selenium.webdriver.Firefox") as mock_firefox:
+            with patch("pyscraper.webpage.selenium.webdriver.Firefox") as mock_firefox:
                 selenium_driver(WebPageSeleniumFirefox, profile=profile_dir)
         finally:
             import shutil
@@ -751,7 +751,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
     def test_firefox_grid_page_load_strategy_argument_wins(self, selenium_driver):
         env = {"SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub"}
         caps = {"pageLoadStrategy": "eager"}
-        with patch("pyscraper.webpage_selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
             selenium_driver(
                 WebPageSeleniumFirefox, env, capabilities=caps, page_load_strategy="none"
             )
@@ -761,7 +761,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
     def test_chrome_grid_page_load_strategy_argument_wins(self, selenium_driver):
         env = {"SELENIUM_CHROME_URL": "http://chrome:9515/wd/hub"}
         caps = {"pageLoadStrategy": "eager"}
-        with patch("pyscraper.webpage_selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
             selenium_driver(
                 WebPageSeleniumChrome, env, capabilities=caps, page_load_strategy="none"
             )
@@ -774,7 +774,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
             "HTTP_PROXY": "http://proxy.example:80",
         }
         caps = {"proxy": {"proxyType": "system"}}
-        with patch("pyscraper.webpage_selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumFirefox, env, capabilities=caps)
         options = self._remote_options(mock_remote)
         assert options.proxy.httpProxy == "proxy.example:80"
@@ -782,7 +782,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
     def test_firefox_grid_language_argument_wins(self, selenium_driver):
         env = {"SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub"}
         caps = {"moz:firefoxOptions": {"prefs": {"intl.accept_languages": "en"}}}
-        with patch("pyscraper.webpage_selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumFirefox, env, capabilities=caps, language="ja")
         options = self._remote_options(mock_remote)
         prefs = options.to_capabilities()["moz:firefoxOptions"]["prefs"]
@@ -797,35 +797,35 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
     def test_firefox_grid_reserved_key_warns(self, selenium_driver, caplog):
         env = {"SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub"}
         caps = {"moz:firefoxOptions": {"binary": "/custom/ff"}}
-        with patch("pyscraper.webpage_selenium.webdriver.Remote"):
+        with patch("pyscraper.webpage.selenium.webdriver.Remote"):
             selenium_driver(WebPageSeleniumFirefox, env, capabilities=caps)
         assert any("moz:firefoxOptions" in record.message for record in caplog.records)
 
     def test_chrome_grid_reserved_key_warns(self, selenium_driver, caplog):
         env = {"SELENIUM_CHROME_URL": "http://chrome:9515/wd/hub"}
         caps = {"goog:chromeOptions": {"binary": "/custom/chrome"}}
-        with patch("pyscraper.webpage_selenium.webdriver.Remote"):
+        with patch("pyscraper.webpage.selenium.webdriver.Remote"):
             selenium_driver(WebPageSeleniumChrome, env, capabilities=caps)
         assert any("goog:chromeOptions" in record.message for record in caplog.records)
 
     def test_firefox_grid_proxy_key_warns(self, selenium_driver, caplog):
         env = {"SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub"}
         caps = {"proxy": {"proxyType": "system"}}
-        with patch("pyscraper.webpage_selenium.webdriver.Remote"):
+        with patch("pyscraper.webpage.selenium.webdriver.Remote"):
             selenium_driver(WebPageSeleniumFirefox, env, capabilities=caps)
         assert any(repr("proxy") in record.message for record in caplog.records)
 
     def test_firefox_grid_non_json_value_warns(self, selenium_driver, caplog):
         env = {"SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub"}
         caps = {"weird": {1, 2}}
-        with patch("pyscraper.webpage_selenium.webdriver.Remote"):
+        with patch("pyscraper.webpage.selenium.webdriver.Remote"):
             selenium_driver(WebPageSeleniumFirefox, env, capabilities=caps)
         assert any("not JSON serializable" in record.message for record in caplog.records)
 
     def test_firefox_grid_normal_key_no_warning(self, selenium_driver, caplog):
         env = {"SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub"}
         caps = {"grid:profile": "fixed-profile"}
-        with patch("pyscraper.webpage_selenium.webdriver.Remote"):
+        with patch("pyscraper.webpage.selenium.webdriver.Remote"):
             selenium_driver(WebPageSeleniumFirefox, env, capabilities=caps)
         assert not [r for r in caplog.records if r.levelno == logging.WARNING]
 
@@ -867,7 +867,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
             "custom:invalid": invalid_value,
             "custom:valid": {"labels": ["session"]},
         }
-        with patch("pyscraper.webpage_selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
             selenium_driver(page_class, {remote_env: "http://grid:4444/wd/hub"}, capabilities=caps)
         options = self._remote_options(mock_remote)
         request_caps = options.to_capabilities()
@@ -884,13 +884,13 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
 
     def test_firefox_local_legacy_profile_fallback(self, selenium_driver, mocker):
         profile = mocker.Mock()
-        mocker.patch("pyscraper.webpage_selenium.webdriver.FirefoxProfile", return_value=profile)
+        mocker.patch("pyscraper.webpage.selenium.webdriver.FirefoxProfile", return_value=profile)
         mocker.patch(
-            "pyscraper.webpage_selenium.webdriver.FirefoxOptions.profile",
+            "pyscraper.webpage.selenium.webdriver.FirefoxOptions.profile",
             new_callable=PropertyMock,
             side_effect=AttributeError("profile setter unavailable"),
         )
-        with patch("pyscraper.webpage_selenium.webdriver.Firefox") as mock_firefox:
+        with patch("pyscraper.webpage.selenium.webdriver.Firefox") as mock_firefox:
             selenium_driver(
                 WebPageSeleniumFirefox,
                 profile="/tmp/profile",
@@ -951,7 +951,7 @@ class TestSeleniumWaits:
     def test_element_click_does_not_click_after_timeout(self, mocker):
         element = mocker.Mock()
         timeout = TimeoutException("not clickable")
-        mocker.patch("pyscraper.webpage_selenium.WebDriverWait.until", side_effect=timeout)
+        mocker.patch("pyscraper.webpage.selenium.WebDriverWait.until", side_effect=timeout)
         with pytest.raises(WebPageTimeoutError) as exc:
             SeleniumWebPageElement(element).click(timeout=1)
         assert exc.value.__cause__ is timeout
@@ -961,7 +961,7 @@ class TestSeleniumWaits:
         page = WebPageSeleniumFirefox()
         page.driver = mocker.Mock()
         timeout = TimeoutException("not clickable")
-        mocker.patch("pyscraper.webpage_selenium.WebDriverWait.until", side_effect=timeout)
+        mocker.patch("pyscraper.webpage.selenium.WebDriverWait.until", side_effect=timeout)
         with pytest.raises(WebPageTimeoutError) as exc:
             page.click("//a", timeout=0)
         assert exc.value.__cause__ is timeout

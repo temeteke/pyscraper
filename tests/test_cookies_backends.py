@@ -6,7 +6,7 @@ import pytest
 
 from pyscraper import Cookie, CookieJar, HlsFile, WebPageBrowserError
 from pyscraper.cookies import coerce_cookie_jar
-from pyscraper.webpage_selenium import WebPageSeleniumChrome
+from pyscraper.webpage.selenium import WebPageSeleniumChrome
 
 
 def _cookie(name, value="v", **kwargs):

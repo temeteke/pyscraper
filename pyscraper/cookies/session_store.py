@@ -3,7 +3,7 @@ from contextlib import nullcontext
 from http.cookiejar import CookieJar as HttpCookieJar
 from typing import Protocol, runtime_checkable
 
-from .core import CookieJar, coerce_cookie_jar, cookie_to_http_cookie
+from .model import CookieJar, coerce_cookie_jar, cookie_to_http_cookie
 
 
 @runtime_checkable

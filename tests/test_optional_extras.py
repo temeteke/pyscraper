@@ -138,7 +138,7 @@ import pyscraper
 
 for accessor in (
     lambda: pyscraper.WebPageSeleniumChrome,
-    lambda: __import__("pyscraper.webpage_selenium"),
+    lambda: __import__("pyscraper.webpage.selenium"),
 ):
     try:
         accessor()
@@ -160,7 +160,7 @@ import pyscraper
 for accessor in (
     lambda: pyscraper.WebPagePlaywrightChromium,
     lambda: pyscraper.CaptureSession,
-    lambda: __import__("pyscraper.webpage_playwright"),
+    lambda: __import__("pyscraper.webpage.playwright"),
 ):
     try:
         accessor()
@@ -183,7 +183,7 @@ from pyscraper import create_curl_cffi_session
 
 for accessor in (
     lambda: pyscraper.WebPageCurlCffi,
-    lambda: __import__("pyscraper.webpage_curl_cffi"),
+    lambda: __import__("pyscraper.webpage.curl_cffi"),
     lambda: create_curl_cffi_session(),
 ):
     try:

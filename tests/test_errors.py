@@ -26,9 +26,9 @@ from pyscraper.webpage import (
     WebPageStaleElementReferenceError,
     WebPageTimeoutError,
 )
-from pyscraper.webpage_curl import WebPageCurl
-from pyscraper.webpage_requests import WebPageRequests
-from pyscraper.webpage_selenium import SeleniumWebPageElement, WebPageSeleniumFirefox
+from pyscraper.webpage.curl import WebPageCurl
+from pyscraper.webpage.requests import WebPageRequests
+from pyscraper.webpage.selenium import SeleniumWebPageElement, WebPageSeleniumFirefox
 
 
 class TestPyscraperErrorBase:
@@ -650,7 +650,7 @@ class TestPlaywrightTranslation:
         from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
         assert issubclass(PlaywrightTimeoutError, PlaywrightError)
-        from pyscraper.webpage_playwright import WebPagePlaywrightChromium
+        from pyscraper.webpage.playwright import WebPagePlaywrightChromium
 
         page = WebPagePlaywrightChromium("https://example.com")
         page._page = mocker.Mock()
@@ -664,7 +664,7 @@ class TestPlaywrightTranslation:
     def test_page_click_browser_error(self, mocker):
         from playwright.sync_api import Error as PlaywrightError
 
-        from pyscraper.webpage_playwright import WebPagePlaywrightChromium
+        from pyscraper.webpage.playwright import WebPagePlaywrightChromium
 
         page = WebPagePlaywrightChromium("https://example.com")
         page._page = mocker.Mock()
@@ -678,7 +678,7 @@ class TestPlaywrightTranslation:
     def test_open_translates(self, mocker):
         from playwright.sync_api import Error as PlaywrightError
 
-        from pyscraper.webpage_playwright import WebPagePlaywrightChromium
+        from pyscraper.webpage.playwright import WebPagePlaywrightChromium
 
         page = WebPagePlaywrightChromium("https://example.com")
         failure = PlaywrightError("browser closed")
@@ -691,7 +691,7 @@ class TestPlaywrightTranslation:
     def test_property_translates(self, mocker, prop):
         from playwright.sync_api import Error as PlaywrightError
 
-        from pyscraper.webpage_playwright import WebPagePlaywrightChromium
+        from pyscraper.webpage.playwright import WebPagePlaywrightChromium
 
         page = WebPagePlaywrightChromium("https://example.com")
         page._page = mocker.Mock()
@@ -718,7 +718,7 @@ class TestPlaywrightTranslation:
     def test_switch_to_frame_translates(self, mocker):
         from playwright.sync_api import Error as PlaywrightError
 
-        from pyscraper.webpage_playwright import WebPagePlaywrightChromium
+        from pyscraper.webpage.playwright import WebPagePlaywrightChromium
 
         page = WebPagePlaywrightChromium("https://example.com")
         page._page = mocker.Mock()
@@ -731,7 +731,7 @@ class TestPlaywrightTranslation:
     def test_element_property_translates(self, mocker):
         from playwright.sync_api import Error as PlaywrightError
 
-        from pyscraper.webpage_playwright import PlaywrightWebPageElement
+        from pyscraper.webpage.playwright import PlaywrightWebPageElement
 
         locator = mocker.Mock()
         failure = PlaywrightError("detached")
@@ -785,7 +785,7 @@ class TestRequestsCurlTranslation:
         ids=["nonzero-exit", "os-error"],
     )
     def test_curl_html(self, mocker, failure):
-        mocker.patch("pyscraper.webpage_curl.subprocess.run", side_effect=failure)
+        mocker.patch("pyscraper.webpage.curl.subprocess.run", side_effect=failure)
         with pytest.raises(WebPageConnectionError) as exc:
             _ = WebPageCurl("https://example.com").html
         assert exc.value.__cause__ is failure
@@ -793,7 +793,7 @@ class TestRequestsCurlTranslation:
     def test_curl_decode_failure(self, mocker):
         result = mocker.Mock()
         result.stdout = b"\xff\xfe invalid"
-        mocker.patch("pyscraper.webpage_curl.subprocess.run", return_value=result)
+        mocker.patch("pyscraper.webpage.curl.subprocess.run", return_value=result)
         with pytest.raises(WebPageError) as exc:
             _ = WebPageCurl("https://example.com").html
         assert isinstance(exc.value.__cause__, UnicodeDecodeError)
@@ -801,7 +801,7 @@ class TestRequestsCurlTranslation:
     def test_curl_unknown_encoding(self, mocker):
         result = mocker.Mock()
         result.stdout = b"<html></html>"
-        mocker.patch("pyscraper.webpage_curl.subprocess.run", return_value=result)
+        mocker.patch("pyscraper.webpage.curl.subprocess.run", return_value=result)
         page = WebPageCurl("https://example.com")
         page.encoding = "unknown-encoding-xyz"
         with pytest.raises(WebPageError) as exc:

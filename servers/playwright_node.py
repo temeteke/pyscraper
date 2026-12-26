@@ -100,7 +100,7 @@ def _screen_size():
 def _get_env_anycase(name):
     """Read environment variable with lowercase priority.
 
-    Keep in sync with pyscraper/webpage.py::_get_env_anycase. Duplicated
+    Keep in sync with pyscraper/webpage/base.py::_get_env_anycase. Duplicated
     here so the node image needs only playwright (no pyscraper install).
     """
     lower = name.lower()

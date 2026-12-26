@@ -1,0 +1,36 @@
+from .base import (
+    WebPage,
+    WebPageBrowserError,
+    WebPageClickInterceptedError,
+    WebPageConnectionError,
+    WebPageElement,
+    WebPageError,
+    WebPageNoSuchElementError,
+    WebPageParserMixin,
+    WebPageStaleElementReferenceError,
+    WebPageTimeoutError,
+    _get_env_anycase,
+    configure_no_proxy_for_remote,
+    dump_html,
+    iter_scroll_positions,
+    merge_url_params,
+)
+
+__all__ = [
+    "WebPage",
+    "WebPageBrowserError",
+    "WebPageClickInterceptedError",
+    "WebPageConnectionError",
+    "WebPageElement",
+    "WebPageError",
+    "WebPageNoSuchElementError",
+    "WebPageParserMixin",
+    "WebPageStaleElementReferenceError",
+    "WebPageTimeoutError",
+    # Kept for existing internal callers; underscore-prefixed compatibility export.
+    "_get_env_anycase",
+    "configure_no_proxy_for_remote",
+    "dump_html",
+    "iter_scroll_positions",
+    "merge_url_params",
+]

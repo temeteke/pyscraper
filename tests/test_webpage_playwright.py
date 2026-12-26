@@ -15,7 +15,7 @@ from pyscraper.webpage import (
     WebPageBrowserError,
     WebPageError,
 )
-from pyscraper.webpage_playwright import (
+from pyscraper.webpage.playwright import (
     CaptureSession,
     PlaywrightWebPageElement,
     WebPagePlaywrightChromium,

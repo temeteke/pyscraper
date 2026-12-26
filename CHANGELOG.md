@@ -43,6 +43,14 @@ tag.
   of host-only status. `PyscraperRequestsSession` is the public requests
   session, and `HostOnlyRequestsCookieJar` replaces the former
   `ScopedRequestsCookieJar` without a compatibility alias.
+- Reorganized webpage backends under the `pyscraper.webpage` package
+  (`pyscraper.webpage.requests`, `.curl`, `.curl_cffi`, `.selenium`,
+  `.playwright`, `.http`, `.base`) and renamed the canonical cookie module to
+  `pyscraper.cookies.model`. Top-level `from pyscraper import ...` imports
+  remain unchanged, but the old submodule paths (`pyscraper.webpage_*`,
+  `pyscraper.cookies.core`) were removed without compatibility shims. Class
+  `__module__` values follow the new paths, which matters for pickled class
+  references.
 - Removed backward-compatibility aliases: `WebPageChrome`,
   `WebPageFirefox`, `WebPageWebDriverError`, `WebFile.tempfile`,
   `_mark_cookie_attributes_from_response`, and the `user_data_dir=` alias for

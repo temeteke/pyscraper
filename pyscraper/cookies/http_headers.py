@@ -3,7 +3,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from urllib.parse import urlsplit
 
-from .core import (
+from .model import (
     SAME_SITE_TO_BROWSER,
     CookieJar,
     _normalize_same_site,

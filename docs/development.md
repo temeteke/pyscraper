@@ -69,17 +69,28 @@ the whitespace/EOF hooks because it holds binary fixtures.
 ```
 pyscraper/
 ├── pyscraper/          # Source code
-│   ├── webpage.py      # Abstract WebPage base class
-│   ├── webpage_http.py      # Shared HTTP page lifecycle mixin
-│   ├── webpage_requests.py  # requests-based backend
-│   ├── webpage_curl.py      # curl subprocess backend
-│   ├── webpage_curl_cffi.py # Optional curl_cffi backend
-│   ├── webpage_selenium.py  # Optional Selenium backend (Firefox/Chrome)
-│   ├── webpage_playwright.py  # Optional Playwright backend (Chromium/Firefox/WebKit)
+│   ├── webpage/
+│   │   ├── __init__.py      # WebPage base API exports
+│   │   ├── base.py          # Abstract WebPage base class
+│   │   ├── http.py          # Shared HTTP page lifecycle mixin
+│   │   ├── requests.py      # requests-based backend
+│   │   ├── curl.py          # curl subprocess backend
+│   │   ├── curl_cffi.py     # Optional curl_cffi backend
+│   │   ├── selenium.py      # Optional Selenium backend (Firefox/Chrome)
+│   │   └── playwright.py    # Optional Playwright backend (Chromium/Firefox/WebKit)
+│   ├── cookies/
+│   │   ├── __init__.py      # Cookie public API exports
+│   │   ├── model.py         # Canonical cookie model and conversion
+│   │   ├── http_headers.py  # Set-Cookie parsing and attribute marking
+│   │   ├── selenium.py      # Selenium cookie conversion
+│   │   ├── playwright.py    # Playwright cookie conversion
+│   │   ├── session_store.py # Session storage adapters
+│   │   └── requests_adapter.py  # requests jar / prepared-request policy
 │   ├── webfile.py      # Web file download
 │   ├── hlsfile.py      # HLS stream handling
 │   ├── http_session.py # Backend-independent session/header/cookie mixin
 │   ├── requests.py     # requests session mixin
+│   ├── sessions.py     # Public session adoption/factories
 │   ├── utils.py        # Utilities
 │   └── constants.py    # Shared constants
 │

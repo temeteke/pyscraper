@@ -5,7 +5,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 from urllib.parse import quote, urlsplit
 
-from .core import (
+from .model import (
     SAME_SITE_TO_BROWSER,
     Cookie,
     CookieJar,

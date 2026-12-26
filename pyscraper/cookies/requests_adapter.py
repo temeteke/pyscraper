@@ -2,7 +2,7 @@ from contextlib import nullcontext
 
 from requests.cookies import RequestsCookieJar
 
-from .core import CookieJar, HostOnlyCookiePolicy, cookie_to_http_cookie
+from .model import CookieJar, HostOnlyCookiePolicy, cookie_to_http_cookie
 
 
 class HostOnlyRequestsCookieJar(RequestsCookieJar):

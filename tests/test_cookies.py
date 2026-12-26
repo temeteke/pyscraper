@@ -1004,7 +1004,7 @@ class _CurlLikeSession:
 
 
 def _scoped_curl_cookies():
-    from pyscraper.cookies.core import cookie_to_http_cookie
+    from pyscraper.cookies.model import cookie_to_http_cookie
 
     jar = CookieJar(
         [
@@ -1238,13 +1238,13 @@ def test_cookie_package_public_imports():
     assert CookieJar is TopCookieJar
 
 
-def test_cookie_core_has_no_backend_imports():
+def test_cookie_model_has_no_backend_imports():
     import ast
     from pathlib import Path
 
-    import pyscraper.cookies.core as core
+    import pyscraper.cookies.model as model
 
-    tree = ast.parse(Path(core.__file__).read_text())
+    tree = ast.parse(Path(model.__file__).read_text())
     forbidden = {"requests", "selenium", "playwright", "curl_cffi"}
     imported = set()
     for node in ast.walk(tree):
@@ -1282,7 +1282,7 @@ def test_curl_cffi_backend_does_not_import_requests():
     import ast
     from pathlib import Path
 
-    backend = Path(__file__).resolve().parents[1] / "pyscraper" / "webpage_curl_cffi.py"
+    backend = Path(__file__).resolve().parents[1] / "pyscraper" / "webpage" / "curl_cffi.py"
     tree = ast.parse(backend.read_text())
     imported_modules = []
     for node in ast.walk(tree):
