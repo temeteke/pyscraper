@@ -8,6 +8,8 @@ tag.
 
 ## [Unreleased]
 
+## [5.0.0]
+
 ### Added
 
 - Added public session helpers: `adopt_cookie_policy(session)` explicitly adopts an
