@@ -104,7 +104,7 @@ def _get_env_anycase(name):
     here so the node image needs only playwright (no pyscraper install).
     """
     lower = name.lower()
-    return os.environ.get(lower, os.environ.get(name))
+    return os.environ.get(lower) or os.environ.get(name)
 
 
 def _proxy_bypass_opener():

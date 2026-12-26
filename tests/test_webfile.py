@@ -43,6 +43,30 @@ class TestWebFile:
         webfile.url = "https://httpbin.org/range/2048"
         assert webfile.url == "https://httpbin.org/range/2048"
 
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://example.com/",
+            "https://example.com/.",
+            "https://example.com/..",
+        ],
+    )
+    def test_invalid_url_basename_uses_safe_default(self, url):
+        wf = WebFile(url)
+        assert wf.file_name == "download"
+        assert wf.file_path == Path("download")
+
+    def test_file_name_takes_precedence_over_stem_and_suffix_overrides(self):
+        wf = WebFile(
+            "https://example.com/fallback.bin",
+            file_stem="old",
+            file_name="new.txt",
+            file_suffix=".dat",
+        )
+        assert wf.file_name == "new.txt"
+        assert wf.file_stem == "new"
+        assert wf.file_suffix == ".txt"
+
     def test_directory(self, webfile):
         assert webfile.directory == Path(".")
 
@@ -257,6 +281,33 @@ class TestWebFile:
         encoded_range.close.assert_called_once()
         assert wf.response is None
         assert wf._seek_range is None
+        wf.close()
+
+    @pytest.mark.parametrize("accept_ranges", ["Bytes", "bytes, none"])
+    def test_seek_accepts_case_and_token_accept_ranges(
+        self, mock_session, mock_http_response, accept_ranges
+    ):
+        first = mock_http_response(
+            200,
+            b"x" * 10,
+            {"Accept-Ranges": accept_ranges, "Content-Length": "10"},
+            "https://example.com/file",
+        )
+        ranged = mock_http_response(
+            206,
+            b"x" * 5,
+            {
+                "Accept-Ranges": "bytes",
+                "Content-Range": "bytes 5-9/10",
+                "Content-Length": "5",
+            },
+            "https://example.com/file",
+        )
+        mock_session.get.side_effect = [first, ranged]
+        wf = WebFile("https://example.com/file", session=mock_session)
+        wf.open()
+        wf.seek(5)
+        assert wf.response is ranged
         wf.close()
 
     def test_seek_mismatched_content_range_raises(self, mock_session, mock_http_response):
@@ -557,6 +608,39 @@ class TestWebFile:
         snapshot = wf.headers
         snapshot["X-Test"] = "changed"
         assert session.headers["X-Test"] == "1"
+
+    def test_headers_before_open_merges_configured_over_borrowed(self, url):
+        session = requests.Session()
+        session.headers["X-Session"] = "session"
+        wf = WebFile(url, headers={"X-Configured": "configured"}, session=session)
+        assert wf.headers["X-Session"] == "session"
+        assert wf.headers["X-Configured"] == "configured"
+        wf.headers = {"X-New": "new"}
+        assert "X-New" not in session.headers
+
+    def test_user_agent_lookup_is_case_insensitive(self, url):
+        wf = WebFile(url, headers={"user-agent": "Custom/1.0"})
+        assert wf.user_agent == "Custom/1.0"
+
+    def test_headers_setter_updates_active_session_and_preserves_ua(
+        self, tmp_path, mock_session, mock_http_response
+    ):
+        mock_session.get.return_value = mock_http_response(
+            200, b"ok", {"Content-Length": "2"}, "https://example.com/file"
+        )
+        wf = WebFile(
+            "https://example.com/file",
+            headers={"X-Old": "1", "User-Agent": "Custom/1.0"},
+            directory=tmp_path,
+            session=mock_session,
+        )
+        wf.open()
+        mock_session.headers["User-Agent"] = "Custom/1.0"
+        wf.headers = {"X-New": "2"}
+        assert "X-Old" not in mock_session.headers
+        assert mock_session.headers["X-New"] == "2"
+        assert mock_session.headers["User-Agent"] == "Custom/1.0"
+        wf.close()
 
     def test_download_unlink_file_name(self, webfile):
         f = webfile.download(file_name="test2.txt")

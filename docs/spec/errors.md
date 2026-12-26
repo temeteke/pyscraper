@@ -75,8 +75,10 @@ own `status_code`.
 reachability checks; see
 [WebPage reachability checks](webpages.md#reachability-checks) for the full
 contract. They are reachability checks, not validity checks. `WebFile.exists()`
-/ `HlsFile.exists()` keep their own contract (first resource only, 4xx maps to
-`False`; other failures surface).
+checks the first response and maps 4xx to `False` (5xx raises
+`WebFileServerError`); `HlsFile.exists()` checks only the first playlist
+resource, maps 4xx, empty, or invalid playlists to `False`, and surfaces other
+failures. See [Downloads](downloads.md#recommended-pattern).
 
 ## Status codes
 

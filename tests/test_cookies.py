@@ -9,7 +9,11 @@ from requests.cookies import MockRequest, RequestsCookieJar, create_cookie
 
 from pyscraper import Cookie, CookieJar, WebFile, WebFileConnectionError, WebPageRequests
 from pyscraper.cookies import CookieJar as PublicCookieJar
-from pyscraper.cookies import coerce_cookie_jar, mark_cookie_attributes
+from pyscraper.cookies import (
+    coerce_cookie_jar,
+    mark_cookie_attributes,
+    parse_response_cookies,
+)
 
 
 def _cookie(name, value="v", **kwargs):
@@ -847,6 +851,20 @@ class TestRequestsIntegration:
         by_path = {cookie.path: cookie for cookie in jar}
         assert "HttpOnly" not in by_path["/"]._rest
         assert by_path["/open"]._rest.get("HttpOnly") is True
+
+    def test_parse_response_cookies_accepts_lowercase_plain_headers(self):
+        from types import SimpleNamespace
+
+        response = SimpleNamespace(
+            url="https://example.com/",
+            headers={"set-cookie": "sid=1; Path=/; HttpOnly"},
+            raw=None,
+            history=[],
+        )
+        parsed = parse_response_cookies(response)
+        assert [(c.name, c.value, c.path, c.http_only) for c in parsed] == [
+            ("sid", "1", "/", True)
+        ]
 
     def test_http_only_host_only_parent_not_marked(self):
         from types import SimpleNamespace

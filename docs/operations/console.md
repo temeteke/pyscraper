@@ -402,7 +402,7 @@ routing are not context options.
 (the state dir is shared); `label` defaults to the id; `url` is an
 optional `http(s)` prefill (at most 2048 chars) shown in the view. The
 legacy `storage_state.ids: [id, ...]` list is accepted and normalized to
-states without labels or URLs.
+states with explicit labels/URLs omitted (the label falls back to the id).
 
 Environment variables:
 

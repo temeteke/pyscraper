@@ -70,9 +70,11 @@ browser.
 - `dump()` returns a `list[Path]`: HTTP/Curl return `[html_path]`, while
   Selenium/Playwright return the HTML path followed by screenshot paths.
 - `WebPageRequests`, `WebPageCurlCffi`, `WebFile`, and `HlsFile` expose
-  `headers` as a detached copy; assigning a mapping replaces the configured
-  headers and updates an active session. Mutating the returned dict does not
-  change the object, and an active session's `User-Agent` is preserved.
+  `headers` as a detached copy. Before a borrowed session is opened, configured
+  `request_headers` are merged over its headers; assigning a mapping replaces
+  the configured headers and updates an active session. Mutating the returned
+  dict does not change the object, and an active session's `User-Agent` is
+  preserved.
 
 Shared parsing methods are `get(xpath)`, `xpath(xpath)`, `get_html()`,
 `get_innerhtml()`, `get_with_retry()`, and `dump()`. `WebPageElement` exposes
@@ -172,8 +174,9 @@ models are deliberately separated and never mixed.
   connections and raises `ValueError`; use `storage_state=` for persistence.
 - Remote browsers are always headed under Xvfb, even when the client passes
   `headless`; the flag reaches the Hub only as routing metadata.
-- `capture()` / `CaptureSession` require an open page and raise `WebPageError`
-  before `open()`.
+- `capture()` requires an open page and raises `WebPageError` immediately;
+  `CaptureSession` validates the open state when entered/used and raises
+  `WebPageError` before `open()`.
 - Remote sessions are disposable: closing the client closes the node-side
   browser. Persist with `save_storage_state()` before closing.
 

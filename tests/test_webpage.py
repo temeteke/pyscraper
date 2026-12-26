@@ -197,27 +197,21 @@ class MixinTestWebPageSelenium:
             assert f.exists()
             f.unlink()
 
-    def test_proxy_01(self, web_page_class, url):
+    def test_proxy_01(self, monkeypatch, web_page_class, url):
         host = url.split("/")[2]
-        os.environ["HTTP_PROXY"] = "proxy_url"
-        os.environ["HTTPS_PROXY"] = "proxy_url"
-        os.environ["NO_PROXY"] = f"no_proxy_01,{host}"
+        monkeypatch.setenv("HTTP_PROXY", "proxy_url")
+        monkeypatch.setenv("HTTPS_PROXY", "proxy_url")
+        monkeypatch.setenv("NO_PROXY", f"no_proxy_01,{host}")
         with web_page_class(url):
             pass
-        del os.environ["HTTP_PROXY"]
-        del os.environ["HTTPS_PROXY"]
-        del os.environ["NO_PROXY"]
 
-    def test_proxy_02(self, web_page_class, url):
+    def test_proxy_02(self, monkeypatch, web_page_class, url):
         host = url.split("/")[2]
-        os.environ["HTTP_PROXY"] = "proxy_url"
-        os.environ["HTTPS_PROXY"] = "proxy_url"
-        os.environ["NO_PROXY"] = f"no_proxy_01,no_proxy_02,{host}"
+        monkeypatch.setenv("HTTP_PROXY", "proxy_url")
+        monkeypatch.setenv("HTTPS_PROXY", "proxy_url")
+        monkeypatch.setenv("NO_PROXY", f"no_proxy_01,no_proxy_02,{host}")
         with web_page_class(url):
             pass
-        del os.environ["HTTP_PROXY"]
-        del os.environ["HTTPS_PROXY"]
-        del os.environ["NO_PROXY"]
 
 
 class TestWebPageRequests(MixinTestWebPage, MixinTestWebPageOpenClose):
@@ -910,7 +904,11 @@ class TestConfigureNoProxyForRemote:
                 "localhost,127.0.0.1,{host}",
                 "localhost,127.0.0.1,{host}",
             ),
-            ({"NO_PROXY": "localhost,127.0.0.1"}, "{host}", "localhost,127.0.0.1,{host}"),
+            (
+                {"NO_PROXY": "localhost,127.0.0.1"},
+                "localhost,127.0.0.1,{host}",
+                "localhost,127.0.0.1,{host}",
+            ),
             ({}, "{host}", "{host}"),
             ({"no_proxy": "{host}", "NO_PROXY": "{host}"}, "{host}", "{host}"),
             (

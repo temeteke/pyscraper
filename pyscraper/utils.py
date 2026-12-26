@@ -26,3 +26,10 @@ def get_file_name_from_url(url):
         str: The extracted file name.
     """
     return urlparse(url).path.split("/")[-1]
+
+
+def safe_file_name_from_url(url, default):
+    basename = get_file_name_from_url(url)
+    if basename in ("", ".", "..") or any(ord(char) < 32 or ord(char) == 127 for char in basename):
+        return default
+    return basename

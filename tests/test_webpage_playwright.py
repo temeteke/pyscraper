@@ -1445,8 +1445,9 @@ class TestConfigureNoProxyForRemote:
         playwright_env.setenv("NO_PROXY", "localhost,127.0.0.1")
         with page_class("https://example.com"):
             pass
-        assert netloc in os.environ["no_proxy"]
-        assert netloc in os.environ["NO_PROXY"]
+        expected = f"localhost,127.0.0.1,{netloc}"
+        assert os.environ["no_proxy"] == expected
+        assert os.environ["NO_PROXY"] == expected
 
     @pytest.mark.parametrize("page_class,env_var,remote_url,netloc", BROWSERS)
     def test_neither_set(self, playwright_env, mock_pw, page_class, env_var, remote_url, netloc):
@@ -1496,8 +1497,8 @@ class TestConfigureNoProxyForRemote:
         playwright_env.setenv("NO_PROXY", "localhost, playwright:4444 ")
         with WebPagePlaywrightChromium("https://example.com"):
             pass
-        assert os.environ["no_proxy"] == "localhost, playwright:4444 "
-        assert os.environ["NO_PROXY"] == "localhost, playwright:4444 "
+        assert os.environ["no_proxy"] == "localhost,playwright:4444"
+        assert os.environ["NO_PROXY"] == "localhost,playwright:4444"
 
     def test_http_url_rejected(self, playwright_env, mock_pw):
         playwright_env.setenv("PLAYWRIGHT_CHROMIUM_URL", "http://playwright:9222")

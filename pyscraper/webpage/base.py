@@ -45,7 +45,7 @@ def _get_env_anycase(name):
         Value of the lowercase variant if set, otherwise uppercase, or None.
     """
     lower = name.lower()
-    return os.environ.get(lower, os.environ.get(name))
+    return os.environ.get(lower) or os.environ.get(name)
 
 
 def merge_url_params(url, params: dict | None = None, encoding=None):
@@ -74,13 +74,20 @@ def configure_no_proxy_for_remote(remote_url):
     if parsed.port is not None:
         netloc = f"{netloc}:{parsed.port}"
 
+    tokens = []
     for key in ("no_proxy", "NO_PROXY"):
-        if current := os.environ.get(key):
-            tokens = [token.strip() for token in current.split(",")]
-            if netloc not in tokens:
-                os.environ[key] = current.rstrip() + "," + netloc
-        else:
-            os.environ[key] = netloc
+        current = os.environ.get(key)
+        if not current:
+            continue
+        for token in current.split(","):
+            token = token.strip()
+            if token and token not in tokens:
+                tokens.append(token)
+    if netloc not in tokens:
+        tokens.append(netloc)
+    merged = ",".join(tokens)
+    os.environ["no_proxy"] = merged
+    os.environ["NO_PROXY"] = merged
 
 
 def dump_html(html, file_stem=None):

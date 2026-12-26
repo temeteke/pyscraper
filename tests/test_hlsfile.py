@@ -1065,6 +1065,92 @@ seg2.m4s
         hls.url = "https://example.com/b.m3u8"
         assert hls.position == 0
 
+    def test_uri_less_segment_rewrite_does_not_raise(self):
+        import m3u8
+
+        hls = HlsFile("https://example.com/list.m3u8")
+        hls.__dict__["m3u8_obj"] = m3u8.loads(
+            "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\n#EXT-X-ENDLIST\n",
+            uri="https://example.com/list.m3u8",
+        )
+        assert isinstance(hls.m3u8_content_file_name, str)
+
+    def test_variant_playlist_cycle_is_wrapped(self):
+        content = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100\nvariant.m3u8\n"
+
+        class CyclicHlsFile(HlsFile):
+            def _fetch_playlist(self, url):
+                return content, url, None
+
+        hls = CyclicHlsFile("https://example.com/master.m3u8")
+        with pytest.raises(HlsFileError, match="cycle"):
+            _ = hls.m3u8_obj
+
+    def test_unknown_size_resource_can_be_read_repeatedly(self, mocker):
+        import contextlib
+
+        import m3u8
+
+        hls = HlsFile("https://example.com/list.m3u8")
+        hls.__dict__["m3u8_obj"] = m3u8.loads(
+            """#EXTM3U
+#EXT-X-TARGETDURATION:4
+#EXTINF:4,
+seg1.m4s
+#EXTINF:4,
+seg2.m4s
+#EXT-X-ENDLIST
+""",
+            uri="https://example.com/list.m3u8",
+        )
+        content = {
+            "https://example.com/seg1.m4s": b"abcde",
+            "https://example.com/seg2.m4s": b"fghij",
+        }
+
+        class UnknownSizeReader:
+            def __init__(self, data):
+                self.data = data
+                self.pos = 0
+                self.size = None
+
+            def read(self, size=None):
+                if self.pos >= len(self.data):
+                    return b""
+                if size is None or size < 0:
+                    chunk = self.data[self.pos :]
+                else:
+                    chunk = self.data[self.pos : self.pos + min(size, 2)]
+                self.pos += len(chunk)
+                return chunk
+
+        @contextlib.contextmanager
+        def fake_open(web_file):
+            yield UnknownSizeReader(content[web_file.url])
+
+        mocker.patch.object(hls, "_open_resource", fake_open)
+        assert hls.read(3) == b"abc"
+        assert hls.read(3) == b"def"
+        assert hls.read(3) == b"ghi"
+        assert hls.read(3) == b"j"
+        assert hls.read(1) == b""
+
+    def test_read_files_shares_one_operation_session(self, url, mocker):
+        hls = HlsFile(url)
+        sessions = []
+        original = hls._make_resource_file
+
+        def record_session(uri, temp_directory):
+            resource = original(uri, temp_directory)
+            sessions.append(resource.session)
+            return resource
+
+        mocker.patch.object(hls, "_make_resource_file", side_effect=record_session)
+        assert list(hls.read_files())
+        assert sessions
+        assert all(session is sessions[0] for session in sessions)
+        assert hls.session is None
+
     def test_unreferenced_segment_map_is_not_downloaded(self):
         import m3u8
 

@@ -194,11 +194,17 @@ class HTTPSessionMixin:
                     self._cookie_session = None
                     self._owned_session = None
 
+    def _session_is_active(self):
+        session = self.session
+        return session is not None and getattr(self, "_cookie_session", None) is session
+
     @property
     def headers(self):
         if self.session is None:
             return dict(self.request_headers)
-        return dict(self.session.headers)
+        headers = dict(self.session.headers)
+        headers.update(self.request_headers)
+        return headers
 
     @headers.setter
     def headers(self, headers):
@@ -207,7 +213,7 @@ class HTTPSessionMixin:
             previous = self.request_headers
             self.request_headers = dict(headers) if headers else {}
 
-            if self.session is not None:
+            if self._session_is_active():
                 for key in previous:
                     if key.lower() == "user-agent":
                         continue
@@ -224,4 +230,7 @@ class HTTPSessionMixin:
 
     @property
     def user_agent(self):
-        return self.headers.get("User-Agent")
+        for key, value in self.headers.items():
+            if str(key).lower() == "user-agent":
+                return value
+        return None

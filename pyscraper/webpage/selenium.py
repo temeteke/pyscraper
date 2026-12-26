@@ -353,9 +353,11 @@ class WebPageSelenium(WebPage, ABC):
 
     @staticmethod
     def _selenium_cookie_key(cookie):
-        name = cookie.get("name", "") if isinstance(cookie, dict) else ""
+        if not isinstance(cookie, dict):
+            return None
+        name = cookie.get("name", "")
         domain = str(cookie.get("domain", "") or "").lower().rstrip(".")
-        path = cookie.get("path", "/") if isinstance(cookie, dict) else "/"
+        path = cookie.get("path", "/")
         return (name, domain, path or "/")
 
     def _apply_driver_cookies_for_url(self, url):

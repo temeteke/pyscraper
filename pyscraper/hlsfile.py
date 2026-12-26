@@ -12,13 +12,12 @@ from urllib.parse import urljoin, urlparse, urlunparse
 from pyscraper.cookies.model import CookieInput, coerce_cookie_jar
 from pyscraper.errors import PyscraperError
 from pyscraper.requests import RequestsMixin
-from pyscraper.utils import get_file_name_from_url
+from pyscraper.utils import safe_file_name_from_url
 from pyscraper.webfile import (
     FileIOBase,
     MyTqdm,
     WebFile,
     WebFileClientError,
-    WebFileError,
     WebFileMixin,
 )
 
@@ -46,10 +45,7 @@ logger = logging.getLogger(__name__)
 
 def _safe_basename(url):
     """Return a usable local filename for a URL basename."""
-    basename = get_file_name_from_url(url)
-    if basename in ("", ".", ".."):
-        return "video"
-    return basename
+    return safe_file_name_from_url(url, "video")
 
 
 def _apply_base_query_string(url, base_qs):
@@ -225,9 +221,39 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
             except Exception:
                 logger.debug("Failed to collect playlist cookies", exc_info=True)
 
+    def _close_operation_session(self):
+        self._ensure_cookie_state()
+        with self._cookie_lock:
+            session = self.session
+            owned = self._owned_session
+            if session is not None and session is owned:
+                try:
+                    session.close()
+                except Exception:
+                    logger.debug("Failed to close operation session", exc_info=True)
+            self.session = None
+            self._cookie_session = None
+            self._owned_session = None
+
+    @contextmanager
+    def _operation_session(self):
+        if self.session is not None:
+            yield self.session
+            return
+        self.open_session()
+        try:
+            yield self.session
+        finally:
+            self._close_operation_session()
+
     @cached_property
     def m3u8_obj(self):
-        def get_best_playlist(url):
+        def get_best_playlist(url, visited):
+            if url in visited:
+                raise HlsFileError(f"Playlist variant cycle detected: {url}")
+            if len(visited) >= 20:
+                raise HlsFileError(f"Playlist variant depth limit exceeded: {url}")
+            visited.add(url)
             content, base_uri, cookies = self._fetch_playlist(url)
             self._replace_playlist_cookies(cookies, url=url)
             if base_uri is None:
@@ -243,15 +269,23 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
             except Exception as e:
                 raise HlsFileError(e) from e
             if m3u8_obj.playlists:
-                best = sorted(m3u8_obj.playlists, key=lambda x: x.stream_info.bandwidth)[-1]
+                try:
+                    best = sorted(m3u8_obj.playlists, key=lambda x: x.stream_info.bandwidth)[-1]
+                except Exception as e:
+                    raise HlsFileError(e) from e
                 variant_url = _apply_base_query_string(best.absolute_uri, self._base_query_string)
-                return get_best_playlist(variant_url)
+                return get_best_playlist(variant_url, visited)
             elif m3u8_obj.segments:
+                if any(
+                    segment is None or not segment.absolute_uri for segment in m3u8_obj.segments
+                ):
+                    raise HlsFileError(f"Invalid playlist: segment without URI: {url}")
                 return m3u8_obj
             else:
                 raise HlsFileError(f"Empty playlist: {url}")
 
-        return get_best_playlist(self.url)
+        with self._operation_session():
+            return get_best_playlist(self.url, set())
 
     @cached_property
     def m3u8_content(self):
@@ -288,6 +322,8 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         uris = []
         last_init_uri = None
         for segment in self.m3u8_obj.segments:
+            if segment is None:
+                continue
             init = segment.init_section
             if init and init.absolute_uri and init.absolute_uri != last_init_uri:
                 uris.append(init.absolute_uri)
@@ -355,7 +391,8 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
                 segment.init_section.uri = mapping[segment.init_section.absolute_uri]
             if segment.key and segment.key.uri and segment.key.absolute_uri in mapping:
                 segment.key.uri = mapping[segment.key.absolute_uri]
-            segment.uri = mapping[segment.absolute_uri]
+            if segment.absolute_uri in mapping:
+                segment.uri = mapping[segment.absolute_uri]
         return obj.dumps()
 
     def _make_resource_file(self, absolute_uri, temp_directory):
@@ -463,6 +500,15 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
             chunks.append(chunk)
         return b"".join(chunks)
 
+    @staticmethod
+    def _skip_bytes(wf, count):
+        while count > 0:
+            chunk = wf.read(min(count, 8192))
+            if not chunk:
+                break
+            count -= len(chunk)
+        return count
+
     def read(self, size=None):
         """
         Read the concatenated content of all playlist resources in order.
@@ -476,40 +522,43 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         Returns:
             bytes: Concatenated content of all playlist resources.
         """
-        self._require_unencrypted("read")
-        if size == 0:
-            return b""
-        if size is not None and size < 0:
-            size = None
-        chunks = []
-        web_file_position = self.position
-        remaining = size
-        for web_file in self.web_files:
-            with self._open_resource(web_file) as wf:
-                file_size = wf.size
-                if file_size is None:
-                    if web_file_position:
-                        raise WebFileError("Cannot read() when a segment size is unknown.")
-                elif web_file_position >= file_size:
-                    web_file_position -= file_size
-                    continue
-                if web_file_position:
-                    wf.seek(web_file_position)
-                    web_file_position = 0
-                if remaining is None:
-                    chunks.append(self._read_to_eof(wf))
-                else:
-                    while remaining > 0:
-                        chunk = wf.read(remaining)
-                        if not chunk:
+        with self._operation_session():
+            self._require_unencrypted("read")
+            if size == 0:
+                return b""
+            if size is not None and size < 0:
+                size = None
+            chunks = []
+            web_file_position = self.position
+            remaining = size
+            for web_file in self.web_files:
+                with self._open_resource(web_file) as wf:
+                    file_size = wf.size
+                    if file_size is not None:
+                        if web_file_position >= file_size:
+                            web_file_position -= file_size
+                            continue
+                        if web_file_position:
+                            wf.seek(web_file_position)
+                            web_file_position = 0
+                    elif web_file_position:
+                        web_file_position = self._skip_bytes(wf, web_file_position)
+                        if web_file_position:
+                            continue
+                    if remaining is None:
+                        chunks.append(self._read_to_eof(wf))
+                    else:
+                        while remaining > 0:
+                            chunk = wf.read(remaining)
+                            if not chunk:
+                                break
+                            chunks.append(chunk)
+                            remaining -= len(chunk)
+                        if remaining == 0:
                             break
-                        chunks.append(chunk)
-                        remaining -= len(chunk)
-                    if remaining == 0:
-                        break
-        total_chunk = b"".join(chunks)
-        self.position += len(total_chunk)
-        return total_chunk
+            total_chunk = b"".join(chunks)
+            self.position += len(total_chunk)
+            return total_chunk
 
     def read_files(self):
         """
@@ -521,10 +570,11 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         Yields:
             bytes: Full content of each playlist resource.
         """
-        self._require_unencrypted("read_files")
-        for web_file in self.web_files:
-            with self._open_resource(web_file) as wf:
-                yield self._read_to_eof(wf)
+        with self._operation_session():
+            self._require_unencrypted("read_files")
+            for web_file in self.web_files:
+                with self._open_resource(web_file) as wf:
+                    yield self._read_to_eof(wf)
 
     def _prepare_download(
         self, directory, file_name, file_stem, file_suffix, temp_file, temp_directory
@@ -628,9 +678,10 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         if resolved_temp_file.exists():
             resolved_temp_file.unlink()
 
-        m3u8_file = self._write_local_playlist(resolved_temp_directory)
-        self._download_resources(resolved_temp_directory, progress_callback)
-        self._merge_resources(m3u8_file, resolved_temp_file)
+        with self._operation_session():
+            m3u8_file = self._write_local_playlist(resolved_temp_directory)
+            self._download_resources(resolved_temp_directory, progress_callback)
+            self._merge_resources(m3u8_file, resolved_temp_file)
 
         shutil.move(resolved_temp_file, self.file_path)
 
@@ -667,9 +718,10 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         Returns False for empty or invalid playlists and 4xx client errors;
         connection, timeout, and other failures propagate.
         """
-        try:
-            web_file = self.web_files[0]
-            with self._resource_cookie_scope(web_file):
-                return web_file.exists()
-        except (IndexError, HlsFileError, WebFileClientError):
-            return False
+        with self._operation_session():
+            try:
+                web_file = self.web_files[0]
+                with self._resource_cookie_scope(web_file):
+                    return web_file.exists()
+            except (IndexError, HlsFileError, WebFileClientError):
+                return False

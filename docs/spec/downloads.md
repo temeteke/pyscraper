@@ -13,6 +13,8 @@ also requires an `ffmpeg` executable on `PATH`.
 result to the final `file_path` only once the transfer completes. The move uses
 `shutil.move`: a rename on the same filesystem, and copy + delete across
 filesystems (a failed cross-filesystem copy can leave a partial output file).
+URL-derived basenames that are empty, `.`, `..`, or contain control characters
+fall back to `download` for `WebFile` (`video` for `HlsFile`).
 `download()` creates the output directory when needed and returns the final
 `file_path`, including when the file already exists. Response-derived names
 (`Content-Disposition` and `Content-Type` suffix fallback) are resolved after
@@ -20,8 +22,10 @@ opening the response and retained as the instance's resolved file name so
 returned paths, repeated downloads, and `unlink()` stay consistent.
 
 Both classes accept `headers`, `cookies`, `session`, `timeout`, `directory`,
-`file_name`, `file_stem`, `file_suffix`, and `exception_translator`. `HlsFile`
-passes those transport settings to playlist, segment, and key requests.
+`file_name`, `file_stem`, `file_suffix`, and `exception_translator`. Prefer
+keyword arguments: `WebFile` positions `timeout` before `directory`, while
+`HlsFile` positions `directory` before `timeout`. `HlsFile` passes those
+transport settings to playlist, segment, and key requests.
 
 ## Temporary paths
 

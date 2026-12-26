@@ -15,7 +15,7 @@ from pyscraper.cookies.http_headers import mark_cookie_attributes
 from pyscraper.cookies.model import CookieInput
 from pyscraper.errors import PyscraperError
 from pyscraper.requests import RequestsMixin
-from pyscraper.utils import URLComparisonMixin, get_file_name_from_url
+from pyscraper.utils import URLComparisonMixin, safe_file_name_from_url
 
 logger = logging.getLogger(__name__)
 
@@ -253,7 +253,7 @@ class WebFileSeekError(WebFileError):
 
 class WebFileMixin(URLComparisonMixin):
     def get_file_name(self):
-        return get_file_name_from_url(self.url)
+        return safe_file_name_from_url(self.url, "download")
 
     def _apply_naming(self, directory, file_name, file_stem, file_suffix):
         self.directory = directory
@@ -277,12 +277,11 @@ class WebFileMixin(URLComparisonMixin):
 
     @property
     def file_stem(self):
+        if file_name := getattr(self, "_file_name", None):
+            return Path(file_name).stem
         if file_stem := getattr(self, "_file_stem", None):
             return file_stem
-        elif file_name := getattr(self, "_file_name", None):
-            return Path(file_name).stem
-        else:
-            return Path(self.get_file_name()).stem
+        return Path(self.get_file_name()).stem
 
     @file_stem.setter
     def file_stem(self, file_stem):
@@ -291,12 +290,11 @@ class WebFileMixin(URLComparisonMixin):
 
     @property
     def file_suffix(self):
+        if file_name := getattr(self, "_file_name", None):
+            return Path(file_name).suffix
         if file_suffix := getattr(self, "_file_suffix", None):
             return file_suffix
-        elif file_name := getattr(self, "_file_name", None):
-            return Path(file_name).suffix
-        else:
-            return Path(self.get_file_name()).suffix
+        return Path(self.get_file_name()).suffix
 
     @file_suffix.setter
     def file_suffix(self, file_suffix):
@@ -456,10 +454,10 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
 
     @property
     def file_suffix(self):
-        if file_suffix := getattr(self, "_file_suffix", None):
-            return file_suffix
         if file_name := getattr(self, "_file_name", None):
             return Path(file_name).suffix
+        if file_suffix := getattr(self, "_file_suffix", None):
+            return file_suffix
         # Prioritize URL extension if present
         if url_suffix := Path(self.get_file_name()).suffix:
             return url_suffix
@@ -605,7 +603,10 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
             raise WebFileError("Response is not opened.")
 
         # check the server supports range requests
-        if self.response.headers.get("Accept-Ranges") != "bytes":
+        accept_ranges = self.response.headers.get("Accept-Ranges") or ""
+        if "bytes" not in {
+            token.strip().lower() for token in accept_ranges.split(",") if token.strip()
+        }:
             raise WebFileSeekError("Server does not support range requests.")
 
         # check if offset is within range

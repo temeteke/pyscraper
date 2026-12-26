@@ -55,6 +55,14 @@ def _get_set_cookie_headers(response):
                 return list(values)
         if hasattr(headers, "get"):
             value = headers.get("Set-Cookie")
+            if value is None and hasattr(headers, "items"):
+                try:
+                    for key, candidate in headers.items():
+                        if str(key).lower() == "set-cookie":
+                            value = candidate
+                            break
+                except Exception:
+                    value = None
             if isinstance(value, str) and value:
                 return re.split(r",\s*(?=[^;,=]+=)", value)
             if isinstance(value, (list, tuple)):
