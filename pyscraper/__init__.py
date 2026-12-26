@@ -41,7 +41,6 @@ from .webfile import WebFileConnectionError as WebFileConnectionError
 from .webfile import WebFileError as WebFileError
 from .webfile import WebFileSeekError as WebFileSeekError
 from .webfile import WebFileServerError as WebFileServerError
-from .webfile import WebFileTimeoutError as WebFileTimeoutError
 from .webpage import WebPageBrowserError as WebPageBrowserError
 from .webpage import WebPageClickInterceptedError as WebPageClickInterceptedError
 from .webpage import WebPageConnectionError as WebPageConnectionError
@@ -113,7 +112,6 @@ _CORE_EXPORTS = [
     "WebFile",
     "WebFileError",
     "WebFileConnectionError",
-    "WebFileTimeoutError",
     "WebFileClientError",
     "WebFileServerError",
     "WebFileSeekError",

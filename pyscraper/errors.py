@@ -8,7 +8,7 @@ class PyscraperError(Exception):
     Attributes:
         status_code: HTTP status code when the failure originates from an
             HTTP response (e.g. 403/404/5xx), otherwise None (e.g. browser
-            interaction failures, connection errors, timeouts). No automatic
+            interaction failures, connection errors including timeouts). No automatic
             transient/permanent classification is performed.
     """
 

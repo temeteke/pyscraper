@@ -19,28 +19,31 @@ public boundary (`open`, `click`, `wait`, navigation, scripts,
 `url`, and `dump`):
 `NoSuchElement` / `Timeout` where applicable, click interception and stale
 references (Selenium), and anything else as `WebPageBrowserError`. Playwright
-`TimeoutError` maps to `WebPageTimeoutError` by type, never by message. Callers
-catch `WebPageError` without naming Selenium or Playwright exceptions. The
-original cause is preserved via `__cause__` and the message is kept
-(`raise X(e) from e`).
+`TimeoutError` maps to `WebPageTimeoutError` by type, never by message.
+`WebPageTimeoutError` is reserved for browser interaction timeouts (`wait()` /
+`click()` and related operations), not HTTP request timeouts. Callers catch
+`WebPageError` without naming Selenium or Playwright exceptions. The original
+cause is preserved via `__cause__` and the message is kept (`raise X(e) from e`).
 
 ## HTTP page backends
 
-HTTP backends translate connection failures into `WebPageConnectionError`
-(`WebPageRequests`, `WebPageCurlCffi`, `WebPageCurl`) without changing success
-semantics: the HTTP page backends still have no `raise_for_status`, so non-2xx
-responses remain successful fetches. Invalid URLs and redirect loops are
-wrapped too, so no `except ValueError` is needed for fetch failures.
-`WebPageCurlCffi` maps curl_cffi connection/proxy failures to
-`WebPageConnectionError`, timeouts to `WebPageTimeoutError`, and other request
-failures to `WebPageError`. Curl decode failures surface as `WebPageError`.
+HTTP backends translate connection failures, including request timeouts, into
+`WebPageConnectionError` (`WebPageRequests`, `WebPageCurlCffi`, `WebPageCurl`)
+without changing success semantics: the HTTP page backends still have no
+`raise_for_status`, so non-2xx responses remain successful fetches. Invalid
+URLs and redirect loops are wrapped too, so no `except ValueError` is needed
+for fetch failures. `WebPageCurlCffi` maps curl_cffi connection/proxy/timeout
+failures to `WebPageConnectionError` and other request failures to
+`WebPageError`. Curl decode failures surface as `WebPageError`. Timeout causes
+remain available through `__cause__`.
 
 ## WebFile
 
 `WebFile` maps `requests` / `urllib3` failures to `WebFileConnectionError`
-(connection, protocol, and proxy failures), `WebFileTimeoutError`
-(timeouts), `WebFileClientError` / `WebFileServerError` (HTTP status errors
-with `status_code`), and `WebFileError` for other request or read failures.
+(connection, timeout, protocol, and proxy failures), `WebFileClientError` /
+`WebFileServerError` (HTTP status errors with `status_code`), and
+`WebFileError` for other request or read failures. Timeout causes remain
+available through `__cause__`.
 `WebFileSeekError` is raised when range requests are unsupported, the total
 size is unknown, or the offset is negative or out of range. Calling `seek()`
 before the response is open raises `WebFileError`.
@@ -75,8 +78,8 @@ contract. They are reachability checks, not validity checks. `WebFile.exists()`
 ## Status codes
 
 HTTP-origin failures carry `status_code` on the exception (client and server
-errors). Non-HTTP failures (browser interaction, connection errors, timeouts,
-HLS-level errors) leave it as `None`.
+errors). Non-HTTP failures (browser interaction, connection errors including
+timeouts, HLS-level errors) leave it as `None`.
 
 ## Deliberately not wrapped
 

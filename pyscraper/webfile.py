@@ -194,11 +194,11 @@ class WebFileError(PyscraperError):
 
 
 class WebFileConnectionError(WebFileError):
-    """A connection-level failure while requesting or reading a file."""
+    """A connection-level failure while requesting or reading a file.
 
-
-class WebFileTimeoutError(WebFileError):
-    """A request or read timed out."""
+    Request and read timeouts are included; the original exception is
+    preserved as ``__cause__``.
+    """
 
 
 class WebFileClientError(WebFileError):
@@ -463,10 +463,8 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         try:
             self.response = self.session.get(self.request_url, **self._open_request_kwargs())
         except Exception as e:
-            if isinstance(e, requests.exceptions.ConnectionError):
+            if isinstance(e, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)):
                 translated = WebFileConnectionError(e)
-            elif isinstance(e, requests.exceptions.Timeout):
-                translated = WebFileTimeoutError(e)
             elif isinstance(e, requests.exceptions.RequestException):
                 translated = WebFileError(e)
             else:
@@ -523,11 +521,10 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
     def read(self, size=None):
         """Read and return contents.
 
-        urllib3 residue is translated by category: connection setup and
-        mid-stream protocol failures become ``WebFileConnectionError``,
-        timeouts become ``WebFileTimeoutError``, and other urllib3 errors
-        (response decoding, response-format misuse, pool state) become the
-        base ``WebFileError``. Exceptions outside the
+        urllib3 residue is translated by category: connection setup, timeout,
+        and mid-stream protocol failures become ``WebFileConnectionError``,
+        and other urllib3 errors (response decoding, response-format misuse,
+        pool state) become the base ``WebFileError``. Exceptions outside the
         ``urllib3.exceptions.HTTPError`` hierarchy propagate unchanged.
         """
         if self.response is None:
@@ -540,10 +537,10 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
             # (and is a ValueError), not a broken connection.
             raise self._translate_exception(e, WebFileError(e)) from e
         except (
-            # Also covers NameResolutionError. Checked before TimeoutError
-            # because NewConnectionError is itself a TimeoutError (via
-            # ConnectTimeoutError).
+            # Also covers NameResolutionError; NewConnectionError is a
+            # TimeoutError via ConnectTimeoutError.
             urllib3.exceptions.NewConnectionError,
+            urllib3.exceptions.TimeoutError,
             urllib3.exceptions.ProtocolError,
             urllib3.exceptions.MaxRetryError,
             urllib3.exceptions.SSLError,
@@ -552,8 +549,6 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
             urllib3.exceptions.InvalidChunkLength,
         ) as e:
             raise self._translate_exception(e, WebFileConnectionError(e)) from e
-        except urllib3.exceptions.TimeoutError as e:
-            raise self._translate_exception(e, WebFileTimeoutError(e)) from e
         except urllib3.exceptions.HTTPError as e:
             # DecodeError, PoolError, LocationValueError, generic HTTPError...
             raise self._translate_exception(e, WebFileError(e)) from e

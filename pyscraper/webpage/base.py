@@ -177,7 +177,7 @@ class WebPageError(PyscraperError):
 
 
 class WebPageTimeoutError(WebPageError):
-    """A wait for an element or a clickable state timed out."""
+    """A browser wait for an element or a clickable state timed out."""
 
 
 class WebPageNoSuchElementError(WebPageError):
@@ -197,9 +197,10 @@ class WebPageBrowserError(WebPageError):
 
 
 class WebPageConnectionError(WebPageError):
-    """A connection-level failure while fetching a page.
+    """A connection-level failure while fetching a page, including timeouts.
 
-    ``status_code`` is None: no HTTP response was received.
+    ``status_code`` is None: no HTTP response was received. The original
+    exception (for example a request timeout) is preserved as ``__cause__``.
     """
 
 

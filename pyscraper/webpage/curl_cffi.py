@@ -6,7 +6,6 @@ from pyscraper.webpage.base import (
     WebPage,
     WebPageConnectionError,
     WebPageError,
-    WebPageTimeoutError,
 )
 from pyscraper.webpage.http import WebPageHTTPMixin
 
@@ -88,13 +87,11 @@ class WebPageCurlCffi(WebPageHTTPMixin, HTTPSessionMixin, WebPage):
 
     def _translate_request_exception(self, exc):
         exceptions = curl_requests.exceptions
-        if isinstance(exc, exceptions.ConnectionError):
+        if isinstance(exc, (exceptions.ConnectionError, exceptions.Timeout)):
             return WebPageConnectionError(exc)
         proxy_error = getattr(exceptions, "ProxyError", None)
         if proxy_error is not None and isinstance(exc, proxy_error):
             return WebPageConnectionError(exc)
-        if isinstance(exc, exceptions.Timeout):
-            return WebPageTimeoutError(exc)
         curl_error = getattr(exceptions, "CurlError", None)
         if curl_error is not None and isinstance(exc, curl_error):
             return WebPageError(exc)

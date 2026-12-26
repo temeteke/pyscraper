@@ -15,7 +15,6 @@ from pyscraper import (
     WebFileError,
     WebFileSeekError,
     WebFileServerError,
-    WebFileTimeoutError,
 )
 from pyscraper.webpage import (
     WebPageBrowserError,
@@ -245,14 +244,24 @@ class TestStatusCode:
                 pass
         assert exc.value.status_code is None
 
-    def test_timeout_error_has_no_status_code(self, mocker):
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            requests.exceptions.Timeout("timed out"),
+            requests.exceptions.ConnectTimeout("connect timed out"),
+            requests.exceptions.ReadTimeout("read timed out"),
+        ],
+        ids=["timeout", "connect-timeout", "read-timeout"],
+    )
+    def test_timeout_is_connection_error_without_status_code(self, mocker, failure):
         session = mocker.Mock()
         session.headers = {}
         session.cookies = {}
-        session.get.side_effect = requests.exceptions.Timeout("timed out")
-        with pytest.raises(WebFileTimeoutError) as exc:
+        session.get.side_effect = failure
+        with pytest.raises(WebFileConnectionError) as exc:
             with WebFile("https://example.com/file", session=session):
                 pass
+        assert exc.value.__cause__ is failure
         assert exc.value.status_code is None
 
     def test_request_residue_wraps_as_webfile_error(self, mocker):
@@ -302,10 +311,10 @@ class TestWebFileReadErrors:
         [
             (
                 lambda: urllib3.exceptions.ReadTimeoutError(None, "/", "Read timed out."),
-                WebFileTimeoutError,
+                WebFileConnectionError,
             ),
-            (lambda: urllib3.exceptions.TimeoutError("timed out"), WebFileTimeoutError),
-            (lambda: urllib3.exceptions.ConnectTimeoutError(), WebFileTimeoutError),
+            (lambda: urllib3.exceptions.TimeoutError("timed out"), WebFileConnectionError),
+            (lambda: urllib3.exceptions.ConnectTimeoutError(), WebFileConnectionError),
             (
                 lambda: urllib3.exceptions.NewConnectionError(None, "refused"),
                 WebFileConnectionError,
@@ -741,11 +750,20 @@ class TestRequestsCurlTranslation:
         ("failure", "expected"),
         [
             (requests.exceptions.ConnectionError("dns"), WebPageConnectionError),
-            (requests.exceptions.Timeout("slow"), WebPageTimeoutError),
+            (requests.exceptions.Timeout("slow"), WebPageConnectionError),
+            (requests.exceptions.ConnectTimeout("slow"), WebPageConnectionError),
+            (requests.exceptions.ReadTimeout("slow"), WebPageConnectionError),
             (requests.exceptions.TooManyRedirects("loop"), WebPageError),
             (requests.exceptions.InvalidURL("bad"), WebPageError),
         ],
-        ids=["connection", "timeout", "redirects", "invalid-url"],
+        ids=[
+            "connection",
+            "timeout",
+            "connect-timeout",
+            "read-timeout",
+            "redirects",
+            "invalid-url",
+        ],
     )
     def test_requests_open_response(self, mocker, failure, expected):
         session = mocker.Mock()

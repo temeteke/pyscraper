@@ -6,7 +6,6 @@ from pyscraper.webpage.base import (
     WebPage,
     WebPageConnectionError,
     WebPageError,
-    WebPageTimeoutError,
 )
 from pyscraper.webpage.http import WebPageHTTPMixin
 
@@ -16,10 +15,8 @@ class WebPageRequests(WebPageHTTPMixin, RequestsMixin, WebPage):
         return self.session.get(self.request_url, timeout=self.timeout)
 
     def _translate_request_exception(self, exc):
-        if isinstance(exc, requests.exceptions.ConnectionError):
+        if isinstance(exc, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)):
             return WebPageConnectionError(exc)
-        if isinstance(exc, requests.exceptions.Timeout):
-            return WebPageTimeoutError(exc)
         if isinstance(exc, requests.exceptions.RequestException):
             return WebPageError(exc)
         return None

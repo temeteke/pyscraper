@@ -18,7 +18,6 @@ try:
         WebPageConnectionError,
         WebPageCurlCffi,
         WebPageError,
-        WebPageTimeoutError,
     )
 except ImportError as exc:
     cause = exc.__cause__
@@ -44,6 +43,10 @@ class FakeConnectionError(FakeRequestException):
 
 
 class FakeTimeout(FakeRequestException):
+    pass
+
+
+class FakeConnectTimeout(FakeTimeout, FakeConnectionError):
     pass
 
 
@@ -481,11 +484,12 @@ def test_response_cookies_capture_attributes_and_deletions(fake_curl_cffi):
     ("failure_factory", "expected"),
     [
         (FakeConnectionError, WebPageConnectionError),
-        (FakeTimeout, WebPageTimeoutError),
+        (FakeTimeout, WebPageConnectionError),
+        (FakeConnectTimeout, WebPageConnectionError),
         (FakeProxyError, WebPageConnectionError),
         (FakeRequestException, WebPageError),
     ],
-    ids=["connection", "timeout", "proxy", "request"],
+    ids=["connection", "timeout", "connect-timeout", "proxy", "request"],
 )
 def test_exception_translation_and_owned_session_cleanup(
     fake_curl_cffi, failure_factory, expected

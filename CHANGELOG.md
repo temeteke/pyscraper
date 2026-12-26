@@ -30,6 +30,10 @@ tag.
 
 ### Changed
 
+- Simplified transport errors: HTTP/page/download request and read timeouts now
+  surface as `WebPageConnectionError` / `WebFileConnectionError` (with the
+  timeout preserved as `__cause__`); `WebPageTimeoutError` is reserved for
+  browser interaction timeouts, and `WebFileTimeoutError` was removed.
 - Simplified page/file contracts: assigning `WebPage.url` while open raises
   `WebPageError` instead of implicitly refetching, `headers` always returns a
   detached copy, borrowed `session=` objects survive `close()` and are reused,
