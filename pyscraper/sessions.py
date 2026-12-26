@@ -2,23 +2,10 @@
 
 from __future__ import annotations
 
-import importlib
 from types import MethodType
 
 from pyscraper.cookies.http_headers import sync_response_cookies
 from pyscraper.cookies.requests_adapter import _apply_host_only_cookie_policy
-
-_CURL_CFFI_INSTALL_HINT = (
-    "curl_cffi support requires the optional 'curl-cffi' extra. "
-    'Install it with: pip install "pyscraper[curl-cffi]"'
-)
-
-
-def _load_curl_cffi_requests():
-    try:
-        return importlib.import_module("curl_cffi.requests")
-    except ImportError as exc:
-        raise ImportError(_CURL_CFFI_INSTALL_HINT) from exc
 
 
 def _requests_keep_cookie_header(session, request):
@@ -194,7 +181,8 @@ def create_curl_cffi_session(
     :func:`sync_response_cookies` explicitly if response attribute metadata is
     needed for direct session usage.
     """
-    curl_requests = _load_curl_cffi_requests()
+    from pyscraper.webpage_curl_cffi import curl_requests
+
     if session_class is None:
         session_class = curl_requests.Session
     if impersonate is not None:

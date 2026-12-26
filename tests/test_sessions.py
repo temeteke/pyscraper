@@ -519,6 +519,9 @@ class _FakeCurlResponse:
 
 class _FakeCurlSession:
     def __init__(self, **kwargs):
+        from http.cookiejar import CookieJar as HttpCookieJar
+
+        self.cookies = HttpCookieJar()
         self.headers = {}
         self.init_kwargs = kwargs
         self.closed = False
@@ -529,6 +532,10 @@ class _FakeCurlSession:
 
 @pytest.fixture
 def fake_curl(monkeypatch):
+    import importlib
+
+    import pyscraper
+
     module = SimpleNamespace()
     module.Session = _FakeCurlSession
     module.exceptions = SimpleNamespace(
@@ -537,9 +544,21 @@ def fake_curl(monkeypatch):
         Timeout=TimeoutError,
         TooManyRedirects=RuntimeError,
     )
+    module_name = "pyscraper.webpage_curl_cffi"
+    had_module = module_name in sys.modules
+    had_package_attr = "webpage_curl_cffi" in pyscraper.__dict__
+    original_package_attr = pyscraper.__dict__.get("webpage_curl_cffi")
     monkeypatch.setitem(sys.modules, "curl_cffi", SimpleNamespace(requests=module))
     monkeypatch.setitem(sys.modules, "curl_cffi.requests", module)
-    return module
+    webpage_module = importlib.import_module(module_name)
+    monkeypatch.setattr(webpage_module, "curl_requests", module)
+    yield module
+    if not had_module:
+        sys.modules.pop(module_name, None)
+    if had_package_attr:
+        pyscraper.__dict__["webpage_curl_cffi"] = original_package_attr
+    else:
+        pyscraper.__dict__.pop("webpage_curl_cffi", None)
 
 
 def test_adopt_cookie_policy_rejects_domainless_cookies():
@@ -549,40 +568,12 @@ def test_adopt_cookie_policy_rejects_domainless_cookies():
         adopt_cookie_policy(session)
 
 
-def test_session_factories_apply_cookies_with_url():
+def test_session_factories_apply_cookies_with_url(fake_curl):
     session = create_requests_session(cookies={"a": "1"}, url="https://example.com/")
     cookie = next(iter(session.cookies))
     assert cookie.domain == "example.com"
 
-    class Cookie:
-        def __init__(self, name, value):
-            self.name = name
-            self.value = value
-
-    class FakeCurlSession:
-        def __init__(self, **kwargs):
-            from http.cookiejar import CookieJar as HttpCookieJar
-
-            self.cookies = HttpCookieJar()
-            self.headers = {}
-            self.init_kwargs = kwargs
-
-    # Reuse the fake curl module fixture shape by monkeypatching in-place below.
-    import sys
-    from types import SimpleNamespace
-
-    module = SimpleNamespace(Session=FakeCurlSession, exceptions=SimpleNamespace())
-    old = {k: sys.modules.get(k) for k in ("curl_cffi", "curl_cffi.requests")}
-    sys.modules["curl_cffi"] = SimpleNamespace(requests=module)
-    sys.modules["curl_cffi.requests"] = module
-    try:
-        curl_session = create_curl_cffi_session(cookies={"b": "2"}, url="http://example.org/")
-    finally:
-        for key, value in old.items():
-            if value is None:
-                sys.modules.pop(key, None)
-            else:
-                sys.modules[key] = value
+    curl_session = create_curl_cffi_session(cookies={"b": "2"}, url="http://example.org/")
     assert {cookie.name for cookie in curl_session.cookies} == {"b"}
 
 

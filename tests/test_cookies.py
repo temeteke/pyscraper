@@ -1278,9 +1278,8 @@ def test_curl_cffi_backend_does_not_import_requests():
     import ast
     from pathlib import Path
 
-    import pyscraper.webpage_curl_cffi as backend
-
-    tree = ast.parse(Path(backend.__file__).read_text())
+    backend = Path(__file__).resolve().parents[1] / "pyscraper" / "webpage_curl_cffi.py"
+    tree = ast.parse(backend.read_text())
     imported_modules = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):

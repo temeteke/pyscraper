@@ -89,9 +89,9 @@ editing and tests, not stack management.
   Console pins live in `setup.cfg` (`console` extra) and both
   session-manager Dockerfiles (`ARG FASTAPI_VERSION` /
   `ARG UVICORN_VERSION`); keep them in sync (no pin test exists, so
-  update all three together). `.github/workflows/tests.yml` installs
-  `.[console]`, so it picks the `setup.cfg` pins up without its own
-  literals. Note: `httpx` is test-only and lives in `setup.cfg` alone
+  update all three together). `.github/workflows/tests.yml` installs the
+  full test extras (including `console`), so it picks the `setup.cfg` pins up
+  without its own literals. Note: `httpx` is test-only and lives in `setup.cfg` alone
   (not shipped in images).
 
 ## Before committing
@@ -121,12 +121,14 @@ Workflow actions in `.github/workflows/` are pinned to full commit SHAs with a
 `# vX.Y.Z` comment; `.github/dependabot.yml` refreshes them weekly. Never
 replace a SHA pin with a floating tag.
 
-Runtime dependencies live in `setup.cfg` (`install_requires` and the `console`
-extra), which Dependabot's pip ecosystem does not parse, so Python bumps are
-manual. `playwright`, `fastapi`, `uvicorn`, and `websockets` are pinned in
-several files (or, for `websockets`, capped because the Hub uses the legacy
-API) and must always be bumped everywhere in one change. Pre-commit hook
-revisions in `.pre-commit-config.yaml` are refreshed weekly by Dependabot.
+Runtime dependencies live in `setup.cfg` (`install_requires` plus the
+`selenium`, `playwright`, `curl-cffi`, and `console` extras), which Dependabot's
+pip ecosystem does not parse, so Python bumps are manual. `playwright`,
+`fastapi`, `uvicorn`, and `websockets` are pinned in several files (or, for
+`websockets`, capped because the Hub uses the legacy API) and must always be
+bumped everywhere in one change. Playwright client versions are pinned in the
+`setup.cfg` `[playwright]` extra and the Playwright Dockerfiles. Pre-commit
+hook revisions in `.pre-commit-config.yaml` are refreshed weekly by Dependabot.
 
 Selenium Grid image tags are pinned in
 `charts/pyscraper/values.yaml` (`images.selenium.hub`, `.chrome`, and

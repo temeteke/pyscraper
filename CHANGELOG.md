@@ -29,6 +29,10 @@ tag.
 
 ### Changed
 
+- Moved Selenium and Playwright out of core `install_requires` into optional
+  extras `[selenium]` and `[playwright]`; top-level backend exports are loaded
+  lazily and missing extras raise install hints. `pip install pyscraper` no
+  longer installs browser backends; HTTP, file, and HLS features remain core.
 - The canonical `Cookie` model now always has a domain scope; the legacy
   unscoped "send everywhere" cookie state and its helpers were removed. Plain
   mapping cookies are accepted at API boundaries and bound to the request URL

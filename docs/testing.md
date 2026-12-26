@@ -69,6 +69,30 @@ Covered components (exact counts vary over time; see above):
 - Utils (CachedGenerator, LazyList)
 - WebPage / WebPageRequests / WebPageCurlCffi (fake curl_cffi module) / WebPagePlaywright (HTML, XPath, encoding, proxy)
 
+### Optional browser extras
+
+Selenium, Playwright, and curl_cffi are optional extras. The full unit suite
+(which collects all backend tests) needs all three:
+
+```bash
+pip install -e ".[console,selenium,playwright,curl-cffi]"
+```
+
+To verify a single extra or the no-extra import behavior, run:
+
+```bash
+pytest tests/test_optional_extras.py -v
+```
+
+CI runs this test file in a matrix for `.[console]`, `.[console,selenium]`,
+`.[console,playwright]`, `.[console,curl-cffi]`, and
+`.[console,selenium,playwright]`, alongside core HTTP/cookie tests. When the
+matching extra is installed, the Selenium lane also runs
+`tests/test_cookies_backends.py`, the Playwright lane runs
+`tests/test_webpage_playwright.py`, and the curl-cffi lane runs
+`tests/test_webpage_curl_cffi.py` unit tests. `tests/test_optional_extras.py` simulates
+missing modules via subprocess import blocking and checks the install hints.
+
 ### Tool-dependent tests
 
 The console image tests (`tests/test_console.py`) exercise the real
@@ -121,7 +145,7 @@ pytest tests/ -m "" -v
 ### Test Coverage (integration)
 
 - WebFile HTTP (real httpbin.org, range, redirect, timeout, Content-Type) — `tests/test_webfile.py::TestWebFileIntegration`
-- WebPageCurlCffi (optional `curl-cffi` extra; local server for cookie policy, redirects, attribute capture, impersonation) — `tests/test_webpage_curl_cffi.py` integration tests (skipped when `curl_cffi` is not installed)
+- WebPageCurlCffi (optional `curl-cffi` extra; local server for cookie policy, redirects, attribute capture, impersonation) — `tests/test_webpage_curl_cffi.py` unit/integration tests (module skipped when `curl_cffi` is not installed)
 - WebPageCurl (real curl execution, HTML/XPath) — `tests/test_webpage.py::TestWebPageCurl` (may fail in restricted networks)
 - Selenium (Firefox/Chrome, WebDriver, JS, DOM) — `tests/test_webpage.py::TestWebPageSeleniumFirefox`, `TestWebPageSeleniumChrome`
 - Playwright (Chromium/Firefox/WebKit remote via Hub, storage_state round-trip) — `tests/test_webpage_playwright.py::TestWebPagePlaywrightIntegration`
@@ -135,6 +159,9 @@ ping temeteke.github.io
 
 # Optional curl_cffi backend tests
 pip install -e ".[curl-cffi]"
+
+# Browser backend tests
+pip install -e ".[selenium,playwright]"
 
 # Curl command
 curl --version

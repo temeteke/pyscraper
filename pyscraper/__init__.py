@@ -1,65 +1,92 @@
+import importlib
 from importlib.metadata import PackageNotFoundError, version
+from importlib.util import find_spec
 
-from .constants import HEADERS
+from .constants import HEADERS as HEADERS
 from .cookies import (
-    Cookie,
-    CookieJar,
-    CookieStore,
-    ResponseCookie,
-    mark_cookie_attributes,
-    parse_response_cookies,
-    sync_response_cookies,
+    Cookie as Cookie,
 )
-from .cookies.session_store import UnsupportedCookieSessionError, apply_cookie_jar
-from .errors import PyscraperError
-from .hlsfile import HlsFile, HlsFileError
-from .requests import PyscraperRequestsSession
-from .sessions import (
-    adopt_cookie_policy,
-    create_curl_cffi_session,
-    create_requests_session,
+from .cookies import (
+    CookieJar as CookieJar,
 )
-from .webfile import (
-    WebFile,
-    WebFileClientError,
-    WebFileConnectionError,
-    WebFileError,
-    WebFileSeekError,
-    WebFileServerError,
-    WebFileTimeoutError,
+from .cookies import (
+    CookieStore as CookieStore,
 )
-from .webpage import (
-    WebPageBrowserError,
-    WebPageClickInterceptedError,
-    WebPageConnectionError,
-    WebPageError,
-    WebPageNoSuchElementError,
-    WebPageStaleElementReferenceError,
-    WebPageTimeoutError,
+from .cookies import (
+    ResponseCookie as ResponseCookie,
 )
-from .webpage_curl import WebPageCurl
-from .webpage_curl_cffi import WebPageCurlCffi
-from .webpage_playwright import (
-    CaptureSession,
-    RequestEntry,
-    WebPagePlaywrightChromium,
-    WebPagePlaywrightFirefox,
-    WebPagePlaywrightWebKit,
+from .cookies import (
+    mark_cookie_attributes as mark_cookie_attributes,
 )
-from .webpage_requests import WebPageRequests
-from .webpage_selenium import (
-    WebPageSeleniumChrome,
-    WebPageSeleniumFirefox,
+from .cookies import (
+    parse_response_cookies as parse_response_cookies,
 )
+from .cookies import (
+    sync_response_cookies as sync_response_cookies,
+)
+from .cookies.session_store import (
+    UnsupportedCookieSessionError as UnsupportedCookieSessionError,
+)
+from .cookies.session_store import (
+    apply_cookie_jar as apply_cookie_jar,
+)
+from .errors import PyscraperError as PyscraperError
+from .hlsfile import HlsFile as HlsFile
+from .hlsfile import HlsFileError as HlsFileError
+from .requests import PyscraperRequestsSession as PyscraperRequestsSession
+from .sessions import adopt_cookie_policy as adopt_cookie_policy
+from .sessions import create_curl_cffi_session as create_curl_cffi_session
+from .sessions import create_requests_session as create_requests_session
+from .webfile import WebFile as WebFile
+from .webfile import WebFileClientError as WebFileClientError
+from .webfile import WebFileConnectionError as WebFileConnectionError
+from .webfile import WebFileError as WebFileError
+from .webfile import WebFileSeekError as WebFileSeekError
+from .webfile import WebFileServerError as WebFileServerError
+from .webfile import WebFileTimeoutError as WebFileTimeoutError
+from .webpage import WebPageBrowserError as WebPageBrowserError
+from .webpage import WebPageClickInterceptedError as WebPageClickInterceptedError
+from .webpage import WebPageConnectionError as WebPageConnectionError
+from .webpage import WebPageError as WebPageError
+from .webpage import WebPageNoSuchElementError as WebPageNoSuchElementError
+from .webpage import WebPageStaleElementReferenceError as WebPageStaleElementReferenceError
+from .webpage import WebPageTimeoutError as WebPageTimeoutError
+from .webpage_curl import WebPageCurl as WebPageCurl
+from .webpage_requests import WebPageRequests as WebPageRequests
+
+_LAZY_BACKENDS = {
+    "CaptureSession": (".webpage_playwright", "CaptureSession"),
+    "RequestEntry": (".webpage_playwright", "RequestEntry"),
+    "WebPageCurlCffi": (".webpage_curl_cffi", "WebPageCurlCffi"),
+    "WebPagePlaywrightChromium": (".webpage_playwright", "WebPagePlaywrightChromium"),
+    "WebPagePlaywrightFirefox": (".webpage_playwright", "WebPagePlaywrightFirefox"),
+    "WebPagePlaywrightWebKit": (".webpage_playwright", "WebPagePlaywrightWebKit"),
+    "WebPageSeleniumChrome": (".webpage_selenium", "WebPageSeleniumChrome"),
+    "WebPageSeleniumFirefox": (".webpage_selenium", "WebPageSeleniumFirefox"),
+}
+
+
+def __getattr__(name):
+    target = _LAZY_BACKENDS.get(name)
+    if target is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module_name, attr_name = target
+    module = importlib.import_module(module_name, __name__)
+    value = getattr(module, attr_name)
+    globals()[name] = value
+    return value
+
+
+def __dir__():
+    return sorted(set(globals()) | set(__all__))
+
 
 try:
     __version__ = version("pyscraper")
 except PackageNotFoundError:
     __version__ = "unknown"
 
-__all__ = [
-    "CaptureSession",
-    "RequestEntry",
+_CORE_EXPORTS = [
     "Cookie",
     "CookieJar",
     "CookieStore",
@@ -74,13 +101,7 @@ __all__ = [
     "create_requests_session",
     "create_curl_cffi_session",
     "WebPageRequests",
-    "WebPageSeleniumFirefox",
-    "WebPageSeleniumChrome",
     "WebPageCurl",
-    "WebPageCurlCffi",
-    "WebPagePlaywrightChromium",
-    "WebPagePlaywrightFirefox",
-    "WebPagePlaywrightWebKit",
     "WebPageError",
     "WebPageTimeoutError",
     "WebPageNoSuchElementError",
@@ -100,4 +121,34 @@ __all__ = [
     "HlsFileError",
     "HEADERS",
     "__version__",
+]
+
+_OPTIONAL_EXPORTS = (
+    ("selenium", ("WebPageSeleniumFirefox", "WebPageSeleniumChrome")),
+    (
+        "playwright",
+        (
+            "CaptureSession",
+            "RequestEntry",
+            "WebPagePlaywrightChromium",
+            "WebPagePlaywrightFirefox",
+            "WebPagePlaywrightWebKit",
+        ),
+    ),
+    ("curl_cffi", ("WebPageCurlCffi",)),
+)
+
+
+def _optional_available(module_name):
+    try:
+        return find_spec(module_name) is not None
+    except (ImportError, AttributeError, ValueError):
+        return False
+
+
+__all__ = _CORE_EXPORTS + [
+    name
+    for module_name, names in _OPTIONAL_EXPORTS
+    if _optional_available(module_name)
+    for name in names
 ]

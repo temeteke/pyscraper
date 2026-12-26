@@ -1,0 +1,240 @@
+import importlib.util
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+_BLOCKER = """
+import sys
+
+class _Block:
+    def __init__(self, names):
+        self.names = names
+
+    def find_spec(self, fullname, path=None, target=None):
+        if any(fullname == name or fullname.startswith(name + ".") for name in self.names):
+            raise ModuleNotFoundError(f"No module named {fullname!r}", name=fullname)
+        return None
+"""
+
+
+def _run(code):
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, proc.stderr or proc.stdout
+
+
+def test_core_and_http_work_without_browser_extras():
+    _run(
+        _BLOCKER
+        + """
+sys.meta_path.insert(0, _Block(["selenium", "playwright", "curl_cffi"]))
+import pyscraper
+from pyscraper import Cookie, CookieJar, HlsFile, WebFile, WebPageRequests
+
+assert "selenium" not in sys.modules
+assert "playwright" not in sys.modules
+assert "curl_cffi" not in sys.modules
+assert "WebPageSeleniumChrome" not in pyscraper.__all__
+assert "WebPagePlaywrightChromium" not in pyscraper.__all__
+assert "WebPageCurlCffi" not in pyscraper.__all__
+
+namespace = {}
+exec("from pyscraper import *", namespace)
+assert namespace["WebPageRequests"] is WebPageRequests
+assert "WebPageSeleniumChrome" not in namespace
+assert "WebPagePlaywrightChromium" not in namespace
+assert "WebPageCurlCffi" not in namespace
+
+page = WebPageRequests("https://example.com/")
+assert page.cookies.get_dict() == {}
+assert WebFile("https://example.com/file").cookies.get_dict() == {}
+assert Cookie("a", "1", domain="example.com")
+assert CookieJar()
+
+for name, extra in (
+    ("WebPageSeleniumChrome", "selenium"),
+    ("WebPagePlaywrightChromium", "playwright"),
+    ("WebPageCurlCffi", "curl-cffi"),
+):
+    try:
+        getattr(pyscraper, name)
+    except ImportError as exc:
+        assert f"pyscraper[{extra}]" in str(exc)
+    else:
+        raise AssertionError(f"{name} should require the {extra} extra")
+"""
+    )
+
+
+def test_setup_cfg_extras_do_not_add_browser_deps_to_core():
+    import configparser
+
+    config = configparser.ConfigParser()
+    assert config.read(ROOT / "setup.cfg")
+    requirements = [
+        line.strip()
+        for line in config["options"]["install_requires"].splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    core_names = {
+        requirement.split(";")[0]
+        .split(">")[0]
+        .split("<")[0]
+        .split("=")[0]
+        .split("~")[0]
+        .strip()
+        .lower()
+        for requirement in requirements
+    }
+    assert "selenium" not in core_names
+    assert "playwright" not in core_names
+    assert "curl-cffi" not in core_names
+
+    extras = config["options.extras_require"]
+    assert extras["selenium"].strip() == "selenium"
+    assert extras["playwright"].strip().startswith("playwright==")
+    assert extras["curl-cffi"].strip().startswith("curl-cffi")
+
+
+def test_missing_selenium_reports_extra_hint():
+    _run(
+        _BLOCKER
+        + """
+sys.meta_path.insert(0, _Block(["selenium"]))
+import pyscraper
+
+for accessor in (
+    lambda: pyscraper.WebPageSeleniumChrome,
+    lambda: __import__("pyscraper.webpage_selenium"),
+):
+    try:
+        accessor()
+    except ImportError as exc:
+        assert "pyscraper[selenium]" in str(exc)
+    else:
+        raise AssertionError("expected selenium install hint")
+"""
+    )
+
+
+def test_missing_playwright_reports_extra_hint():
+    _run(
+        _BLOCKER
+        + """
+sys.meta_path.insert(0, _Block(["playwright"]))
+import pyscraper
+
+for accessor in (
+    lambda: pyscraper.WebPagePlaywrightChromium,
+    lambda: pyscraper.CaptureSession,
+    lambda: __import__("pyscraper.webpage_playwright"),
+):
+    try:
+        accessor()
+    except ImportError as exc:
+        assert "pyscraper[playwright]" in str(exc)
+    else:
+        raise AssertionError("expected playwright install hint")
+"""
+    )
+
+
+def test_missing_curl_cffi_reports_extra_hint():
+    _run(
+        _BLOCKER
+        + """
+sys.meta_path.insert(0, _Block(["curl_cffi"]))
+import pyscraper
+
+from pyscraper import create_curl_cffi_session
+
+for accessor in (
+    lambda: pyscraper.WebPageCurlCffi,
+    lambda: __import__("pyscraper.webpage_curl_cffi"),
+    lambda: create_curl_cffi_session(),
+):
+    try:
+        accessor()
+    except ImportError as exc:
+        assert "pyscraper[curl-cffi]" in str(exc)
+    else:
+        raise AssertionError("expected curl-cffi install hint")
+"""
+    )
+
+
+@pytest.mark.skipif(
+    importlib.util.find_spec("curl_cffi") is None, reason="curl-cffi extra not installed"
+)
+def test_curl_cffi_backend_imports_when_extra_installed():
+    _run(
+        """
+import pyscraper
+from pyscraper import WebPageCurlCffi
+
+assert pyscraper.WebPageCurlCffi is WebPageCurlCffi
+assert "WebPageCurlCffi" in pyscraper.__all__
+"""
+    )
+
+
+@pytest.mark.skipif(
+    importlib.util.find_spec("selenium") is None, reason="selenium extra not installed"
+)
+def test_selenium_backend_imports_when_extra_installed():
+    _run(
+        """
+import pyscraper
+from pyscraper import WebPageSeleniumChrome, WebPageSeleniumFirefox
+
+assert pyscraper.WebPageSeleniumChrome is WebPageSeleniumChrome
+assert pyscraper.WebPageSeleniumFirefox is WebPageSeleniumFirefox
+"""
+    )
+
+
+@pytest.mark.skipif(
+    importlib.util.find_spec("playwright") is None, reason="playwright extra not installed"
+)
+def test_playwright_backend_imports_when_extra_installed():
+    _run(
+        """
+import pyscraper
+from pyscraper import (
+    CaptureSession,
+    RequestEntry,
+    WebPagePlaywrightChromium,
+    WebPagePlaywrightFirefox,
+    WebPagePlaywrightWebKit,
+)
+
+assert pyscraper.WebPagePlaywrightChromium is WebPagePlaywrightChromium
+assert pyscraper.WebPagePlaywrightFirefox is WebPagePlaywrightFirefox
+assert pyscraper.WebPagePlaywrightWebKit is WebPagePlaywrightWebKit
+assert pyscraper.CaptureSession is CaptureSession
+assert pyscraper.RequestEntry is RequestEntry
+"""
+    )
+
+
+@pytest.mark.skipif(
+    importlib.util.find_spec("selenium") is None or importlib.util.find_spec("playwright") is None,
+    reason="both browser extras not installed",
+)
+def test_both_backends_import_when_both_extras_installed():
+    _run(
+        """
+from pyscraper import WebPagePlaywrightChromium, WebPageSeleniumChrome
+
+assert WebPagePlaywrightChromium.__name__ == "WebPagePlaywrightChromium"
+assert WebPageSeleniumChrome.__name__ == "WebPageSeleniumChrome"
+"""
+    )

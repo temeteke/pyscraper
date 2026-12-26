@@ -1,5 +1,5 @@
 # Playwright node (all browsers, single Dockerfile + build-arg).
-# Keep PLAYWRIGHT_VERSION in sync with setup.cfg,
+# Keep PLAYWRIGHT_VERSION in sync with the setup.cfg [playwright] extra,
 # Dockerfile.playwright-session-manager, and Dockerfile.standalone
 # (no pin test exists, so update all four together; the client
 # dependency must speak the same protocol version as the node).

@@ -5,6 +5,8 @@ For test execution strategy, see [testing.md](testing.md).
 
 ## Selenium Grid
 
+Requires the optional Selenium extra: `pip install "pyscraper[selenium]"`.
+
 `WebPageSeleniumFirefox` and `WebPageSeleniumChrome` connect to a Selenium Grid when
 `SELENIUM_FIREFOX_URL` / `SELENIUM_CHROME_URL` is set. Use the `node=`
 argument to route a session to the Grid node that hosts a persistent
@@ -83,6 +85,8 @@ Notes:
 - `capabilities` and `node` are ignored during local (non-Grid) execution.
 
 ## Playwright Hub
+
+Requires the optional Playwright extra: `pip install "pyscraper[playwright]"`.
 
 `WebPagePlaywrightChromium`, `WebPagePlaywrightFirefox`, and
 `WebPagePlaywrightWebKit` wrap Playwright. All three browsers share the

@@ -1,4 +1,3 @@
-import importlib
 import logging
 
 from pyscraper.cookies.http_headers import sync_response_cookies
@@ -14,16 +13,16 @@ from pyscraper.webpage_http import WebPageHTTPMixin
 logger = logging.getLogger(__name__)
 
 _CURL_CFFI_INSTALL_HINT = (
-    "WebPageCurlCffi requires the optional 'curl-cffi' extra. "
+    "curl_cffi support requires the optional 'curl-cffi' extra. "
     'Install it with: pip install "pyscraper[curl-cffi]"'
 )
 
-
-def _load_curl_cffi_requests():
-    try:
-        return importlib.import_module("curl_cffi.requests")
-    except ImportError as exc:
-        raise ImportError(_CURL_CFFI_INSTALL_HINT) from exc
+try:
+    import curl_cffi.requests as curl_requests
+except ImportError as exc:
+    if (exc.name or "").split(".")[0] != "curl_cffi":
+        raise
+    raise ImportError(_CURL_CFFI_INSTALL_HINT) from exc
 
 
 class WebPageCurlCffi(WebPageHTTPMixin, HTTPSessionMixin, WebPage):
@@ -44,7 +43,6 @@ class WebPageCurlCffi(WebPageHTTPMixin, HTTPSessionMixin, WebPage):
         if session is not None and impersonate is not None:
             raise ValueError("session and impersonate cannot be used together")
 
-        self._curl_requests = _load_curl_cffi_requests()
         self.impersonate = impersonate
 
         super().__init__(
@@ -62,7 +60,7 @@ class WebPageCurlCffi(WebPageHTTPMixin, HTTPSessionMixin, WebPage):
         kwargs = {}
         if self.impersonate is not None:
             kwargs["impersonate"] = self.impersonate
-        return self._curl_requests.Session(**kwargs)
+        return curl_requests.Session(**kwargs)
 
     def _should_inject_default_user_agent(self):
         return not self.impersonate and not getattr(
@@ -73,7 +71,7 @@ class WebPageCurlCffi(WebPageHTTPMixin, HTTPSessionMixin, WebPage):
         return self.session.get(self.request_url, timeout=self.timeout)
 
     def _translate_request_exception(self, exc):
-        exceptions = self._curl_requests.exceptions
+        exceptions = curl_requests.exceptions
         if isinstance(exc, exceptions.ConnectionError):
             return WebPageConnectionError(exc)
         proxy_error = getattr(exceptions, "ProxyError", None)
