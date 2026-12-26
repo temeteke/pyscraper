@@ -50,14 +50,18 @@ XPath/CSS selectors). Each backend subclasses it:
   HTTP via `requests`
 - `WebPageCurlCffi` (`WebPageHTTPMixin`, `HTTPSessionMixin`, `WebPage`) -
   optional curl_cffi backend (extra `curl-cffi`) with TLS
-  impersonation. `curl_cffi` is imported lazily so importing `pyscraper` and
-  using other backends work without the `curl-cffi` extra. The canonical jar
-  is converted into curl_cffi's cookie container (preserving host-only and
-  domain flags), and curl_cffi/libcurl handles request and redirect cookie
-  matching, redirect limits, redirect safety modes, and credential handling.
-  pyscraper only preserves response cookie attributes on cookies already
-  stored by curl_cffi/libcurl. Externally supplied sessions remain borrowed
-  transport. `session=` and `impersonate=` are mutually exclusive.
+  impersonation. `curl_cffi.requests` is loaded by the backend module with an
+  install hint, so importing `pyscraper` and using other backends work without
+  the `curl-cffi` extra. The canonical jar is converted into curl_cffi's cookie
+  container (preserving host-only and domain flags), and curl_cffi/libcurl
+  handles request and redirect cookie matching, redirect limits, redirect
+  safety modes, and credential handling. pyscraper only preserves response
+  cookie attributes on cookies already stored by curl_cffi/libcurl. Because
+  libcurl treats loopback (`localhost` / `127.0.0.1`) as a secure context,
+  `Secure` cookies may be sent over plain HTTP to loopback; non-loopback HTTP
+  requests do not receive `Secure` cookies (covered by integration tests).
+  Externally supplied sessions remain borrowed transport. `session=` and
+  `impersonate=` are mutually exclusive.
 - `WebPageCurl` (`WebPage`) - `curl` subprocess for restricted environments
 - `WebPageSelenium` (`WebPage`, abstract) - optional Selenium WebDriver
   backend (extra `selenium`) with `profile=` / `node=` / `capabilities=`

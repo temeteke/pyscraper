@@ -104,6 +104,31 @@ def test_setup_cfg_extras_do_not_add_browser_deps_to_core():
     assert extras["curl-cffi"].strip().startswith("curl-cffi")
 
 
+def test_playwright_pin_and_dockerfile_extras_are_in_sync():
+    import configparser
+    import re
+
+    config = configparser.ConfigParser()
+    assert config.read(ROOT / "setup.cfg")
+    playwright_extra = config["options.extras_require"]["playwright"]
+    match = re.search(r"playwright==([0-9]+\.[0-9]+\.[0-9]+)", playwright_extra)
+    assert match, playwright_extra
+    version = match.group(1)
+
+    for name in (
+        "Dockerfile.playwright-node",
+        "Dockerfile.playwright-session-manager",
+        "Dockerfile.standalone",
+    ):
+        text = (ROOT / name).read_text()
+        docker_version = re.search(r"ARG PLAYWRIGHT_VERSION=([0-9.]+)", text)
+        assert docker_version, name
+        assert docker_version.group(1) == version, name
+
+    for name in ("Dockerfile", "Dockerfile.standalone"):
+        assert ".[selenium,playwright]" in (ROOT / name).read_text(), name
+
+
 def test_missing_selenium_reports_extra_hint():
     _run(
         _BLOCKER
