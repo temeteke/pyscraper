@@ -1,6 +1,6 @@
 import pytest
 
-from pyscraper.utils import CachedGenerator, LazyList, cached_generator
+from pyscraper.utils import CachedGenerator, LazyList, cached_generator, get_file_name_from_url
 
 
 class TestCachedGenerator:
@@ -134,3 +134,8 @@ class TestLazyList:
         assert len(gen.cache) == 3
         assert 5 in gen
         assert len(gen.cache) == 5
+
+
+def test_get_file_name_from_url():
+    assert get_file_name_from_url("https://example.com/path/video.m3u8?x=1") == "video.m3u8"
+    assert get_file_name_from_url("https://example.com/") == ""

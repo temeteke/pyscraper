@@ -70,7 +70,14 @@ browser.
 Shared parsing methods are `get(xpath)`, `xpath(xpath)`, `get_html()`,
 `get_innerhtml()`, `get_with_retry()`, and `dump()`. `WebPageElement` exposes
 `html`, `inner_html`, `text`, `inner_text`, `attrib`, `get()`, and `xpath()`
-where supported by the backend.
+where supported by the backend. Element `wait()` and `scroll(block, inline)`
+operate within the element's scope. `with element.switch():` and
+`with page.switch_to_frame(xpath):` temporarily scope subsequent DOM queries and
+interactions to the referenced frame and restore the previous scope on exit.
+Navigation/history/reload, viewport/screenshot capture, and network capture
+remain bound to the root page; HTML retrieval and scrolling follow the active
+frame. Navigating the root page while inside a frame scope may detach the
+active frame, so exit the frame scope before navigating.
 
 Cookie construction and session ownership are specified in
 [Cookies](cookies.md) and [Sessions](sessions.md).
@@ -130,8 +137,8 @@ deliberately separated and never mixed.
 - `storage_state=` works locally and remotely for all three browsers.
   `save_storage_state(path=None)` always returns the state dict; when `path`
   is given, the same state is also written to that file. The internal
-  Playwright context is never exposed. `storage_state` is ignored with a
-  warning for local persistent contexts (`profile=`).
+  Playwright context is never exposed. `profile=` and `storage_state=` are
+  mutually exclusive and raise `ValueError` when combined.
 - `context_options` passes generic options (locale, timezone, viewport, etc.)
   to both persistent and regular contexts. If both `context_options["proxy"]`
   and proxy environment variables (`HTTPS_PROXY`/`HTTP_PROXY`) are set, the
@@ -141,8 +148,8 @@ deliberately separated and never mixed.
   even if its browser differs); when omitted the Hub selects a node whose
   `browser` matches the client. The Hub is fail-closed: missing/invalid launch
   headers, an unknown node, or no node for the requested browser is rejected
-  instead of falling back to another browser. `profile` is ignored with a
-  warning for remote connections; use `storage_state=` for persistence.
+  instead of falling back to another browser. `profile` is rejected for remote
+  connections and raises `ValueError`; use `storage_state=` for persistence.
 - Remote browsers are always headed under Xvfb, even when the client passes
   `headless`; the flag reaches the Hub only as routing metadata.
 - `capture()` / `CaptureSession` require an open page and raise `WebPageError`

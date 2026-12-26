@@ -110,7 +110,7 @@ factories, and extension points.
 ### Downloading files
 
 `WebFile` and `HlsFile` download to a temporary path and move the result to the
-final `filepath` when the transfer completes. `HlsFile` requires the `hls`
+final `file_path` when the transfer completes. `HlsFile` requires the `hls`
 extra and an `ffmpeg` executable. See the
 [Downloads specification](docs/spec/downloads.md) for temporary path defaults, per-call
 overrides, cleanup, and `Content-Disposition` filename resolution.

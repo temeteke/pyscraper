@@ -67,8 +67,8 @@ with WebPagePlaywrightChromium("https://example.com", storage_state="state.json"
 ```
 
 `context_options` passes generic options (locale, timezone, viewport, etc.) to
-persistent and regular context creation. Proxy precedence and the `profile=`
-warning for `storage_state` are specified in
+persistent and regular context creation. Proxy precedence and the
+`profile=` / `storage_state=` mutual exclusion are specified in
 [WebPage specification](../spec/webpages.md#playwright-persistence-and-remote-browsers).
 
 ```python
@@ -138,7 +138,7 @@ works:
   `viewport` (per console target or per client call) for the rendered
   page size.
 
-Client-side remote behavior (headed execution, ignored `profile`, disposable
+Client-side remote behavior (headed execution, rejected `profile`, disposable
 sessions) is specified in the
 [WebPage specification](../spec/webpages.md#playwright-persistence-and-remote-browsers).
 Because remote browsers run headed under Xvfb for noVNC observability, expect

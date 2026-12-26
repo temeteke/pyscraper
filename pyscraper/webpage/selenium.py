@@ -4,9 +4,8 @@ import json
 import logging
 import os
 import re
-from abc import ABC
+from abc import ABC, abstractmethod
 from http.client import RemoteDisconnected
-from pathlib import Path
 from threading import RLock
 from urllib.parse import urlparse, urlsplit
 
@@ -29,9 +28,9 @@ from pyscraper.webpage.base import (
     WebPageStaleElementReferenceError,
     WebPageTimeoutError,
     _get_env_anycase,
+    capture_scroll_screenshots,
     configure_no_proxy_for_remote,
     dump_html,
-    iter_scroll_positions,
     merge_url_params,
 )
 
@@ -156,8 +155,9 @@ def _wait_until(search_context, condition, timeout):
 
 
 class SeleniumWebPageElement(WebPageElement):
-    def __init__(self, element):
+    def __init__(self, element, owner=None):
         self.element = element
+        self._owner = owner
 
     @property
     def lxml_html(self):
@@ -199,7 +199,7 @@ class SeleniumWebPageElement(WebPageElement):
             elements = self.element.find_elements(By.XPATH, xpath)
         except selenium.common.exceptions.WebDriverException as e:
             raise _translate_webdriver_error(e) from e
-        return [SeleniumWebPageElement(element) for element in elements]
+        return [SeleniumWebPageElement(element, owner=self._owner) for element in elements]
 
     def click(self, timeout=0):
         if timeout:
@@ -228,17 +228,28 @@ class SeleniumWebPageElement(WebPageElement):
 
     @contextlib.contextmanager
     def switch(self):
+        owner = self._owner
+        driver = owner.driver if owner is not None else self.element.parent
+        if driver is None:
+            raise WebPageError("Driver is not opened yet")
         try:
-            self.element.parent.switch_to.frame(self.element)
+            driver.switch_to.frame(self.element)
         except selenium.common.exceptions.WebDriverException as e:
             raise _translate_webdriver_error(e) from e
+        body_failed = False
         try:
             yield
+        except BaseException:
+            body_failed = True
+            raise
         finally:
-            try:
-                self.element.parent.switch_to.parent_frame()
-            except selenium.common.exceptions.WebDriverException as e:
-                raise _translate_webdriver_error(e) from e
+            if owner is None or owner.driver is driver:
+                try:
+                    driver.switch_to.parent_frame()
+                except selenium.common.exceptions.WebDriverException as e:
+                    if not body_failed:
+                        raise _translate_webdriver_error(e) from e
+                    logger.debug("Failed to restore parent frame after body error", exc_info=True)
 
 
 class WebPageSelenium(WebPage, ABC):
@@ -268,15 +279,13 @@ class WebPageSelenium(WebPage, ABC):
         self._cookie_lock = RLock()
         super().__init__(url, params=params, encoding=encoding)
 
+    @abstractmethod
     def _create_driver(self):
         raise NotImplementedError
 
     def _ensure_open(self):
         if self.driver is None:
             raise WebPageError("Driver is not opened yet")
-
-    def _configure_no_proxy_for_remote(self, remote_url):
-        configure_no_proxy_for_remote(remote_url)
 
     def _apply_dedicated_settings(self, options):
         if self.page_load_strategy:
@@ -403,7 +412,7 @@ class WebPageSelenium(WebPage, ABC):
             elements = self.driver.find_elements(By.XPATH, xpath)
         except selenium.common.exceptions.WebDriverException as e:
             raise _translate_webdriver_error(e) from e
-        return [SeleniumWebPageElement(element) for element in elements]
+        return [SeleniumWebPageElement(element, owner=self) for element in elements]
 
     def click(self, xpath, timeout=10):
         self._ensure_open()
@@ -419,12 +428,30 @@ class WebPageSelenium(WebPage, ABC):
         actions.move_to_element(self.driver.find_element(By.XPATH, xpath))
         actions.perform()
 
-    @_wrap_webdriver_errors
+    @contextlib.contextmanager
     def switch_to_frame(self, xpath):
-        iframe = self.driver.find_element(By.XPATH, xpath)
-        iframe_url = iframe.get_attribute("src")
-        self.driver.switch_to.frame(iframe)
-        return iframe_url
+        self._ensure_open()
+        driver = self.driver
+        try:
+            iframe = driver.find_element(By.XPATH, xpath)
+            iframe_url = iframe.get_attribute("src")
+            driver.switch_to.frame(iframe)
+        except selenium.common.exceptions.WebDriverException as e:
+            raise _translate_webdriver_error(e) from e
+        body_failed = False
+        try:
+            yield iframe_url
+        except BaseException:
+            body_failed = True
+            raise
+        finally:
+            if self.driver is driver:
+                try:
+                    driver.switch_to.parent_frame()
+                except selenium.common.exceptions.WebDriverException as e:
+                    if not body_failed:
+                        raise _translate_webdriver_error(e) from e
+                    logger.debug("Failed to restore parent frame after body error", exc_info=True)
 
     @_wrap_webdriver_errors
     def go(self, url, params: dict | None = None):
@@ -464,20 +491,23 @@ class WebPageSelenium(WebPage, ABC):
         return self.driver.execute_async_script(*args, **kwargs)
 
     @_wrap_webdriver_errors
-    def dump(self, filestem=None):
-        filepath = dump_html(self.html, filestem)
-        files = [filepath]
-        stem_path = filepath.with_suffix("")
+    def dump(self, file_stem=None):
+        file_path = dump_html(self.html, file_stem)
+        files = [file_path]
+        stem_path = file_path.with_suffix("")
 
         scroll_height = self.driver.execute_script("return document.body.scrollHeight")
         inner_height = self.driver.execute_script("return window.innerHeight")
 
-        for scroll in iter_scroll_positions(scroll_height, inner_height):
-            self.driver.execute_script(f"window.scrollTo(0, {scroll})")
-            png_path = Path(f"{stem_path}_{scroll}.png")
-            self.driver.save_screenshot(str(png_path))
-            files.append(png_path)
-
+        files.extend(
+            capture_scroll_screenshots(
+                stem_path,
+                scroll_height,
+                inner_height,
+                lambda scroll: self.driver.execute_script(f"window.scrollTo(0, {scroll})"),
+                self.driver.save_screenshot,
+            )
+        )
         return files
 
     def open(self):
@@ -610,7 +640,7 @@ class WebPageSeleniumFirefox(WebPageSelenium):
         options = webdriver.FirefoxOptions()
         if url := os.environ.get("SELENIUM_FIREFOX_URL"):
             self._configure_remote_options(options)
-            self._configure_no_proxy_for_remote(url)
+            configure_no_proxy_for_remote(url)
             return webdriver.Remote(command_executor=url, options=options)
         return self._create_local_driver(options)
 
@@ -682,7 +712,7 @@ class WebPageSeleniumChrome(WebPageSelenium):
                     )
                 options.add_argument(f"--user-data-dir={self.profile}")
 
-            self._configure_no_proxy_for_remote(url)
+            configure_no_proxy_for_remote(url)
 
             return webdriver.Remote(command_executor=url, options=options)
         else:

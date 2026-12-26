@@ -60,16 +60,27 @@ def configure_no_proxy_for_remote(remote_url):
             os.environ[key] = netloc
 
 
-def dump_html(html, filestem=None):
-    """Write ``html`` to ``<filestem>.html`` and return its path."""
-    if not filestem:
-        filestem = datetime.now().strftime("%Y%m%d_%H%M%S")
+def dump_html(html, file_stem=None):
+    """Write ``html`` to ``<file_stem>.html`` and return its path."""
+    if not file_stem:
+        file_stem = datetime.now().strftime("%Y%m%d_%H%M%S")
 
-    filepath = Path(filestem + ".html")
-    with filepath.open("w") as f:
+    file_path = Path(file_stem + ".html")
+    with file_path.open("w") as f:
         f.write(html)
 
-    return filepath
+    return file_path
+
+
+def capture_scroll_screenshots(stem_path, scroll_height, viewport_height, scroll_to, screenshot):
+    """Scroll through a page and return paths of the saved screenshots."""
+    files = []
+    for scroll in iter_scroll_positions(scroll_height, viewport_height):
+        scroll_to(scroll)
+        png_path = Path(f"{stem_path}_{scroll}.png")
+        screenshot(str(png_path))
+        files.append(png_path)
+    return files
 
 
 def iter_scroll_positions(scroll_height, viewport_height):
@@ -166,10 +177,6 @@ class WebPageElement:
         return text.strip()
 
     @property
-    def attr(self):
-        return self.attributes
-
-    @property
     def attrib(self):
         return self.attributes
 
@@ -253,21 +260,19 @@ class WebPageParserMixin(ABC):
 
         return self.lxml_html.xpath(xpath)
 
-    def dump(self, filestem=None):
+    def dump(self, file_stem=None):
         """Write HTML to disk and return ``[html_path]``."""
-        return [dump_html(self.html, filestem)]
+        return [dump_html(self.html, file_stem)]
 
 
 class WebPage(WebPageParserMixin):
-    def __init__(self, url, params: dict | None = None, encoding=None, params_encoding=None):
+    def __init__(self, url, params: dict | None = None, encoding=None):
         self.encoding = encoding
         if not params:
             self.request_url = url
             return
 
-        if not params_encoding:
-            params_encoding = encoding
-        self.request_url = merge_url_params(url, params, encoding=params_encoding)
+        self.request_url = merge_url_params(url, params, encoding=encoding)
 
     def __str__(self):
         return self.url

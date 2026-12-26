@@ -132,7 +132,7 @@ class LazyList:
             yield self[i]
 
 
-def get_filename_from_url(url):
+def get_file_name_from_url(url):
     """
     Extracts the filename from a URL.
 

@@ -4,14 +4,11 @@ from __future__ import annotations
 
 from types import MethodType
 
-from pyscraper.cookies.http_headers import sync_response_cookies
-from pyscraper.cookies.requests_adapter import _apply_host_only_cookie_policy
-
-
-def _requests_keep_cookie_header(session, request):
-    return any(str(key).lower() == "cookie" for key in getattr(request, "headers", ())) or any(
-        str(key).lower() == "cookie" for key in session.headers
-    )
+from pyscraper.requests import (
+    PyscraperRequestsSession,
+    _apply_requests_cookie_policy,
+    _sync_requests_response_cookies,
+)
 
 
 def _validate_adoptable_cookies(session):
@@ -52,15 +49,10 @@ def _adopt_requests_session(session):
     original_send = session.send
 
     def prepare_request(self, request):
-        keep_header = _requests_keep_cookie_header(self, request)
-        prepared = original_prepare_request(request)
-        _apply_host_only_cookie_policy(prepared, keep_existing_header=keep_header)
-        return prepared
+        return _apply_requests_cookie_policy(self, request, original_prepare_request)
 
     def send(self, request, **kwargs):
-        response = original_send(request, **kwargs)
-        sync_response_cookies(self, response)
-        return response
+        return _sync_requests_response_cookies(self, request, original_send, **kwargs)
 
     session.prepare_request = MethodType(prepare_request, session)
     session.send = MethodType(send, session)
@@ -131,7 +123,7 @@ def create_requests_session(
     import requests
 
     if session_class is None:
-        session_class = requests.Session
+        session_class = PyscraperRequestsSession
     session = session_class(**session_kwargs)
     if adapter_factory is not None:
         adapter = adapter_factory(session)

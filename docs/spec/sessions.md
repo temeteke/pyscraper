@@ -59,8 +59,9 @@ ownership, and installs pyscraper's host-only requests cookie policy plus
 response-attribute marking. It is idempotent and returns the same session;
 first adoption rejects sessions containing domainless cookies.
 
-`create_requests_session()` exposes `response_class` / adapter factories while
-`create_curl_cffi_session()` is a thin native curl_cffi factory.
+`create_requests_session()` defaults to `PyscraperRequestsSession` and exposes
+`response_class` / adapter factories while `create_curl_cffi_session()` is a
+thin native curl_cffi factory.
 
 `mark_cookie_attributes()` and `sync_response_cookies()` synchronize
 attributes on cookies already stored by the transport (including clearing

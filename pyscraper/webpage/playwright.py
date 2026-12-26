@@ -4,10 +4,8 @@ import json
 import logging
 import os
 import time
-import warnings
-from abc import ABC
+from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from pathlib import Path
 from threading import RLock
 from urllib.parse import urlsplit
 
@@ -26,9 +24,9 @@ from pyscraper.webpage.base import (
     WebPageError,
     WebPageTimeoutError,
     _get_env_anycase,
+    capture_scroll_screenshots,
     configure_no_proxy_for_remote,
     dump_html,
-    iter_scroll_positions,
     merge_url_params,
 )
 
@@ -94,9 +92,10 @@ class RequestEntry:
 
 
 class PlaywrightWebPageElement(WebPageElement):
-    def __init__(self, locator, page=None):
+    def __init__(self, locator, page=None, owner=None):
         self._locator = locator
         self._page = page
+        self._owner = owner
 
     @property
     def lxml_html(self):
@@ -130,7 +129,7 @@ class PlaywrightWebPageElement(WebPageElement):
 
     def wait(self, xpath, timeout=10):
         try:
-            self._locator.page.wait_for_selector(f"xpath={xpath}", timeout=timeout * 1000)
+            self._locator.locator(f"xpath={xpath}").first.wait_for(timeout=timeout * 1000)
         except PlaywrightError as e:
             raise _translate_playwright_error(e) from e
 
@@ -142,7 +141,9 @@ class PlaywrightWebPageElement(WebPageElement):
             locators = self._locator.locator(f"xpath={xpath}").all()
         except PlaywrightError as e:
             raise _translate_playwright_error(e) from e
-        return [PlaywrightWebPageElement(loc, page=popup_page) for loc in locators]
+        return [
+            PlaywrightWebPageElement(loc, page=popup_page, owner=self._owner) for loc in locators
+        ]
 
     def click(self, timeout=0):
         kwargs = {}
@@ -161,7 +162,10 @@ class PlaywrightWebPageElement(WebPageElement):
 
     def scroll(self, block="start", inline="nearest"):
         try:
-            self._locator.scroll_into_view_if_needed()
+            self._locator.evaluate(
+                "(el, args) => el.scrollIntoView({block: args.block, inline: args.inline})",
+                {"block": block, "inline": inline},
+            )
         except PlaywrightError as e:
             raise _translate_playwright_error(e) from e
 
@@ -175,15 +179,27 @@ class PlaywrightWebPageElement(WebPageElement):
         if not frame:
             raise WebPageError("Element is not an iframe")
         original_page = self._page
+        owner = self._owner
+        original_owner_page = owner._page if owner is not None else None
         self._page = frame
+        if owner is not None:
+            owner._page = frame
         try:
             yield
         finally:
-            self._page = original_page
+            if self._page is frame:
+                self._page = original_page
+            if owner is not None and owner._page is frame:
+                owner._page = original_owner_page
 
 
 class WebPagePlaywright(WebPage, ABC):
     DEFAULT_URL = "about:blank"
+
+    @property
+    @abstractmethod
+    def _browser_name(self):
+        pass
 
     def __init__(
         self,
@@ -201,10 +217,13 @@ class WebPagePlaywright(WebPage, ABC):
         self._browser = None
         self._context = None
         self._page = None
+        self._root_page = None
         self._storage_state_imported = False
         self._headless = headless
         self.profile = profile
         self.node = node
+        if profile is not None and storage_state is not None:
+            raise ValueError("profile and storage_state cannot be used together")
         self._storage_state = storage_state
         self._context_options = dict(context_options or {})
         self._persistent = False
@@ -295,7 +314,7 @@ class WebPagePlaywright(WebPage, ABC):
             locators = self._page.locator(f"xpath={xpath}").all()
         except PlaywrightError as e:
             raise _translate_playwright_error(e) from e
-        return [PlaywrightWebPageElement(loc, page=self._page) for loc in locators]
+        return [PlaywrightWebPageElement(loc, page=self._page, owner=self) for loc in locators]
 
     def click(self, xpath, timeout=10):
         self._ensure_open()
@@ -309,33 +328,45 @@ class WebPagePlaywright(WebPage, ABC):
     def move_to(self, xpath):
         self._page.locator(f"xpath={xpath}").hover()
 
-    @_wrap_playwright_errors
+    @contextlib.contextmanager
     def switch_to_frame(self, xpath):
-        locator = self._page.locator(f"xpath={xpath}")
-        src = locator.get_attribute("src")
-        handle = locator.element_handle()
-        frame = handle.content_frame()
+        self._ensure_open()
+        try:
+            locator = self._page.locator(f"xpath={xpath}")
+            src = locator.get_attribute("src")
+            handle = locator.element_handle()
+            frame = handle.content_frame()
+        except PlaywrightError as e:
+            raise _translate_playwright_error(e) from e
         if not frame:
             raise WebPageError("Element is not an iframe")
+        original_page = self._page
         self._page = frame
-        return src
+        try:
+            yield src
+        finally:
+            if self._page is frame:
+                self._page = original_page
 
     @_wrap_playwright_errors
     def go(self, url, params: dict | None = None):
         target = merge_url_params(url, params)
-        self._page.goto(target)
+        self._page_for_navigation().goto(target)
+
+    def _page_for_navigation(self):
+        return self._root_page if self._root_page is not None else self._page
 
     @_wrap_playwright_errors
     def forward(self):
-        self._page.go_forward()
+        self._page_for_navigation().go_forward()
 
     @_wrap_playwright_errors
     def back(self):
-        self._page.go_back()
+        self._page_for_navigation().go_back()
 
     @_wrap_playwright_errors
     def refresh(self):
-        self._page.reload()
+        self._page_for_navigation().reload()
 
     @_wrap_playwright_errors
     def execute_script(self, script):
@@ -346,25 +377,26 @@ class WebPagePlaywright(WebPage, ABC):
         return self._page.evaluate_async(script)
 
     @_wrap_playwright_errors
-    def dump(self, filestem=None):
-        filepath = dump_html(self.html, filestem)
-        files = [filepath]
-        stem_path = filepath.with_suffix("")
+    def dump(self, file_stem=None):
+        file_path = dump_html(self.html, file_stem)
+        files = [file_path]
+        stem_path = file_path.with_suffix("")
 
         scroll_height = self._page.evaluate("document.body.scrollHeight")
-        viewport = self._page.viewport_size
+        root_page = self._page_for_navigation()
+        viewport = root_page.viewport_size
         inner_height = viewport["height"] if viewport else 0
 
-        for scroll in iter_scroll_positions(scroll_height, inner_height):
-            self._page.evaluate(f"window.scrollTo(0, {scroll})")
-            png_path = Path(f"{stem_path}_{scroll}.png")
-            self._page.screenshot(path=str(png_path))
-            files.append(png_path)
-
+        files.extend(
+            capture_scroll_screenshots(
+                stem_path,
+                scroll_height,
+                inner_height,
+                lambda scroll: self._page.evaluate(f"window.scrollTo(0, {scroll})"),
+                lambda path: root_page.screenshot(path=path),
+            )
+        )
         return files
-
-    def _configure_no_proxy_for_remote(self, remote_url):
-        configure_no_proxy_for_remote(remote_url)
 
     def _proxy_settings(self) -> dict:
         # HTTPS_PROXY takes precedence over HTTP_PROXY, matching the original
@@ -423,6 +455,7 @@ class WebPagePlaywright(WebPage, ABC):
                 if cookie_list:
                     self._context.add_cookies(cookie_list)
                 self._page = self._context.new_page()
+                self._root_page = self._page
                 self._page.goto(self.request_url)
 
             return self
@@ -446,6 +479,7 @@ class WebPagePlaywright(WebPage, ABC):
             self._browser = None
             self._context = None
             self._page = None
+            self._root_page = None
             self._persistent = False
 
     def _close(self, harvest=True):
@@ -478,6 +512,7 @@ class WebPagePlaywright(WebPage, ABC):
                             self._browser = None
                 finally:
                     self._page = None
+                    self._root_page = None
                     self._persistent = False
                     if self._playwright is not None:
                         try:
@@ -498,26 +533,17 @@ class WebPagePlaywright(WebPage, ABC):
                     "wss:// launch-server URL (CDP over http/https was removed in v2.0.0)"
                 )
             if self.profile is not None:
-                warnings.warn(
-                    "profile is ignored for remote connections; "
-                    "use storage_state= for remote persistence",
-                    UserWarning,
-                    stacklevel=2,
+                raise ValueError(
+                    "profile cannot be used with a remote Playwright connection; "
+                    "use storage_state= instead"
                 )
-            self._configure_no_proxy_for_remote(remote_url)
+            configure_no_proxy_for_remote(remote_url)
             options = self._launch_options_header()
             self._browser = browser.connect(
                 remote_url,
                 headers={"x-playwright-launch-options": json.dumps(options)},
             )
         elif self.profile is not None:
-            if self._storage_state is not None:
-                warnings.warn(
-                    "storage_state is ignored for persistent contexts "
-                    "(profile); use save_storage_state instead",
-                    UserWarning,
-                    stacklevel=2,
-                )
             kwargs = dict(self._context_options)
             kwargs.pop("headless", None)
             kwargs.pop("user_data_dir", None)
@@ -587,13 +613,15 @@ class CaptureSession:
         self._request_map: dict = {}
         self._attached = False
         self._stopped = False
+        self._page = None
 
     def _attach(self):
         if self._attached or self._stopped:
             return
-        page = self._wp._page
+        page = self._wp._root_page or self._wp._page
         if page is None:
             raise WebPageError("Page is not opened yet")
+        self._page = page
         self._attached = True
         self._req_handler = self._on_request
         self._res_handler = self._on_response
@@ -609,7 +637,7 @@ class CaptureSession:
         if self._stopped:
             return
         self._stopped = True
-        page = self._wp._page
+        page = self._page
         if page is not None and self._attached:
             req_h = getattr(self, "_req_handler", None)
             res_h = getattr(self, "_res_handler", None)

@@ -35,6 +35,29 @@ tag.
   detached copy, borrowed `session=` objects survive `close()` and are reused,
   `dump()` always returns `list[Path]`, and `download()` always returns the
   final `Path`. `adopt_cookie_policy()` no longer takes a `backend=` argument.
+- Playwright `profile=` and `storage_state=` are mutually exclusive; `profile=`
+  is rejected for remote connections. Element `wait()`/`scroll()` are scoped to
+  the element, and `switch()` / `switch_to_frame()` are temporary frame-scope
+  context managers. Selenium and Playwright base classes are abstract.
+- Renamed file naming APIs to use snake_case consistently:
+  `filename`/`filestem`/`filesuffix` → `file_name`/`file_stem`/`file_suffix`
+  on `WebFile`, `HlsFile`, and `download()`, and `dump(filestem=...)` /
+  `dump_html(..., filestem=...)` → `dump(file_stem=...)` /
+  `dump_html(..., file_stem=...)`. `get_filename()` /
+  `get_filename_from_url()` became `get_file_name()` /
+  `get_file_name_from_url()`, and `HlsFile.m3u8_content_filename` became
+  `m3u8_content_file_name`. `WebFile` / `HlsFile.filepath` became `file_path`.
+- Removed `WebPage`'s `params_encoding` argument and the `WebPageElement.attr`
+  alias (`attrib` remains).
+- Unified requests cookie-policy helpers between `PyscraperRequestsSession` and
+  `adopt_cookie_policy()`; `create_requests_session()` now returns a
+  `PyscraperRequestsSession` by default. Cookie storage helpers are exported
+  consistently from `pyscraper.cookies`.
+- Frame-scoped Playwright navigation/history/reload, viewport/screenshot
+  capture, and network capture now use the root page while DOM operations
+  follow the active frame. `WebFile.seek()`
+  updates only the `Range` header and preserves other headers; Selenium frame
+  scopes skip restoration after driver replacement.
 - Playwright persistent contexts now apply `context_options`; remote browser
   URLs accept only `ws://`/`wss://`; `capture()` requires an open page. Its
   constructor positional order now matches the common `(url, params, encoding,

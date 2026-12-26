@@ -6,6 +6,7 @@ Integration tests are marked with @pytest.mark.integration.
 
 import json
 import os
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -18,6 +19,7 @@ from pyscraper.webpage import (
 from pyscraper.webpage.playwright import (
     CaptureSession,
     PlaywrightWebPageElement,
+    WebPagePlaywright,
     WebPagePlaywrightChromium,
     WebPagePlaywrightFirefox,
     WebPagePlaywrightWebKit,
@@ -187,10 +189,8 @@ class TestPlaywrightWebPageElement:
         assert element.attrib == {}
 
     def test_wait(self, element, locator):
-        mock_page = MagicMock()
-        locator.page = mock_page
         element.wait("//div", timeout=5)
-        mock_page.wait_for_selector.assert_called_once_with("xpath=//div", timeout=5000)
+        locator.locator.return_value.first.wait_for.assert_called_once_with(timeout=5000)
 
     def test_get(self, element, locator):
         child_loc = _make_mock_locator()
@@ -212,8 +212,11 @@ class TestPlaywrightWebPageElement:
         locator.hover.assert_called_once()
 
     def test_scroll(self, element, locator):
-        element.scroll()
-        locator.scroll_into_view_if_needed.assert_called_once()
+        element.scroll(block="center", inline="start")
+        locator.evaluate.assert_called_once_with(
+            "(el, args) => el.scrollIntoView({block: args.block, inline: args.inline})",
+            {"block": "center", "inline": "start"},
+        )
 
     def test_switch_success(self):
         mock_page = MagicMock()
@@ -228,6 +231,81 @@ class TestPlaywrightWebPageElement:
         with element.switch():
             assert element._page is mock_frame
         assert element._page is mock_page
+
+    def test_switch_updates_owner_page_scope(self):
+        owner = SimpleNamespace(_page=MagicMock())
+        original = owner._page
+        mock_frame = MagicMock()
+        locator = _make_mock_locator()
+        handle = MagicMock()
+        handle.content_frame.return_value = mock_frame
+        locator.element_handle.return_value = handle
+
+        element = PlaywrightWebPageElement(locator, page=original, owner=owner)
+        with element.switch():
+            assert owner._page is mock_frame
+        assert owner._page is original
+
+    def test_get_preserves_owner_reference(self):
+        owner = SimpleNamespace(_page=MagicMock())
+        locator = _make_mock_locator()
+        child_loc = _make_mock_locator()
+        locator.locator.return_value.all.return_value = [child_loc]
+        element = PlaywrightWebPageElement(locator, page=owner._page, owner=owner)
+        result = element.get("//span")
+        assert result[0]._owner is owner
+
+    def test_nested_switch_restores_outer_frame(self):
+        owner = SimpleNamespace(_page=MagicMock())
+        original = owner._page
+        outer_frame = MagicMock()
+        inner_frame = MagicMock()
+        loc1 = _make_mock_locator()
+        handle1 = MagicMock()
+        handle1.content_frame.return_value = outer_frame
+        loc1.element_handle.return_value = handle1
+        loc2 = _make_mock_locator()
+        handle2 = MagicMock()
+        handle2.content_frame.return_value = inner_frame
+        loc2.element_handle.return_value = handle2
+
+        outer = PlaywrightWebPageElement(loc1, page=original, owner=owner)
+        inner = PlaywrightWebPageElement(loc2, page=outer_frame, owner=owner)
+        with outer.switch():
+            assert owner._page is outer_frame
+            with inner.switch():
+                assert owner._page is inner_frame
+            assert owner._page is outer_frame
+        assert owner._page is original
+
+    def test_switch_does_not_restore_after_close(self):
+        owner = SimpleNamespace(_page=MagicMock())
+        original = owner._page
+        frame = MagicMock()
+        locator = _make_mock_locator()
+        handle = MagicMock()
+        handle.content_frame.return_value = frame
+        locator.element_handle.return_value = handle
+        element = PlaywrightWebPageElement(locator, page=original, owner=owner)
+        with element.switch():
+            owner._page = None
+        assert owner._page is None
+
+    def test_switch_restores_scopes_on_exception(self):
+        owner = SimpleNamespace(_page=MagicMock())
+        original = owner._page
+        mock_frame = MagicMock()
+        locator = _make_mock_locator()
+        handle = MagicMock()
+        handle.content_frame.return_value = mock_frame
+        locator.element_handle.return_value = handle
+
+        element = PlaywrightWebPageElement(locator, page=original, owner=owner)
+        with pytest.raises(RuntimeError, match="boom"):
+            with element.switch():
+                raise RuntimeError("boom")
+        assert element._page is original
+        assert owner._page is original
 
     def test_switch_not_iframe(self):
         locator = _make_mock_locator()
@@ -247,6 +325,10 @@ class TestPlaywrightWebPageElement:
 
 
 class TestWebPagePlaywrightBase:
+    def test_base_class_is_abstract(self):
+        with pytest.raises(TypeError):
+            WebPagePlaywright()
+
     def test_ensure_open_raises(self):
         wp = WebPagePlaywrightChromium("https://example.com")
         with pytest.raises(WebPageError, match="Page is not opened yet"):
@@ -265,7 +347,7 @@ class TestWebPagePlaywrightBase:
         wp = WebPagePlaywrightChromium("https://example.com", cookies={"a": "1"})
         assert wp.cookies.get_dict()["a"] == "1"
 
-    def test_params_encoding(self, url):
+    def test_params(self, url):
         wp = WebPagePlaywrightChromium(url, params={"p": "1"})
         assert "p=1" in wp.url
 
@@ -414,13 +496,38 @@ class TestWebPagePlaywrightChromium:
             assert f.exists()
             f.unlink()
 
-    def test_dump_with_filestem(self, wp, mock_pw):
+    def test_dump_with_file_stem(self, wp, mock_pw):
         page_mock = mock_pw[0]
         page_mock.evaluate.return_value = 0
-        files = wp.dump(filestem="test_dump")
+        files = wp.dump(file_stem="test_dump")
+        assert files[0].name == "test_dump.html"
         for f in files:
             assert f.exists()
             f.unlink()
+
+    def test_dump_in_frame_scope_uses_root_page(self, wp, mock_pw):
+        frame = SimpleNamespace(
+            content=lambda: "<html></html>",
+            evaluate=MagicMock(side_effect=[2000, None, None, None]),
+        )
+        wp._page = frame
+        files = wp.dump(file_stem="frame_dump")
+        names = [f.name for f in files]
+        assert names[0] == "frame_dump.html"
+        assert mock_pw[0].screenshot.call_count == 3
+        assert frame.evaluate.call_args_list[1].args == ("window.scrollTo(0, 0)",)
+        files[0].unlink()
+
+    def test_back_in_frame_scope_uses_root_page(self, wp, mock_pw):
+        wp._page = SimpleNamespace()
+        wp.back()
+        mock_pw[0].go_back.assert_called_once_with()
+
+    def test_go_in_frame_scope_uses_root_page(self, wp, mock_pw):
+        wp._page = SimpleNamespace()
+        mock_pw[0].goto.reset_mock()
+        wp.go("https://other.example/", params={"a": "1"})
+        mock_pw[0].goto.assert_called_once_with("https://other.example/?a=1")
 
     def test_context_manager(self, wp):
         assert wp._page is not None
@@ -435,9 +542,70 @@ class TestWebPagePlaywrightChromium:
         loc.element_handle.return_value = handle
         page_mock.locator.side_effect = lambda sel: loc
 
-        src = wp.switch_to_frame("//iframe")
-        assert src == "iframe.html"
-        assert wp._page is mock_frame
+        original = wp._page
+        with wp.switch_to_frame("//iframe") as src:
+            assert src == "iframe.html"
+            assert wp._page is mock_frame
+        assert wp._page is original
+
+    def test_switch_to_frame_restores_page_on_exception(self, wp, mock_pw):
+        page_mock = mock_pw[0]
+        loc = MagicMock()
+        loc.get_attribute.return_value = "iframe.html"
+        handle = MagicMock()
+        mock_frame = MagicMock()
+        handle.content_frame.return_value = mock_frame
+        loc.element_handle.return_value = handle
+        page_mock.locator.side_effect = lambda sel: loc
+
+        original = wp._page
+        with pytest.raises(RuntimeError, match="boom"):
+            with wp.switch_to_frame("//iframe"):
+                assert wp._page is mock_frame
+                raise RuntimeError("boom")
+        assert wp._page is original
+
+    def test_nested_switch_to_frame_restores_outer_scope(self, wp, mock_pw):
+        page_mock = mock_pw[0]
+        outer_loc = MagicMock()
+        outer_loc.get_attribute.return_value = "outer.html"
+        outer_frame = MagicMock()
+        outer_handle = MagicMock()
+        outer_handle.content_frame.return_value = outer_frame
+        outer_loc.element_handle.return_value = outer_handle
+
+        inner_loc = MagicMock()
+        inner_loc.get_attribute.return_value = "inner.html"
+        inner_frame = MagicMock()
+        inner_handle = MagicMock()
+        inner_handle.content_frame.return_value = inner_frame
+        inner_loc.element_handle.return_value = inner_handle
+
+        page_mock.locator.side_effect = lambda sel: outer_loc
+        outer_frame.locator.side_effect = lambda sel: inner_loc
+
+        with wp.switch_to_frame("//outer") as outer_src:
+            assert outer_src == "outer.html"
+            assert wp._page is outer_frame
+            with wp.switch_to_frame("//inner") as inner_src:
+                assert inner_src == "inner.html"
+                assert wp._page is inner_frame
+            assert wp._page is outer_frame
+        assert wp._page is page_mock
+
+    def test_switch_to_frame_does_not_restore_after_close(self, wp, mock_pw):
+        page_mock = mock_pw[0]
+        loc = MagicMock()
+        loc.get_attribute.return_value = "iframe.html"
+        handle = MagicMock()
+        mock_frame = MagicMock()
+        handle.content_frame.return_value = mock_frame
+        loc.element_handle.return_value = handle
+        page_mock.locator.side_effect = lambda sel: loc
+
+        with wp.switch_to_frame("//iframe"):
+            wp._page = None
+        assert wp._page is None
 
     def test_switch_to_frame_not_iframe(self, wp, mock_pw):
         page_mock = mock_pw[0]
@@ -448,7 +616,8 @@ class TestWebPagePlaywrightChromium:
         page_mock.locator.side_effect = lambda sel: loc
 
         with pytest.raises(WebPageError, match="not an iframe"):
-            wp.switch_to_frame("//iframe")
+            with wp.switch_to_frame("//iframe"):
+                pass
 
 
 # ---------------------------------------------------------------------------
@@ -921,18 +1090,15 @@ class TestWebPagePlaywrightPersistent:
             (WebPagePlaywrightWebKit, "PLAYWRIGHT_WEBKIT_URL", "webkit"),
         ],
     )
-    def test_remote_wins_over_profile(
+    def test_remote_rejects_profile(
         self, playwright_env, mock_pw, page_class, env_var, browser_attr
     ):
-        # A remote URL takes precedence; profile is local-only.
-        # Remote persistence uses storage_state= instead.
         playwright_env.setenv(env_var, "ws://playwright:4444/ws")
         page_mock, browser, context, pw_instance = mock_pw
-        with pytest.warns(UserWarning, match="profile is ignored"):
+        with pytest.raises(ValueError, match="profile cannot be used with a remote"):
             with page_class("https://example.com", profile="/tmp/profile"):
                 pass
-        getattr(pw_instance, browser_attr).connect.assert_called_once()
-        getattr(pw_instance, browser_attr).launch_persistent_context.assert_not_called()
+        getattr(pw_instance, browser_attr).connect.assert_not_called()
 
     @pytest.mark.parametrize("page_class,browser_attr", BROWSERS)
     def test_close_does_not_double_close_browser(self, mock_pw, page_class, browser_attr):
@@ -1107,18 +1273,15 @@ class TestWebPagePlaywrightStorageState:
             wp.save_storage_state()
 
     @pytest.mark.parametrize("page_class,browser_attr", BROWSERS)
-    def test_persistent_ignores_storage_state_with_warning(
+    def test_profile_and_storage_state_are_mutually_exclusive(
         self, mock_pw, page_class, browser_attr
     ):
-        page_mock, browser, context, pw_instance = mock_pw
-        with pytest.warns(UserWarning, match="storage_state is ignored"):
-            with page_class(
+        with pytest.raises(ValueError, match="profile and storage_state"):
+            page_class(
                 "https://example.com",
                 profile="/tmp/profile",
                 storage_state={"cookies": [], "origins": []},
-            ):
-                pass
-        getattr(pw_instance, browser_attr).launch_persistent_context.assert_called_once()
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -1175,11 +1338,10 @@ class TestWebPagePlaywrightProxy:
 
 
 class TestConfigureNoProxyForRemote:
-    """Unit tests for WebPagePlaywright._configure_no_proxy_for_remote.
+    """Unit tests for remote no_proxy configuration.
 
-    Tests that the method correctly updates lowercase 'no_proxy' and
-    uppercase 'NO_PROXY' env vars when connecting to a remote Playwright
-    server, mirroring WebPageSelenium._configure_no_proxy_for_remote.
+    Verifies that lowercase 'no_proxy' and uppercase 'NO_PROXY' are updated
+    when connecting to a remote Playwright server.
     """
 
     BROWSERS = [
@@ -1312,6 +1474,15 @@ class TestCaptureSession:
                 ]
                 assert len(request_calls) == 1
                 assert len(response_calls) == 1
+
+    def test_capture_uses_root_page_in_frame_scope(self, mock_pw):
+        page_mock = mock_pw[0]
+        with WebPagePlaywrightChromium("https://example.com") as wp:
+            frame = MagicMock()
+            wp._page = frame
+            with wp.capture():
+                assert any(c.args[0] == "request" for c in page_mock.on.call_args_list)
+                frame.on.assert_not_called()
 
     def test_exit_removes_listeners(self, mock_pw):
         page_mock = mock_pw[0]

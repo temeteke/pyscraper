@@ -597,3 +597,10 @@ def test_borrowed_session_survives_close_and_is_reused():
         pass
     assert wf.session is session
     assert len(adapter.calls) == 2
+
+
+def test_create_requests_session_defaults_to_public_session_class():
+    from pyscraper import PyscraperRequestsSession
+
+    session = create_requests_session()
+    assert isinstance(session, PyscraperRequestsSession)

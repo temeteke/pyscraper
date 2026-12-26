@@ -10,23 +10,23 @@ require the optional `hls` extra (`pip install "pyscraper[hls]"`); `HlsFile`
 also requires an `ffmpeg` executable on `PATH`.
 
 `WebFile` and `HlsFile` download to a temporary path and move the
-result to the final `filepath` only once the transfer completes. The move uses
+result to the final `file_path` only once the transfer completes. The move uses
 `shutil.move`: a rename on the same filesystem, and copy + delete across
 filesystems (a failed cross-filesystem copy can leave a partial output file).
 `download()` creates the output directory when needed and returns the final
-`filepath`, including when the file already exists.
+`file_path`, including when the file already exists.
 
 Both classes accept `headers`, `cookies`, `session`, `timeout`, `directory`,
-`filename`, `filestem`, `filesuffix`, and `exception_translator`. `HlsFile`
+`file_name`, `file_stem`, `file_suffix`, and `exception_translator`. `HlsFile`
 passes those transport settings to playlist, segment, and key requests.
 
 ## Temporary paths
 
 | Class | Temporary path | Default |
 | --- | --- | --- |
-| `WebFile.temp_file` | Partial download | `<filepath>.part` |
-| `HlsFile.temp_file` | ffmpeg merge output | `.<filename>` (same directory as the output) |
-| `HlsFile.temp_directory` | Segment/playlist scratch directory | `<directory>/<filestem>` |
+| `WebFile.temp_file` | Partial download | `<file_path>.part` |
+| `HlsFile.temp_file` | ffmpeg merge output | `.<file_name>` (same directory as the output) |
+| `HlsFile.temp_directory` | Segment/playlist scratch directory | `<directory>/<file_stem>` |
 
 ## Overriding temporary paths
 
@@ -36,7 +36,7 @@ passes those transport settings to playlist, segment, and key requests.
 - Overrides are **local to the call**: the override is not stored on the
   instance, so `WebFile.temp_file`, `HlsFile.temp_file`, and
   `HlsFile.temp_directory` never reflect it. (Other naming arguments such as
-  `directory` / `filename` do update the instance, as before.)
+  `directory` / `file_name` do update the instance, as before.)
 - Values are used literally (no `~` expansion).
 - Relative overrides resolve against the current working directory, not
   `directory`.
@@ -58,10 +58,19 @@ hls_file.download(temp_directory="scratch")
 hls_file.unlink(temp_directory="scratch")
 ```
 
+## Seeking
+
+`WebFile.seek(offset)` requires an open response (`WebFileError` if not open).
+Once open, it requires `Accept-Ranges: bytes`, a known total size, and
+`0 <= offset < size`; otherwise it raises `WebFileSeekError`. A no-op seek
+(`offset == current position`) returns without reopening or changing headers.
+A positive offset reopens with `Range: bytes=<offset>-`; offset 0 clears any
+existing `Range` header and reopens.
+
 ## Failures and retrying
 
 A failed `download()` normally leaves its scratch files behind so the failure
-can be inspected: `WebFile` keeps the `<filepath>.part` partial file (except
+can be inspected: `WebFile` keeps the `<file_path>.part` partial file (except
 when the downloaded size exceeds the expected size, in which case
 `_verify_size()` removes it), and `HlsFile` keeps the `temp_directory`
 segment/playlist tree (its scratch-preservation contract is covered by
@@ -121,7 +130,7 @@ filesystems (e.g. default macOS APFS) are not distinguished.
 
 ## Content-Disposition filename resolution
 
-`WebFile.get_filename()` resolves the output name in this order:
+`WebFile.get_file_name()` resolves the output name in this order:
 
 1. `filename*` (RFC 5987): `charset'language'percent-encoded`, decoded with the
    declared charset (UTF-8 when the charset is omitted).

@@ -12,7 +12,7 @@ from urllib.parse import urljoin, urlparse, urlunparse
 from pyscraper.cookies.model import CookieInput, coerce_cookie_jar
 from pyscraper.errors import PyscraperError
 from pyscraper.requests import RequestsMixin
-from pyscraper.utils import get_filename_from_url
+from pyscraper.utils import get_file_name_from_url
 from pyscraper.webfile import (
     FileIOBase,
     MyTqdm,
@@ -46,7 +46,7 @@ logger = logging.getLogger(__name__)
 
 def _safe_basename(url):
     """Return a usable local filename for a URL basename."""
-    basename = get_filename_from_url(url)
+    basename = get_file_name_from_url(url)
     if basename in ("", ".", ".."):
         return "video"
     return basename
@@ -61,7 +61,7 @@ def _apply_base_query_string(url, base_qs):
     return url
 
 
-def _validate_temp_directory(temp_directory, filepath):
+def _validate_temp_directory(temp_directory, file_path):
     """Reject a scratch directory that ``shutil.rmtree`` must not remove.
 
     Raises ``ValueError`` for empty or whitespace-only values, ``.``, ``..``,
@@ -80,10 +80,10 @@ def _validate_temp_directory(temp_directory, filepath):
             f"Invalid temp_directory (current working directory or its ancestor): "
             f"{temp_directory!r}"
         )
-    output = Path(filepath).resolve()
+    output = Path(file_path).resolve()
     if resolved == output or resolved in output.parents:
         raise ValueError(
-            f"temp_directory {temp_directory!r} must not contain the output file {filepath!r}"
+            f"temp_directory {temp_directory!r} must not contain the output file {file_path!r}"
         )
     return Path(temp_directory)
 
@@ -99,7 +99,7 @@ class HlsFileError(PyscraperError):
 
 
 class HlsFileMixin(WebFileMixin):
-    def get_filename(self):
+    def get_file_name(self):
         return str(Path(_safe_basename(self.url)).with_suffix(".mp4"))
 
 
@@ -111,9 +111,9 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         cookies: CookieInput = None,
         session=None,
         directory=".",
-        filename=None,
-        filestem=None,
-        filesuffix=None,
+        file_name=None,
+        file_stem=None,
+        file_suffix=None,
         timeout: int = 30,
         exception_translator=None,
     ):
@@ -125,9 +125,9 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         self.session = session
         self.timeout = timeout
         self.directory = directory
-        self.filename = filename
-        self.filestem = filestem
-        self.filesuffix = filesuffix
+        self.file_name = file_name
+        self.file_stem = file_stem
+        self.file_suffix = file_suffix
         self.exception_translator = exception_translator
         self._base_query_string = ""
 
@@ -292,7 +292,7 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         return name_map
 
     @cached_property
-    def m3u8_content_filename(self):
+    def m3u8_content_file_name(self):
         mapping = self._uri_to_local_name
         obj = copy.deepcopy(self.m3u8_obj)
         for init_section in obj.segment_map:
@@ -321,7 +321,7 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
             session=self.session,
             timeout=self.timeout,
             directory=temp_directory,
-            filename=mapping[absolute_uri],
+            file_name=mapping[absolute_uri],
             exception_translator=self.exception_translator,
         )
 
@@ -406,13 +406,13 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
 
     @property
     def temp_directory(self):
-        """Scratch directory for segments and the playlist (default ``directory / filestem``)."""
-        return self.directory / self.filestem
+        """Scratch directory for segments and the playlist (default ``directory / file_stem``)."""
+        return self.directory / self.file_stem
 
     @property
     def temp_file(self):
-        """Temporary ffmpeg output path (default ``.<filename>``)."""
-        return self.filepath.with_name("." + self.filepath.name)
+        """Temporary ffmpeg output path (default ``.<file_name>``)."""
+        return self.file_path.with_name("." + self.file_path.name)
 
     def clear_cache(self):
         """Clear cached properties defined anywhere in the class hierarchy."""
@@ -486,24 +486,24 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
                 yield wf.read()
 
     def _prepare_download(
-        self, directory, filename, filestem, filesuffix, temp_file, temp_directory
+        self, directory, file_name, file_stem, file_suffix, temp_file, temp_directory
     ):
         """Apply naming overrides and validate call-local scratch paths."""
         self.directory = directory
-        self.filename = filename
-        self.filestem = filestem
-        self.filesuffix = filesuffix
+        self.file_name = file_name
+        self.file_stem = file_stem
+        self.file_suffix = file_suffix
         resolved_temp_file = Path(temp_file) if temp_file is not None else self.temp_file
         resolved_temp_directory = _validate_temp_directory(
             temp_directory if temp_directory is not None else self.temp_directory,
-            self.filepath,
+            self.file_path,
         )
         return resolved_temp_file, resolved_temp_directory
 
     def _write_local_playlist(self, temp_directory):
-        m3u8_file = temp_directory / Path(self.filestem + ".m3u8")
+        m3u8_file = temp_directory / Path(self.file_stem + ".m3u8")
         with m3u8_file.open("w") as f:
-            f.write(self.m3u8_content_filename)
+            f.write(self.m3u8_content_file_name)
         return m3u8_file
 
     def _download_resources(self, temp_directory, progress_callback):
@@ -529,9 +529,9 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
     def download(
         self,
         directory=None,
-        filename=None,
-        filestem=None,
-        filesuffix=None,
+        file_name=None,
+        file_stem=None,
+        file_suffix=None,
         progress_callback=None,
         temp_file=None,
         temp_directory=None,
@@ -544,9 +544,9 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
 
         Args:
             directory (str or Path, optional): Output directory.
-            filename (str, optional): Output filename.
-            filestem (str, optional): Output file stem.
-            filesuffix (str, optional): Output file suffix.
+            file_name (str, optional): Output file name.
+            file_stem (str, optional): Output file stem.
+            file_suffix (str, optional): Output file suffix.
             progress_callback (callable, optional):
                 Callback function to notify download progress.
                 Called as progress_callback(current_resource_count, total_resource_count)
@@ -554,23 +554,23 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
                     current_resource_count (int): Number of resources downloaded so far.
                     total_resource_count (int): Total number of resources to download.
             temp_file (str or Path, optional):
-                Override the ffmpeg merge output path. Defaults to ``.<filename>``.
+                Override the ffmpeg merge output path. Defaults to ``.<file_name>``.
                 The override is local to this call and does not mutate the
                 instance; pass it to ``unlink(temp_file=...)`` to clean it up.
             temp_directory (str or Path, optional):
                 Override the segment/playlist scratch directory. Defaults to
-                ``directory / filestem``. Local to this call; pass it to
+                ``directory / file_stem``. Local to this call; pass it to
                 ``unlink(temp_directory=...)`` to clean it up.
         """
         resolved_temp_file, resolved_temp_directory = self._prepare_download(
-            directory, filename, filestem, filesuffix, temp_file, temp_directory
+            directory, file_name, file_stem, file_suffix, temp_file, temp_directory
         )
 
-        if self.filepath.exists():
-            self.logger.warning(f"{self.filepath} is already downloaded.")
-            return self.filepath
+        if self.file_path.exists():
+            self.logger.warning(f"{self.file_path} is already downloaded.")
+            return self.file_path
 
-        self.logger.info(f"Downloading {self.url} to {self.filepath}")
+        self.logger.info(f"Downloading {self.url} to {self.file_path}")
 
         self.directory.mkdir(parents=True, exist_ok=True)
         resolved_temp_directory.mkdir(parents=True, exist_ok=True)
@@ -582,11 +582,11 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         self._download_resources(resolved_temp_directory, progress_callback)
         self._merge_resources(m3u8_file, resolved_temp_file)
 
-        shutil.move(resolved_temp_file, self.filepath)
+        shutil.move(resolved_temp_file, self.file_path)
 
         shutil.rmtree(resolved_temp_directory)
 
-        return self.filepath
+        return self.file_path
 
     def unlink(self, temp_file=None, temp_directory=None):
         """Remove the merged file and the temporary file/directory.
@@ -600,7 +600,7 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         resolved_temp_file = Path(temp_file) if temp_file is not None else self.temp_file
         resolved_temp_directory = _validate_temp_directory(
             temp_directory if temp_directory is not None else self.temp_directory,
-            self.filepath,
+            self.file_path,
         )
 
         super().unlink()

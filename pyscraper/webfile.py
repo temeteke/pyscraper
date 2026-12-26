@@ -14,7 +14,7 @@ from pyscraper.cookies.http_headers import mark_cookie_attributes
 from pyscraper.cookies.model import CookieInput
 from pyscraper.errors import PyscraperError
 from pyscraper.requests import RequestsMixin
-from pyscraper.utils import get_filename_from_url
+from pyscraper.utils import get_file_name_from_url
 
 logger = logging.getLogger(__name__)
 
@@ -126,13 +126,13 @@ def _basename(value):
     return value.replace("\\", "/").rsplit("/", 1)[-1]
 
 
-def _is_valid_filename(name):
+def _is_valid_file_name(name):
     if not name.strip() or name in (".", ".."):
         return False
     return not any(ord(char) < 32 or ord(char) == 127 for char in name)
 
 
-def _filename_from_content_disposition(content_disposition):
+def _file_name_from_content_disposition(content_disposition):
     """Resolve a filename from a Content-Disposition header value.
 
     ``filename*`` takes precedence over ``filename``. Returns ``None`` when no
@@ -151,7 +151,7 @@ def _filename_from_content_disposition(content_disposition):
         if value is None:
             continue
         name = _basename(value)
-        if _is_valid_filename(name):
+        if _is_valid_file_name(name):
             return name
     return None
 
@@ -233,8 +233,8 @@ class WebFileMixin:
             return NotImplemented
         return self.url == other.url
 
-    def get_filename(self):
-        return get_filename_from_url(self.url)
+    def get_file_name(self):
+        return get_file_name_from_url(self.url)
 
     @property
     def directory(self):
@@ -251,52 +251,52 @@ class WebFileMixin:
                 self._directory = Path(directory)
 
     @property
-    def filestem(self):
-        if filestem := getattr(self, "_filestem", None):
-            return filestem
-        elif filename := getattr(self, "_filename", None):
-            return Path(filename).stem
+    def file_stem(self):
+        if file_stem := getattr(self, "_file_stem", None):
+            return file_stem
+        elif file_name := getattr(self, "_file_name", None):
+            return Path(file_name).stem
         else:
-            return Path(self.get_filename()).stem
+            return Path(self.get_file_name()).stem
 
-    @filestem.setter
-    def filestem(self, filestem):
-        if filestem:
-            self._filestem = filestem
+    @file_stem.setter
+    def file_stem(self, file_stem):
+        if file_stem:
+            self._file_stem = file_stem
 
     @property
-    def filesuffix(self):
-        if filesuffix := getattr(self, "_filesuffix", None):
-            return filesuffix
-        elif filename := getattr(self, "_filename", None):
-            return Path(filename).suffix
+    def file_suffix(self):
+        if file_suffix := getattr(self, "_file_suffix", None):
+            return file_suffix
+        elif file_name := getattr(self, "_file_name", None):
+            return Path(file_name).suffix
         else:
-            return Path(self.get_filename()).suffix
+            return Path(self.get_file_name()).suffix
 
-    @filesuffix.setter
-    def filesuffix(self, filesuffix):
-        if filesuffix:
-            self._filesuffix = filesuffix
+    @file_suffix.setter
+    def file_suffix(self, file_suffix):
+        if file_suffix:
+            self._file_suffix = file_suffix
 
     @property
-    def filename(self):
-        if filename := getattr(self, "_filename", None):
-            return filename
+    def file_name(self):
+        if file_name := getattr(self, "_file_name", None):
+            return file_name
         else:
-            return self.filestem + self.filesuffix
+            return self.file_stem + self.file_suffix
 
-    @filename.setter
-    def filename(self, filename):
-        if filename:
-            self._filename = filename
+    @file_name.setter
+    def file_name(self, file_name):
+        if file_name:
+            self._file_name = file_name
 
     @property
-    def filepath(self):
-        return Path(self.directory, self.filename)
+    def file_path(self):
+        return Path(self.directory, self.file_name)
 
     def unlink(self):
         try:
-            self.filepath.unlink()
+            self.file_path.unlink()
         except FileNotFoundError:
             pass
 
@@ -310,9 +310,9 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         session: requests.Session = None,
         timeout: int = 30,
         directory: str = ".",
-        filename: str = None,
-        filestem: str = None,
-        filesuffix: str = None,
+        file_name: str = None,
+        file_stem: str = None,
+        file_suffix: str = None,
         exception_translator=None,
     ):
         self.response = None
@@ -327,9 +327,9 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         self.session = session
         self.timeout = timeout
         self.directory = directory
-        self.filename = filename
-        self.filestem = filestem
-        self.filesuffix = filesuffix
+        self.file_name = file_name
+        self.file_stem = file_stem
+        self.file_suffix = file_suffix
         self.exception_translator = exception_translator
 
     def __enter__(self):
@@ -400,7 +400,7 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
             raise WebFileError(f"Invalid {header_name} header: {value!r}")
         return size
 
-    def get_filename(self):
+    def get_file_name(self):
         """Resolve the output filename.
 
         Prefers the ``Content-Disposition`` ``filename*`` parameter (RFC 5987),
@@ -408,18 +408,18 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         """
         if self.response is not None:
             if content_disposition := self.response.headers.get("Content-Disposition"):
-                if filename := _filename_from_content_disposition(content_disposition):
-                    return filename
-        return super().get_filename()
+                if file_name := _file_name_from_content_disposition(content_disposition):
+                    return file_name
+        return super().get_file_name()
 
     @property
-    def filesuffix(self):
-        if filesuffix := getattr(self, "_filesuffix", None):
-            return filesuffix
-        if filename := getattr(self, "_filename", None):
-            return Path(filename).suffix
+    def file_suffix(self):
+        if file_suffix := getattr(self, "_file_suffix", None):
+            return file_suffix
+        if file_name := getattr(self, "_file_name", None):
+            return Path(file_name).suffix
         # Prioritize URL extension if present
-        if url_suffix := Path(self.get_filename()).suffix:
+        if url_suffix := Path(self.get_file_name()).suffix:
             return url_suffix
         # Fallback to Content-Type when URL has no extension
         if self.response:
@@ -428,14 +428,14 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
                 return extension
         return ""
 
-    @filesuffix.setter
-    def filesuffix(self, filesuffix):
-        self._filesuffix = filesuffix
+    @file_suffix.setter
+    def file_suffix(self, file_suffix):
+        self._file_suffix = file_suffix
 
     @property
     def temp_file(self):
-        """Temporary path used while downloading (default ``<filepath>.part``)."""
-        return self.filepath.with_name(self.filepath.name + ".part")
+        """Temporary path used while downloading (default ``<file_path>.part``)."""
+        return self.file_path.with_name(self.file_path.name + ".part")
 
     def _translate_exception(self, exc, default):
         if self.exception_translator is not None:
@@ -559,32 +559,40 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         if offset == self.position:
             return self.position
 
-        if offset:
-            self.headers = {"Range": "bytes={}-".format(offset)}
-        else:
-            self.headers = {"Range": None}
-
+        self._set_range_header(offset)
         # Reopen response with new range
         self.open_response()
 
         return super().seek(offset)
 
+    def _set_range_header(self, offset):
+        value = f"bytes={offset}-" if offset else None
+        self._ensure_cookie_state()
+        with self._cookie_lock:
+
+            def update(headers):
+                for key in [key for key in headers if str(key).lower() == "range"]:
+                    del headers[key]
+                if value is not None:
+                    headers["Range"] = value
+
+            update(self.request_headers)
+            if self.session is not None:
+                update(self.session.headers)
+
     def _prepare_download(
         self,
         directory,
         file_name,
-        filename,
         file_stem,
-        filestem,
         file_suffix,
-        filesuffix,
         temp_file,
     ):
         """Apply naming overrides and resolve the temporary download path."""
         self.directory = directory
-        self.filename = file_name or filename
-        self.filestem = file_stem or filestem
-        self.filesuffix = file_suffix or filesuffix
+        self.file_name = file_name
+        self.file_stem = file_stem
+        self.file_suffix = file_suffix
 
         return Path(temp_file) if temp_file is not None else self.temp_file
 
@@ -653,11 +661,8 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         self,
         directory=None,
         file_name=None,
-        filename=None,
         file_stem=None,
-        filestem=None,
         file_suffix=None,
-        filesuffix=None,
         progress_callback=None,
         temp_file=None,
     ):
@@ -666,7 +671,7 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
 
         Args:
             directory (str or Path, optional): Output directory.
-            file_name, filename, file_stem, filestem, file_suffix, filesuffix: Output file naming options.
+            file_name, file_stem, file_suffix (str, optional): Output file naming options.
             progress_callback (callable, optional):
                 Callback function to notify download progress.
                 Called as progress_callback(current_size, total_size)
@@ -675,7 +680,7 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
                     total_size (int or None): Total number of bytes to download (None if unknown).
             temp_file (str or Path, optional):
                 Override the temporary path used for the partial download.
-                Defaults to ``<filepath>.part`` when omitted. The override is
+                Defaults to ``<file_path>.part`` when omitted. The override is
                 local to this call and does not mutate the instance; pass it to
                 ``unlink(temp_file=...)`` to clean it up.
         """
@@ -683,19 +688,16 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         resolved_temp_file = self._prepare_download(
             directory,
             file_name,
-            filename,
             file_stem,
-            filestem,
             file_suffix,
-            filesuffix,
             temp_file,
         )
 
-        if self.filepath.exists():
-            self.logger.warning(f"{self.filepath} is already downloaded.")
-            return self.filepath
+        if self.file_path.exists():
+            self.logger.warning(f"{self.file_path} is already downloaded.")
+            return self.file_path
 
-        self.logger.info(f"Downloading {self.url} to {self.filepath}")
+        self.logger.info(f"Downloading {self.url} to {self.file_path}")
 
         self.directory.mkdir(parents=True, exist_ok=True)
 
@@ -709,9 +711,9 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
                 self._download_unknown_size(wf, resolved_temp_file, progress_callback)
 
             wf.logger.debug("Removing temporary file")
-            shutil.move(resolved_temp_file, wf.filepath)
+            shutil.move(resolved_temp_file, wf.file_path)
 
-        return self.filepath
+        return self.file_path
 
     def unlink(self, temp_file=None):
         """Remove the downloaded file and its temporary file.

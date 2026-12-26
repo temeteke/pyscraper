@@ -36,39 +36,22 @@ failures to `WebPageError`. Curl decode failures surface as `WebPageError`.
 
 ## WebFile
 
-`WebFile` maps `requests` / `urllib3` residue to `WebFile*` errors the same way.
-It declares `urllib3>=2.8.0,<3` directly: 2.8.0 is the first release with every
-published advisory fixed, 1.26 is EOL, and the tests cover the 2.x-only
-`NameResolutionError`; the `<3` cap matches requests' own constraint.
-
-`open_response()` keeps the request-side mapping (connection →
-`WebFileConnectionError`, timeout → `WebFileTimeoutError`, other
-`RequestException` → `WebFileError`). `read()` narrows its `urllib3` mapping by
-category:
-
-- `NewConnectionError` (which covers `NameResolutionError`), `ProtocolError`,
-  `MaxRetryError`, `SSLError`, `ProxyError`, `IncompleteRead`, and
-  `InvalidChunkLength` become `WebFileConnectionError`.
-- The `TimeoutError` family becomes `WebFileTimeoutError`.
-- Everything else (`ResponseNotChunked`, `DecodeError`, other `HTTPError` such
-  as `PoolError` or `LocationValueError`) becomes the base `WebFileError`.
-
-The `NewConnectionError` case is matched before `TimeoutError` because it is
-itself a `TimeoutError` (via `ConnectTimeoutError`), and `ResponseNotChunked`
-is matched before `ProtocolError` because it subclasses it.
-`ResponseNotChunked` is response-format misuse (also a `ValueError`), so it is
-deliberately not classified as a connection failure. Exceptions outside the
-`urllib3.exceptions.HTTPError` hierarchy propagate unchanged.
+`WebFile` maps `requests` / `urllib3` failures to `WebFileConnectionError`
+(connection, protocol, and proxy failures), `WebFileTimeoutError`
+(timeouts), `WebFileClientError` / `WebFileServerError` (HTTP status errors
+with `status_code`), and `WebFileError` for other request or read failures.
+`WebFileSeekError` is raised when range requests are unsupported, the total
+size is unknown, or the offset is negative or out of range. Calling `seek()`
+before the response is open raises `WebFileError`.
 
 `WebFile.size` uses the `Content-Range` complete-length when present, otherwise
-`Content-Length`. It wraps a malformed non-integer or negative header in
-`WebFileError`, with the original `ValueError` preserved as `__cause__` for
-non-integers. Response headers are server-origin, so this is not covered by the
-programmer-error rule below. A missing or blank `Content-Length`, a blank
-`Content-Range`, a 206 response without `Content-Range` (its `Content-Length`
-is only the partial body length), and a complete-length of `*` (unknown, per
-RFC 9110) yield `None`. `download()` rejects an initial 206 response whose total
-size is unknown rather than saving a partial body as the complete file.
+`Content-Length`. Malformed non-integer or negative headers raise
+`WebFileError` (with the original `ValueError` preserved as `__cause__` for
+non-integers). Missing/blank headers, a 206 without `Content-Range`, and an
+unknown complete-length (`*`) yield `None`; `download()` rejects an initial 206
+response with unknown total size. Implementation-level urllib3 classification
+details live in
+[architecture](../development/architecture.md#error-translation-details).
 
 ## HlsFile
 

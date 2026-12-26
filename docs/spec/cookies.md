@@ -34,6 +34,13 @@ not part of the API. `apply_cookie_jar(session, cookies, ...)` is the explicit
 helper for replacing an existing session's cookie store, and accepts the same
 mapping/jar inputs as constructors.
 
+Public cookie imports: `Cookie`, `CookieJar`, `CookieStore`, `ResponseCookie`,
+`apply_cookie_jar`, `UnsupportedCookieSessionError`, and response metadata
+helpers are exported from both `pyscraper` and `pyscraper.cookies`.
+Conversion/typing helpers (`CookieInput`, `SameSite`, `HostOnlyCookiePolicy`,
+`HostOnlyRequestsCookieJar`, `coerce_cookie_jar`) are available from
+`pyscraper.cookies`.
+
 ## Reading cookies
 
 `cookies` returns a detached canonical `CookieJar` copy, preserving attributes

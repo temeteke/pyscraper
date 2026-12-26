@@ -17,7 +17,7 @@ pyscraper/
   constants.py             Shared constants
   utils.py                 CachedGenerator, LazyList, URL helpers
   http_session.py          Backend-independent session/headers/cookie mixin
-  requests.py              requests session factory mixin and host-only policy
+  requests.py              requests session factory and cookie-policy helpers
   sessions.py              Public session adoption/factories
   webfile.py               File downloads (range, progress, file I/O)
   hlsfile.py               HLS playlists, segments, FFmpeg merging (optional hls extra)
@@ -199,6 +199,31 @@ Error translation is part of the public contract and lives in the
 [error specification](../spec/errors.md). The design rule is that translation
 happens at public boundaries, preserves the original cause, and does not add
 automatic transient/permanent classification or retries.
+
+### Error translation details
+
+`WebFile` declares `urllib3>=2.8.0,<3` directly: 2.8.0 is the first release
+with every published advisory fixed, 1.26 is EOL, and the tests cover the
+2.x-only `NameResolutionError`; the `<3` cap matches requests' own constraint.
+
+`open_response()` maps request-side failures (connection →
+`WebFileConnectionError`, timeout → `WebFileTimeoutError`, other
+`RequestException` → `WebFileError`). `read()` narrows its `urllib3` mapping by
+category:
+
+- `NewConnectionError` (which covers `NameResolutionError`), `ProtocolError`,
+  `MaxRetryError`, `SSLError`, `ProxyError`, `IncompleteRead`, and
+  `InvalidChunkLength` become `WebFileConnectionError`.
+- The `TimeoutError` family becomes `WebFileTimeoutError`.
+- Everything else (`ResponseNotChunked`, `DecodeError`, other `HTTPError` such
+  as `PoolError` or `LocationValueError`) becomes the base `WebFileError`.
+
+`NewConnectionError` is matched before `TimeoutError` because it subclasses
+`TimeoutError` via `ConnectTimeoutError`; `ResponseNotChunked` is matched
+before `ProtocolError` because it subclasses it. `ResponseNotChunked` is
+response-format misuse (also a `ValueError`), so it is deliberately not a
+connection failure. Exceptions outside the `urllib3.exceptions.HTTPError`
+hierarchy propagate unchanged.
 
 ### Version from Git tags
 

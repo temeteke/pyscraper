@@ -535,7 +535,7 @@ class TestWebFileDownloadSize:
             {"Content-Range": "bytes 128-1023/*", "Content-Length": "896"},
         )
 
-        wf = WebFile("https://example.com/file", directory=tmp_path, filename="file")
+        wf = WebFile("https://example.com/file", directory=tmp_path, file_name="file")
         wf.response = initial
 
         def fake_seek(offset):
@@ -562,7 +562,7 @@ class TestWebFileDownloadSize:
             {"Content-Range": "bytes 128-255/*", "Content-Length": "128"},
         )
 
-        wf = WebFile("https://example.com/file", directory=tmp_path, filename="file")
+        wf = WebFile("https://example.com/file", directory=tmp_path, file_name="file")
         wf.response = initial
 
         def fake_seek(offset):
@@ -588,7 +588,7 @@ class TestWebFileDownloadSize:
             {"Content-Range": "bytes 128-1023/*", "Content-Length": "896"},
         )
 
-        wf = WebFile("https://example.com/file", directory=tmp_path, filename="file")
+        wf = WebFile("https://example.com/file", directory=tmp_path, file_name="file")
         wf.response = initial
 
         def fake_seek(offset):
@@ -619,11 +619,11 @@ class TestWebFileDownloadSize:
             "https://example.com/file",
             session=session,
             directory=tmp_path,
-            filename="file",
+            file_name="file",
         )
         with pytest.raises(WebFileError, match="partial response"):
             wf.download()
-        assert not wf.filepath.exists()
+        assert not wf.file_path.exists()
 
     def test_download_malformed_content_length_raises_webfile_error(
         self, mocker, mock_http_response, tmp_path
@@ -637,11 +637,11 @@ class TestWebFileDownloadSize:
             "https://example.com/file",
             session=session,
             directory=tmp_path,
-            filename="file",
+            file_name="file",
         )
         with pytest.raises(WebFileError, match="Invalid Content-Length"):
             wf.download()
-        assert not wf.filepath.exists()
+        assert not wf.file_path.exists()
 
 
 class TestPlaywrightTranslation:
@@ -725,7 +725,8 @@ class TestPlaywrightTranslation:
         failure = PlaywrightError("crashed")
         page._page.locator.return_value.get_attribute.side_effect = failure
         with pytest.raises(WebPageBrowserError) as exc:
-            page.switch_to_frame("//iframe")
+            with page.switch_to_frame("//iframe"):
+                pass
         assert exc.value.__cause__ is failure
 
     def test_element_property_translates(self, mocker):

@@ -98,14 +98,21 @@ class TestHlsFile:
     def test_directory(self, hls_file):
         assert hls_file.directory == Path(".")
 
-    def test_filestem(self, hls_file):
-        assert hls_file.filestem == "video"
+    def test_file_stem(self, hls_file):
+        assert hls_file.file_stem == "video"
 
-    def test_filesuffix(self, hls_file):
-        assert hls_file.filesuffix == ".mp4"
+    def test_file_suffix(self, hls_file):
+        assert hls_file.file_suffix == ".mp4"
 
-    def test_filename(self, hls_file):
-        assert hls_file.filename == "video.mp4"
+    def test_file_name(self, hls_file):
+        assert hls_file.file_name == "video.mp4"
+
+    def test_constructor_file_stem_and_suffix(self, url, tmp_path):
+        hls = HlsFile(url, directory=tmp_path, file_stem="custom", file_suffix=".mkv")
+        assert hls.file_stem == "custom"
+        assert hls.file_suffix == ".mkv"
+        assert hls.file_name == "custom.mkv"
+        assert hls.temp_directory == tmp_path / "custom"
 
     def test_m3u8_content_url(self, hls_file):
         assert (
@@ -124,9 +131,9 @@ https://raw.githubusercontent.com/temeteke/pyscraper/master/tests/testdata/video
 """.strip()
         )
 
-    def test_m3u8_content_filename(self, hls_file):
+    def test_m3u8_content_file_name(self, hls_file):
         assert (
-            hls_file.m3u8_content_filename.strip()
+            hls_file.m3u8_content_file_name.strip()
             == """
 #EXTM3U
 #EXT-X-VERSION:3
@@ -224,8 +231,8 @@ video002.ts
         hls_file_absolute_url.unlink()
         assert not f.exists()
 
-    def test_download_unlink_filename(self, hls_file):
-        f = hls_file.download(filename="video_file.mp4")
+    def test_download_unlink_file_name(self, hls_file):
+        f = hls_file.download(file_name="video_file.mp4")
         assert f.exists()
         assert f.name == "video_file.mp4"
 
@@ -253,7 +260,7 @@ video002.ts
             hls.download(directory=tmp_path, temp_directory=scratch)
         assert exc.value is failure or exc.value.__cause__ is failure
         assert (scratch / "video.m3u8").exists()
-        assert not hls.filepath.exists()
+        assert not hls.file_path.exists()
         if failure_stage == "resource":
             ffmpeg.assert_not_called()
         else:
@@ -300,11 +307,11 @@ video002.ts
         assert "-extension_picky 0" in input_opts
 
     def test_temp_file_default(self, hls_file):
-        assert hls_file.temp_file == hls_file.filepath.with_name("." + hls_file.filepath.name)
+        assert hls_file.temp_file == hls_file.file_path.with_name("." + hls_file.file_path.name)
         assert hls_file.temp_file == Path(".video.mp4")
 
     def test_temp_directory_default(self, hls_file):
-        assert hls_file.temp_directory == hls_file.directory / hls_file.filestem
+        assert hls_file.temp_directory == hls_file.directory / hls_file.file_stem
         assert hls_file.temp_directory == Path("video")
 
     def test_download_temp_file_override(self, url, tmp_path, mocker):
@@ -361,6 +368,27 @@ video002.ts
         assert (temp_directory / "video000.ts").exists()
         assert (temp_directory / "video001.ts").exists()
         assert (temp_directory / "video002.ts").exists()
+
+    def test_download_file_stem_and_suffix(self, url, tmp_path, mocker):
+        hls = HlsFile(url)
+        calls = []
+
+        class CaptureFFmpeg:
+            def __init__(
+                self, inputs=None, outputs=None, global_options=None, executable="ffmpeg"
+            ):
+                calls.append((inputs, outputs))
+                self.outputs = outputs or {}
+
+            def run(self, *args, **kwargs):
+                out_file = list(self.outputs.keys())[0]
+                Path(out_file).write_bytes(b"mock")
+
+        mocker.patch("pyscraper.hlsfile.ffmpy.FFmpeg", CaptureFFmpeg)
+        path = hls.download(directory=tmp_path, file_stem="custom", file_suffix=".mkv")
+        assert path == tmp_path / "custom.mkv"
+        inputs, _ = calls[0]
+        assert str(tmp_path / "custom" / "custom.m3u8") in inputs
 
     def test_exists_then_download_temp_directory_override(self, url, tmp_path, mocker):
         hls = HlsFile(url)
@@ -453,20 +481,20 @@ video002.ts
         assert temp_file.exists() is False
         assert temp_directory.exists() is False
 
-    def test_get_filename_ignores_content_disposition(self, url):
+    def test_get_file_name_ignores_content_disposition(self, url):
         from unittest.mock import Mock
 
         hls = HlsFile(url)
         hls.response = Mock(headers={"Content-Disposition": 'attachment; filename="evil.mp4"'})
 
-        assert hls.get_filename() == "video.mp4"
+        assert hls.get_file_name() == "video.mp4"
 
-    def test_get_filename_with_empty_url_basename(self):
-        assert HlsFile("https://example.com/").get_filename() == "video.mp4"
+    def test_get_file_name_with_empty_url_basename(self):
+        assert HlsFile("https://example.com/").get_file_name() == "video.mp4"
 
     @pytest.mark.parametrize("url", ["https://example.com/.", "https://example.com/.."])
-    def test_get_filename_with_dot_basenames(self, url):
-        assert HlsFile(url).get_filename() == "video.mp4"
+    def test_get_file_name_with_dot_basenames(self, url):
+        assert HlsFile(url).get_file_name() == "video.mp4"
 
     def test_uri_to_local_name_normalizes_dot_basename(self):
         import m3u8
@@ -590,17 +618,17 @@ video002.ts
         assert (tmp_path / "video.mp4").exists() is False
 
     def test_unlink_rejects_temp_directory_containing_output_without_deleting(self, url, tmp_path):
-        hls = HlsFile(url, directory=tmp_path, filename="video.mp4")
-        filepath = hls.filepath
+        hls = HlsFile(url, directory=tmp_path, file_name="video.mp4")
+        file_path = hls.file_path
         temp_directory = hls.temp_directory
-        filepath.write_bytes(b"merged")
+        file_path.write_bytes(b"merged")
         temp_directory.mkdir(parents=True, exist_ok=True)
         (temp_directory / "video000.ts").write_bytes(b"segment")
 
         with pytest.raises(ValueError):
             hls.unlink(temp_directory=tmp_path)
 
-        assert filepath.exists() is True
+        assert file_path.exists() is True
         assert temp_directory.exists() is True
 
     def test_session(self):
@@ -614,7 +642,7 @@ video002.ts
         _ = hls_file.m3u8_obj
         _ = hls_file.m3u8_content
         _ = hls_file.m3u8_content_url
-        _ = hls_file.m3u8_content_filename
+        _ = hls_file.m3u8_content_file_name
         _ = hls_file._uri_to_local_name
         _ = hls_file.web_files
 
@@ -622,7 +650,7 @@ video002.ts
         assert "m3u8_obj" in hls_file.__dict__
         assert "m3u8_content" in hls_file.__dict__
         assert "m3u8_content_url" in hls_file.__dict__
-        assert "m3u8_content_filename" in hls_file.__dict__
+        assert "m3u8_content_file_name" in hls_file.__dict__
         assert "_uri_to_local_name" in hls_file.__dict__
         assert "web_files" in hls_file.__dict__
 
@@ -633,7 +661,7 @@ video002.ts
         assert "m3u8_obj" not in hls_file.__dict__
         assert "m3u8_content" not in hls_file.__dict__
         assert "m3u8_content_url" not in hls_file.__dict__
-        assert "m3u8_content_filename" not in hls_file.__dict__
+        assert "m3u8_content_file_name" not in hls_file.__dict__
         assert "_uri_to_local_name" not in hls_file.__dict__
         assert "web_files" not in hls_file.__dict__
 
@@ -683,7 +711,7 @@ video002.ts
         assert "X" not in wf2.request_headers
 
     def test_no_map_in_segment_only_playlist(self, hls_file):
-        content = hls_file.m3u8_content_filename
+        content = hls_file.m3u8_content_file_name
         assert "#EXT-X-MAP:" not in content
         assert (
             content.strip()
@@ -707,15 +735,15 @@ class TestHlsFileWithMap:
     def hls_file_with_map(self, url_with_map):
         return HlsFile(url_with_map)
 
-    def test_m3u8_content_filename_has_map(self, hls_file_with_map):
-        content = hls_file_with_map.m3u8_content_filename
+    def test_m3u8_content_file_name_has_map(self, hls_file_with_map):
+        content = hls_file_with_map.m3u8_content_file_name
         assert "#EXT-X-MAP:" in content
         assert "init.mp4?token=abc" not in content
         assert '#EXT-X-MAP:URI="init.mp4"' in content
         assert "BYTERANGE" in content
 
-    def test_m3u8_content_filename_segments(self, hls_file_with_map):
-        content = hls_file_with_map.m3u8_content_filename
+    def test_m3u8_content_file_name_segments(self, hls_file_with_map):
+        content = hls_file_with_map.m3u8_content_file_name
         assert "seg0.m4s" in content
         assert "seg1.m4s" in content
         assert "#EXTINF:" in content
@@ -724,10 +752,10 @@ class TestHlsFileWithMap:
     def test_web_files_order(self, hls_file_with_map):
         files = hls_file_with_map.web_files
         assert len(files) == 3
-        assert files[0].filename == "init.mp4"
-        assert files[0].filename.endswith(".mp4")
-        assert files[1].filename == "seg0.m4s"
-        assert files[2].filename == "seg1.m4s"
+        assert files[0].file_name == "init.mp4"
+        assert files[0].file_name.endswith(".mp4")
+        assert files[1].file_name == "seg0.m4s"
+        assert files[2].file_name == "seg1.m4s"
 
     def test_read_contains_init(self, hls_file_with_map):
         data = hls_file_with_map.read()
@@ -774,25 +802,25 @@ class TestHlsFileCollideSeg:
         assert f0 != "init.mp4"
         assert f1 != "init.mp4"
 
-    def test_m3u8_content_filename_no_original(self, hls_file_collide_seg):
-        content = hls_file_collide_seg.m3u8_content_filename
+    def test_m3u8_content_file_name_no_original(self, hls_file_collide_seg):
+        content = hls_file_collide_seg.m3u8_content_file_name
         assert "a/init.mp4" not in content
         assert "b/init.mp4" not in content
         assert "a/seg.ts" not in content
         assert "b/seg.ts" not in content
 
     def test_web_files_filenames_differ(self, hls_file_collide_seg):
-        filenames = [wf.filename for wf in hls_file_collide_seg.web_files]
+        filenames = [wf.file_name for wf in hls_file_collide_seg.web_files]
         assert len(filenames) == len(set(filenames))
 
     def test_web_files_order(self, hls_file_collide_seg):
         files = hls_file_collide_seg.web_files
         assert len(files) == 4
-        assert files[0].filename.endswith(".mp4")
-        assert files[1].filename.endswith(".ts")
-        assert files[2].filename.endswith(".mp4")
-        assert files[3].filename.endswith(".ts")
-        assert files[0].filename != files[2].filename
+        assert files[0].file_name.endswith(".mp4")
+        assert files[1].file_name.endswith(".ts")
+        assert files[2].file_name.endswith(".mp4")
+        assert files[3].file_name.endswith(".ts")
+        assert files[0].file_name != files[2].file_name
 
     def test_download(self, hls_file_collide_seg):
         f = hls_file_collide_seg.download()
@@ -826,14 +854,14 @@ class TestHlsFileCollideInitQuery:
     def test_web_files_order(self, hls_file_collide_query):
         files = hls_file_collide_query.web_files
         assert len(files) == 4
-        assert files[0].filename.endswith(".mp4")
-        assert "seg0" in files[1].filename
-        assert files[2].filename.endswith(".mp4")
-        assert "seg1" in files[3].filename
-        assert files[0].filename != files[2].filename
+        assert files[0].file_name.endswith(".mp4")
+        assert "seg0" in files[1].file_name
+        assert files[2].file_name.endswith(".mp4")
+        assert "seg1" in files[3].file_name
+        assert files[0].file_name != files[2].file_name
 
-    def test_m3u8_content_filename_uses_local(self, hls_file_collide_query):
-        content = hls_file_collide_query.m3u8_content_filename
+    def test_m3u8_content_file_name_uses_local(self, hls_file_collide_query):
+        content = hls_file_collide_query.m3u8_content_file_name
         assert "init.mp4?token=a" not in content
         assert "init.mp4?token=b" not in content
 
@@ -903,20 +931,20 @@ class TestHlsFileWithKey:
         assert "https://cdn.example.com/key.bin" in mapping
         assert mapping["https://cdn.example.com/key.bin"] == "key.bin"
 
-    def test_m3u8_content_filename_rewrites_key_uri(self, hls_file_with_key):
-        content = hls_file_with_key.m3u8_content_filename
+    def test_m3u8_content_file_name_rewrites_key_uri(self, hls_file_with_key):
+        content = hls_file_with_key.m3u8_content_file_name
         assert 'URI="key.bin"' in content
         assert "https://cdn.example.com/key.bin" not in content
 
     def test_web_files_contains_key(self, hls_file_with_key):
         files = hls_file_with_key.web_files
         assert len(files) == 4
-        assert files[0].filename.endswith(".ts")
-        assert files[3].filename == "key.bin"
+        assert files[0].file_name.endswith(".ts")
+        assert files[3].file_name == "key.bin"
 
     def test_web_files_keys_at_end(self, hls_file_with_key):
         files = hls_file_with_key.web_files
-        assert files[-1].filename == "key.bin"
+        assert files[-1].file_name == "key.bin"
 
     def test_read_raises_on_encrypted(self, hls_file_with_key):
         with pytest.raises(HlsFileError, match=r"Cannot read\(\) encrypted"):

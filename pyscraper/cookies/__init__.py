@@ -13,13 +13,19 @@ from .model import (
     coerce_cookie_jar,
 )
 from .requests_adapter import HostOnlyRequestsCookieJar
-from .session_store import CookieStore
+from .session_store import (
+    CookieStore,
+    UnsupportedCookieSessionError,
+    apply_cookie_jar,
+)
 
 __all__ = [
     "Cookie",
     "CookieInput",
     "CookieJar",
     "CookieStore",
+    "UnsupportedCookieSessionError",
+    "apply_cookie_jar",
     "HostOnlyCookiePolicy",
     "ResponseCookie",
     "SameSite",

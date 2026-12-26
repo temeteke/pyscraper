@@ -13,7 +13,7 @@ def url():
 
 
 @pytest.fixture(scope="session")
-def filename():
+def file_name():
     return "test.txt"
 
 
@@ -26,8 +26,8 @@ def content(url):
 
 class TestWebFile:
     @pytest.fixture
-    def webfile(self, url, filename):
-        return WebFile(url, filename=filename)
+    def webfile(self, url, file_name):
+        return WebFile(url, file_name=file_name)
 
     def test_url_01(self, webfile, url):
         assert webfile.url == url
@@ -39,14 +39,26 @@ class TestWebFile:
     def test_directory(self, webfile):
         assert webfile.directory == Path(".")
 
-    def test_filestem(self, webfile):
-        assert webfile.filestem == "test"
+    def test_file_stem(self, webfile):
+        assert webfile.file_stem == "test"
 
-    def test_filesuffix(self, webfile):
-        assert webfile.filesuffix == ".txt"
+    def test_file_suffix(self, webfile):
+        assert webfile.file_suffix == ".txt"
 
-    def test_filename(self, webfile):
-        assert webfile.filename == "test.txt"
+    def test_file_name(self, webfile):
+        assert webfile.file_name == "test.txt"
+
+    def test_constructor_file_stem_and_suffix(self, url):
+        wf = WebFile(url, file_stem="custom", file_suffix=".dat")
+        assert wf.file_stem == "custom"
+        assert wf.file_suffix == ".dat"
+        assert wf.file_name == "custom.dat"
+
+    def test_download_file_stem_and_suffix(self, url, tmp_path):
+        wf = WebFile(url, directory=tmp_path)
+        path = wf.download(file_stem="custom", file_suffix=".dat")
+        assert path == tmp_path / "custom.dat"
+        assert path.exists()
 
     def test_read_0(self, webfile, content):
         with webfile as wf:
@@ -77,6 +89,67 @@ class TestWebFile:
     def test_seek_error(self, webfile):
         with pytest.raises(WebFileError):
             webfile.seek(512)
+
+    def test_seek_updates_only_range_and_preserves_headers(self, mock_session, mock_http_response):
+        first = mock_http_response(
+            200,
+            b"x" * 1024,
+            {"Accept-Ranges": "bytes", "Content-Length": "1024"},
+            "https://example.com/file",
+        )
+        ranged = mock_http_response(
+            206,
+            b"x" * 512,
+            {
+                "Accept-Ranges": "bytes",
+                "Content-Range": "bytes 512-1023/1024",
+                "Content-Length": "512",
+            },
+            "https://example.com/file",
+        )
+        reset = mock_http_response(
+            206,
+            b"x" * 1024,
+            {
+                "Accept-Ranges": "bytes",
+                "Content-Range": "bytes 0-1023/1024",
+                "Content-Length": "1024",
+            },
+            "https://example.com/file",
+        )
+        mock_session.get.side_effect = [first, ranged, reset]
+        wf = WebFile(
+            "https://example.com/file",
+            headers={"Authorization": "Bearer secret", "X-Test": "1"},
+            session=mock_session,
+        )
+        wf.open()
+        wf.seek(512)
+        assert wf.headers["Authorization"] == "Bearer secret"
+        assert wf.headers["Range"] == "bytes=512-"
+        assert mock_session.headers["Authorization"] == "Bearer secret"
+        assert mock_session.headers["Range"] == "bytes=512-"
+        wf.seek(0)
+        assert "Range" not in wf.headers
+        assert "Range" not in mock_session.headers
+        assert wf.headers["Authorization"] == "Bearer secret"
+        wf.close()
+
+    def test_seek_same_position_does_not_reopen(self, mock_session, mock_http_response):
+        mock_session.get.return_value = mock_http_response(
+            200,
+            b"x" * 1024,
+            {"Accept-Ranges": "bytes", "Content-Length": "1024"},
+            "https://example.com/file",
+        )
+        with WebFile("https://example.com/file", session=mock_session) as wf:
+            wf.seek(0)
+            assert mock_session.get.call_count == 1
+
+    def test_seek_offset_equal_to_size_is_out_of_range(self, webfile):
+        with pytest.raises(WebFileSeekError):
+            with webfile as wf:
+                wf.seek(1024)
 
     def test_seek_range_not_supported(self):
         with pytest.raises(WebFileSeekError):
@@ -122,13 +195,13 @@ class TestWebFile:
         snapshot["X-Test"] = "changed"
         assert session.headers["X-Test"] == "1"
 
-    def test_download_unlink_filename(self, webfile):
-        f = webfile.download(filename="test2.txt")
+    def test_download_unlink_file_name(self, webfile):
+        f = webfile.download(file_name="test2.txt")
         assert f.exists() is True
         assert f.name == "test2.txt"
-        assert webfile.filename == "test2.txt"
-        assert webfile.filestem == "test2"
-        assert webfile.filesuffix == ".txt"
+        assert webfile.file_name == "test2.txt"
+        assert webfile.file_stem == "test2"
+        assert webfile.file_suffix == ".txt"
 
         webfile.unlink()
         assert f.exists() is False
@@ -139,7 +212,7 @@ class TestWebFile:
         with open(temp_file, "wb") as f:
             f.write(content[:128])
 
-        f = webfile.download(filename="test.txt")
+        f = webfile.download(file_name="test.txt")
         assert f.exists() is True
         assert temp_file.exists() is False
 
@@ -147,21 +220,21 @@ class TestWebFile:
         assert f.exists() is False
 
     def test_download_range_not_supported(self, content):
-        webfile = WebFile("https://httpbin.org/bytes/1024", filename="test.txt")
+        webfile = WebFile("https://httpbin.org/bytes/1024", file_name="test.txt")
         temp_file = Path("test.txt.part")
 
         with open(temp_file, "wb") as f:
             f.write(content[:128])
 
-        f = webfile.download(filename="test.txt")
+        f = webfile.download(file_name="test.txt")
         assert f.exists() is True
         assert temp_file.exists() is False
 
         webfile.unlink()
         assert f.exists() is False
 
-    def test_download_progress_callback(self, url, filename):
-        web_file = WebFile(url, filename=filename)
+    def test_download_progress_callback(self, url, file_name):
+        web_file = WebFile(url, file_name=file_name)
         progresses = []
 
         def cb(current, total):
@@ -224,26 +297,26 @@ class TestWebFile:
         with WebFile("https://httpbin.org/cookies", cookies={"test": "test"}) as wf:
             assert wf.cookies.get_dict()["test"] == "test"
 
-    def test_filestem_close(self):
-        assert WebFile("https://httpbin.org/image/jpeg").filestem == "jpeg"
+    def test_file_stem_close(self):
+        assert WebFile("https://httpbin.org/image/jpeg").file_stem == "jpeg"
 
-    def test_filestem_open(self):
+    def test_file_stem_open(self):
         with WebFile("https://httpbin.org/image/jpeg") as wf:
-            assert wf.filestem == "jpeg"
+            assert wf.file_stem == "jpeg"
 
-    def test_filesuffix_close(self):
-        assert WebFile("https://httpbin.org/image/jpeg").filesuffix == ""
+    def test_file_suffix_close(self):
+        assert WebFile("https://httpbin.org/image/jpeg").file_suffix == ""
 
-    def test_filesuffix_open(self):
+    def test_file_suffix_open(self):
         with WebFile("https://httpbin.org/image/jpeg") as wf:
-            assert wf.filesuffix == ".jpg"
+            assert wf.file_suffix == ".jpg"
 
-    def test_filename_close(self):
-        assert WebFile("https://httpbin.org/image/jpeg").filename == "jpeg"
+    def test_file_name_close(self):
+        assert WebFile("https://httpbin.org/image/jpeg").file_name == "jpeg"
 
-    def test_filename_open(self):
+    def test_file_name_open(self):
         with WebFile("https://httpbin.org/image/jpeg") as wf:
-            assert wf.filename == "jpeg.jpg"
+            assert wf.file_name == "jpeg.jpg"
 
     def test_user_agent_close(self):
         assert not WebFile("https://httpbin.org/user-agent").user_agent
@@ -260,8 +333,8 @@ class TestWebFile:
     def test_jpeg_extension_close(self):
         """Test that .jpeg extension is preserved when WebFile is closed"""
         wf = WebFile("https://httpbin.org/image.jpeg")
-        assert wf.filesuffix == ".jpeg"
-        assert wf.filename == "image.jpeg"
+        assert wf.file_suffix == ".jpeg"
+        assert wf.file_name == "image.jpeg"
 
     def test_jpeg_extension_open(self):
         """Test that .jpeg extension is preserved when WebFile is opened (Content-Type: image/jpeg)"""
@@ -275,8 +348,8 @@ class TestWebFile:
 
         # Even though Content-Type is image/jpeg (which would default to .jpg),
         # the URL extension .jpeg should be preserved
-        assert wf.filesuffix == ".jpeg"
-        assert wf.filename == "photo.jpeg"
+        assert wf.file_suffix == ".jpeg"
+        assert wf.file_name == "photo.jpeg"
 
     def test_jpg_extension_open(self):
         """Test that .jpg extension is preserved when WebFile is opened"""
@@ -288,8 +361,8 @@ class TestWebFile:
         mock_response.url = "https://example.com/photo.jpg"
         wf.response = mock_response
 
-        assert wf.filesuffix == ".jpg"
-        assert wf.filename == "photo.jpg"
+        assert wf.file_suffix == ".jpg"
+        assert wf.file_name == "photo.jpg"
 
     def test_url_without_extension_uses_content_type(self):
         """Test that Content-Type is used when URL has no extension"""
@@ -302,27 +375,27 @@ class TestWebFile:
         wf.response = mock_response
 
         # URL has no extension, so should use Content-Type which is image/png -> .png
-        assert wf.filesuffix == ".png"
-        assert wf.filename == "image.png"
+        assert wf.file_suffix == ".png"
+        assert wf.file_name == "image.png"
 
-    def test_read_without_open_raises_error(self, url, filename):
+    def test_read_without_open_raises_error(self, url, file_name):
         """Test that calling read() without opening raises WebFileError"""
-        wf = WebFile(url, filename=filename)
+        wf = WebFile(url, file_name=file_name)
         with pytest.raises(WebFileError, match="Response is not opened"):
             wf.read()
 
-    def test_seek_without_open_raises_error(self, url, filename):
+    def test_seek_without_open_raises_error(self, url, file_name):
         """Test that calling seek() without opening raises WebFileError"""
-        wf = WebFile(url, filename=filename)
+        wf = WebFile(url, file_name=file_name)
         with pytest.raises(WebFileError, match="not opened"):
             wf.seek(100)
 
     def test_temp_file_default(self, webfile):
-        assert webfile.temp_file == webfile.filepath.with_name(webfile.filepath.name + ".part")
+        assert webfile.temp_file == webfile.file_path.with_name(webfile.file_path.name + ".part")
         assert webfile.temp_file == Path("test.txt.part")
 
     def test_download_temp_file_override(self, url, tmp_path):
-        wf = WebFile(url, filename="test.txt", directory=tmp_path)
+        wf = WebFile(url, file_name="test.txt", directory=tmp_path)
         temp_file = tmp_path / "custom.part"
 
         f = wf.download(temp_file=temp_file)
@@ -336,14 +409,14 @@ class TestWebFile:
         assert f.exists() is False
 
     def test_download_temp_file_override_is_not_stateful(self, url, tmp_path):
-        wf = WebFile(url, filename="test.txt", directory=tmp_path)
+        wf = WebFile(url, file_name="test.txt", directory=tmp_path)
 
         wf.download(temp_file=tmp_path / "custom.part")
 
         assert wf.temp_file == tmp_path / "test.txt.part"
 
     def test_download_temp_file_override_unlink(self, url, tmp_path):
-        wf = WebFile(url, filename="test.txt", directory=tmp_path)
+        wf = WebFile(url, file_name="test.txt", directory=tmp_path)
         temp_file = tmp_path / "custom.part"
         temp_file.write_bytes(b"partial")
 
@@ -360,7 +433,7 @@ class TestWebFile:
         mock_session.get.return_value = mock_http_response(200, b"generic response", {})
         wf = WebFile(
             "https://example.com/no-size.bin",
-            filename="no-size.bin",
+            file_name="no-size.bin",
             directory=tmp_path,
             session=mock_session,
         )
@@ -379,7 +452,7 @@ class TestWebFile:
         mock_session.get.return_value = mock_http_response(200, b"partial data", {})
         wf = WebFile(
             "https://example.com/no-size.bin",
-            filename="no-size.bin",
+            file_name="no-size.bin",
             directory=tmp_path,
             session=mock_session,
         )
@@ -388,7 +461,7 @@ class TestWebFile:
         with pytest.raises(WebFileError):
             wf.download()
 
-        assert wf.filepath.exists() is False
+        assert wf.file_path.exists() is False
         assert wf.temp_file.read_bytes() == b"partial data"
 
     def test_download_size_mismatch_smaller_keeps_temp(
@@ -401,7 +474,7 @@ class TestWebFile:
         )
         wf = WebFile(
             "https://example.com/file.bin",
-            filename="file.bin",
+            file_name="file.bin",
             directory=tmp_path,
             session=mock_session,
         )
@@ -409,7 +482,7 @@ class TestWebFile:
         with pytest.raises(WebFileError, match="smaller"):
             wf.download()
 
-        assert wf.filepath.exists() is False
+        assert wf.file_path.exists() is False
         assert wf.temp_file.read_bytes() == b"x" * 10
 
     def test_download_size_mismatch_larger_removes_temp(
@@ -422,7 +495,7 @@ class TestWebFile:
         )
         wf = WebFile(
             "https://example.com/file.bin",
-            filename="file.bin",
+            file_name="file.bin",
             directory=tmp_path,
             session=mock_session,
         )
@@ -430,13 +503,13 @@ class TestWebFile:
         with pytest.raises(WebFileError, match="larger"):
             wf.download()
 
-        assert wf.filepath.exists() is False
+        assert wf.file_path.exists() is False
         assert wf.temp_file.exists() is False
 
     def test_download_uses_move_for_cross_device(self, url, tmp_path, mocker):
         import errno
 
-        wf = WebFile(url, filename="test.txt", directory=tmp_path)
+        wf = WebFile(url, file_name="test.txt", directory=tmp_path)
         mocker.patch(
             "os.rename",
             side_effect=OSError(errno.EXDEV, "Invalid cross-device link"),
@@ -456,87 +529,87 @@ class TestWebFile:
         wf.response = response
         return wf
 
-    def test_get_filename_content_disposition_quoted(self):
+    def test_get_file_name_content_disposition_quoted(self):
         wf = self._webfile_with_content_disposition('attachment; filename="a.mp4"')
-        assert wf.get_filename() == "a.mp4"
+        assert wf.get_file_name() == "a.mp4"
 
-    def test_get_filename_content_disposition_without_type(self):
+    def test_get_file_name_content_disposition_without_type(self):
         wf = self._webfile_with_content_disposition("filename=a.mp4")
-        assert wf.get_filename() == "a.mp4"
+        assert wf.get_file_name() == "a.mp4"
 
-    def test_get_filename_content_disposition_without_type_multiple_params(self):
+    def test_get_file_name_content_disposition_without_type_multiple_params(self):
         wf = self._webfile_with_content_disposition('filename="a.mp4"; size=1')
-        assert wf.get_filename() == "a.mp4"
+        assert wf.get_file_name() == "a.mp4"
 
-    def test_get_filename_content_disposition_without_type_quoted_semicolon(self):
+    def test_get_file_name_content_disposition_without_type_quoted_semicolon(self):
         wf = self._webfile_with_content_disposition('filename="a;b.mp4"')
-        assert wf.get_filename() == "a;b.mp4"
+        assert wf.get_file_name() == "a;b.mp4"
 
-    def test_get_filename_content_disposition_without_type_multiple_filenames(self):
+    def test_get_file_name_content_disposition_without_type_multiple_filenames(self):
         wf = self._webfile_with_content_disposition('filename="a.mp4"; filename="b.mp4"')
-        assert wf.get_filename() == "a.mp4"
+        assert wf.get_file_name() == "a.mp4"
 
-    def test_get_filename_content_disposition_extended_utf8(self):
+    def test_get_file_name_content_disposition_extended_utf8(self):
         wf = self._webfile_with_content_disposition("attachment; filename*=UTF-8''a%20b.mp4")
-        assert wf.get_filename() == "a b.mp4"
+        assert wf.get_file_name() == "a b.mp4"
 
-    def test_get_filename_content_disposition_extended_iso8859(self):
+    def test_get_file_name_content_disposition_extended_iso8859(self):
         wf = self._webfile_with_content_disposition(
             "attachment; filename*=iso-8859-1'en'%A3%20rates.mp4"
         )
-        assert wf.get_filename() == "\u00a3 rates.mp4"
+        assert wf.get_file_name() == "\u00a3 rates.mp4"
 
-    def test_get_filename_content_disposition_extended_single_apostrophe(self):
+    def test_get_file_name_content_disposition_extended_single_apostrophe(self):
         wf = self._webfile_with_content_disposition("attachment; filename*=UTF-8'a%20b.mp4")
-        assert wf.get_filename() == "a b.mp4"
+        assert wf.get_file_name() == "a b.mp4"
 
-    def test_get_filename_content_disposition_extended_invalid_percent_falls_back(self):
+    def test_get_file_name_content_disposition_extended_invalid_percent_falls_back(self):
         wf = self._webfile_with_content_disposition("attachment; filename*=UTF-8''a%ZZ.mp4")
-        assert wf.get_filename() == "fallback.bin"
+        assert wf.get_file_name() == "fallback.bin"
 
-    def test_get_filename_content_disposition_unquoted_trailing_param(self):
+    def test_get_file_name_content_disposition_unquoted_trailing_param(self):
         wf = self._webfile_with_content_disposition("attachment; filename=a.mp4; size=1")
-        assert wf.get_filename() == "a.mp4"
+        assert wf.get_file_name() == "a.mp4"
 
-    def test_get_filename_content_disposition_windows_path(self):
+    def test_get_file_name_content_disposition_windows_path(self):
         wf = self._webfile_with_content_disposition(r'attachment; filename="C:\dir\a.mp4"')
-        assert wf.get_filename() == "a.mp4"
+        assert wf.get_file_name() == "a.mp4"
 
-    def test_get_filename_content_disposition_quoted_semicolon(self):
+    def test_get_file_name_content_disposition_quoted_semicolon(self):
         wf = self._webfile_with_content_disposition('attachment; filename="a;b.mp4"')
-        assert wf.get_filename() == "a;b.mp4"
+        assert wf.get_file_name() == "a;b.mp4"
 
-    def test_get_filename_content_disposition_empty_falls_back(self):
+    def test_get_file_name_content_disposition_empty_falls_back(self):
         wf = self._webfile_with_content_disposition('attachment; filename=""')
-        assert wf.get_filename() == "fallback.bin"
+        assert wf.get_file_name() == "fallback.bin"
 
-    def test_get_filename_content_disposition_dotdot_falls_back(self):
+    def test_get_file_name_content_disposition_dotdot_falls_back(self):
         wf = self._webfile_with_content_disposition('attachment; filename=".."')
-        assert wf.get_filename() == "fallback.bin"
+        assert wf.get_file_name() == "fallback.bin"
 
-    def test_get_filename_content_disposition_unterminated_quote_falls_back(self):
+    def test_get_file_name_content_disposition_unterminated_quote_falls_back(self):
         wf = self._webfile_with_content_disposition('attachment; filename="C:\\dir\\')
-        assert wf.get_filename() == "fallback.bin"
+        assert wf.get_file_name() == "fallback.bin"
 
-    def test_get_filename_content_disposition_malformed_extended_falls_back(self):
+    def test_get_file_name_content_disposition_malformed_extended_falls_back(self):
         wf = self._webfile_with_content_disposition("attachment; filename*=a.mp4")
-        assert wf.get_filename() == "fallback.bin"
+        assert wf.get_file_name() == "fallback.bin"
 
-    def test_get_filename_content_disposition_blank_falls_back(self):
+    def test_get_file_name_content_disposition_blank_falls_back(self):
         wf = self._webfile_with_content_disposition('attachment; filename="  "')
-        assert wf.get_filename() == "fallback.bin"
+        assert wf.get_file_name() == "fallback.bin"
 
-    def test_get_filename_content_disposition_extended_priority(self):
+    def test_get_file_name_content_disposition_extended_priority(self):
         wf = self._webfile_with_content_disposition(
             "attachment; filename=\"a.mp4\"; filename*=UTF-8''b%20c.mp4"
         )
-        assert wf.get_filename() == "b c.mp4"
+        assert wf.get_file_name() == "b c.mp4"
 
-    def test_get_filename_content_disposition_invalid_extended_falls_back_to_filename(self):
+    def test_get_file_name_content_disposition_invalid_extended_falls_back_to_filename(self):
         wf = self._webfile_with_content_disposition(
             "attachment; filename=\"a.mp4\"; filename*=no-such-charset''b%20c.mp4"
         )
-        assert wf.get_filename() == "a.mp4"
+        assert wf.get_file_name() == "a.mp4"
 
 
 # ============================================================================
@@ -637,18 +710,18 @@ class TestWebFileIntegration:
     def test_real_file_download_with_progress(self, tmp_path):
         """Test downloading with progress callback"""
         url = "https://httpbin.org/bytes/10240"  # 10KB file
-        wf = WebFile(url, directory=tmp_path, filename="test_download.bin")
+        wf = WebFile(url, directory=tmp_path, file_name="test_download.bin")
 
         progress_updates = []
 
         def progress_callback(current, total):
             progress_updates.append((current, total))
 
-        filepath = wf.download(progress_callback=progress_callback)
+        file_path = wf.download(progress_callback=progress_callback)
 
         # Verify file was downloaded
-        assert filepath.exists()
-        assert filepath.stat().st_size == 10240
+        assert file_path.exists()
+        assert file_path.stat().st_size == 10240
 
         # Verify progress was reported
         assert len(progress_updates) > 0
@@ -656,7 +729,7 @@ class TestWebFileIntegration:
         assert progress_updates[-1][0] == progress_updates[-1][1]
 
         # Clean up
-        filepath.unlink()
+        file_path.unlink()
 
     @pytest.mark.integration
     def test_real_seek_operation(self, tmp_path):

@@ -11,11 +11,17 @@ from selenium.common.exceptions import NoSuchElementException, TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.remote.webelement import WebElement
 
-from pyscraper.webpage import WebPageError, WebPageNoSuchElementError, WebPageTimeoutError
+from pyscraper.webpage import (
+    WebPageBrowserError,
+    WebPageError,
+    WebPageNoSuchElementError,
+    WebPageTimeoutError,
+)
 from pyscraper.webpage.curl import WebPageCurl
 from pyscraper.webpage.requests import WebPageRequests
 from pyscraper.webpage.selenium import (
     SeleniumWebPageElement,
+    WebPageSelenium,
     WebPageSeleniumChrome,
     WebPageSeleniumFirefox,
 )
@@ -270,6 +276,21 @@ class TestWebPageRequests(MixinTestWebPage, MixinTestWebPageOpenClose):
         for f in files:
             assert f.exists()
             f.unlink()
+
+    def test_dump_with_file_stem(self, web_page_instance):
+        files = web_page_instance.dump(file_stem="requests_dump")
+        assert files
+        assert files[0].name == "requests_dump.html"
+        for f in files:
+            f.unlink()
+
+    def test_dump_html_with_file_stem(self, tmp_path, monkeypatch):
+        from pyscraper.webpage.base import dump_html
+
+        monkeypatch.chdir(tmp_path)
+        path = dump_html("<html></html>", file_stem="page_dump")
+        assert path.resolve() == (tmp_path / "page_dump.html").resolve()
+        assert path.exists()
 
     def test_headers_close(self, web_page_class):
         assert (
@@ -600,6 +621,150 @@ class TestConfigureNoProxyForRemote:
 
 class TestWebPageSeleniumCapabilitiesAndProfile:
     """Unit tests for WebPageSeleniumFirefox/WebPageSeleniumChrome capabilities and profile arguments."""
+
+    def test_base_class_is_abstract(self):
+        with pytest.raises(TypeError):
+            WebPageSelenium()
+
+    def test_dump_with_file_stem(self, tmp_path, monkeypatch):
+        from unittest.mock import MagicMock
+
+        monkeypatch.chdir(tmp_path)
+        page = WebPageSeleniumFirefox("https://example.com/")
+        driver = MagicMock()
+        driver.page_source = "<html></html>"
+        driver.execute_script.return_value = 0
+        page.driver = driver
+        files = page.dump(file_stem="sel_dump")
+        assert [f.name for f in files] == ["sel_dump.html"]
+        assert files[0].exists()
+
+    def test_switch_to_frame_is_temporary_scope(self):
+        from unittest.mock import MagicMock
+
+        page = WebPageSeleniumFirefox("https://example.com/")
+        driver = MagicMock()
+        iframe = driver.find_element.return_value
+        iframe.get_attribute.return_value = "iframe.html"
+        page.driver = driver
+
+        with page.switch_to_frame("//iframe") as src:
+            assert src == "iframe.html"
+            driver.switch_to.frame.assert_called_once_with(iframe)
+        driver.switch_to.parent_frame.assert_called_once_with()
+
+    def test_switch_to_frame_translates_missing_iframe(self, mocker):
+        from selenium.common.exceptions import NoSuchElementException
+
+        page = WebPageSeleniumFirefox("https://example.com/")
+        driver = mocker.Mock()
+        page.driver = driver
+        driver.find_element.side_effect = NoSuchElementException("missing")
+        with pytest.raises(WebPageNoSuchElementError):
+            with page.switch_to_frame("//iframe"):
+                pass
+        driver.switch_to.parent_frame.assert_not_called()
+
+    def test_switch_to_frame_restores_on_body_error(self):
+        from unittest.mock import MagicMock
+
+        page = WebPageSeleniumFirefox("https://example.com/")
+        driver = MagicMock()
+        page.driver = driver
+        with pytest.raises(RuntimeError, match="boom"):
+            with page.switch_to_frame("//iframe"):
+                raise RuntimeError("boom")
+        driver.switch_to.parent_frame.assert_called_once_with()
+
+    def test_switch_to_frame_skips_restore_after_driver_replacement(self):
+        from unittest.mock import MagicMock
+
+        page = WebPageSeleniumFirefox("https://example.com/")
+        old_driver = MagicMock()
+        new_driver = MagicMock()
+        page.driver = old_driver
+        with page.switch_to_frame("//iframe"):
+            page.driver = new_driver
+        old_driver.switch_to.parent_frame.assert_not_called()
+        new_driver.switch_to.parent_frame.assert_not_called()
+
+    def test_element_switch_restores_parent_frame(self):
+        from unittest.mock import MagicMock
+
+        page = WebPageSeleniumFirefox("https://example.com/")
+        driver = MagicMock()
+        page.driver = driver
+        element = MagicMock()
+        child = SeleniumWebPageElement(element, owner=page)
+        with child.switch():
+            driver.switch_to.frame.assert_called_once_with(element)
+        driver.switch_to.parent_frame.assert_called_once_with()
+
+    def test_element_switch_restores_on_body_error(self):
+        from unittest.mock import MagicMock
+
+        page = WebPageSeleniumFirefox("https://example.com/")
+        driver = MagicMock()
+        page.driver = driver
+        child = SeleniumWebPageElement(MagicMock(), owner=page)
+        with pytest.raises(RuntimeError, match="boom"):
+            with child.switch():
+                raise RuntimeError("boom")
+        driver.switch_to.parent_frame.assert_called_once_with()
+
+    def test_element_switch_restore_failure_translates(self):
+        from unittest.mock import MagicMock
+
+        from selenium.common.exceptions import WebDriverException
+
+        page = WebPageSeleniumFirefox("https://example.com/")
+        driver = MagicMock()
+        driver.switch_to.parent_frame.side_effect = WebDriverException("restore failed")
+        page.driver = driver
+        child = SeleniumWebPageElement(MagicMock(), owner=page)
+        with pytest.raises(WebPageBrowserError):
+            with child.switch():
+                pass
+
+    def test_element_switch_preserves_body_error_when_restore_fails(self):
+        from unittest.mock import MagicMock
+
+        from selenium.common.exceptions import WebDriverException
+
+        page = WebPageSeleniumFirefox("https://example.com/")
+        driver = MagicMock()
+        driver.switch_to.parent_frame.side_effect = WebDriverException("restore failed")
+        page.driver = driver
+        child = SeleniumWebPageElement(MagicMock(), owner=page)
+        with pytest.raises(RuntimeError, match="boom"):
+            with child.switch():
+                raise RuntimeError("boom")
+
+    def test_element_switch_skips_restore_after_driver_replacement(self):
+        from unittest.mock import MagicMock
+
+        page = WebPageSeleniumFirefox("https://example.com/")
+        old_driver = MagicMock()
+        new_driver = MagicMock()
+        page.driver = old_driver
+        element = SeleniumWebPageElement(MagicMock(), owner=page)
+        with element.switch():
+            page.driver = new_driver
+        old_driver.switch_to.parent_frame.assert_not_called()
+        new_driver.switch_to.parent_frame.assert_not_called()
+
+    def test_switch_to_frame_preserves_body_error_when_restore_fails(self):
+        from unittest.mock import MagicMock
+
+        from selenium.common.exceptions import WebDriverException
+
+        page = WebPageSeleniumFirefox("https://example.com/")
+        driver = MagicMock()
+        driver.switch_to.parent_frame.side_effect = WebDriverException("restore failed")
+        page.driver = driver
+        with pytest.raises(RuntimeError, match="boom"):
+            with page.switch_to_frame("//iframe"):
+                raise RuntimeError("boom")
 
     def test_firefox_and_chrome_signatures_match(self):
         import inspect
