@@ -15,7 +15,7 @@ pyscraper/
   __init__.py              Public API (lazy optional exports)
   errors.py                Common PyscraperError base for all families
   constants.py             Shared constants
-  utils.py                 CachedGenerator, LazyList, URL helpers
+  utils.py                 URL and file-name helpers
   http_session.py          Backend-independent session/headers/cookie mixin
   requests.py              requests session factory and cookie-policy helpers
   sessions.py              Public session adoption/factories
@@ -106,8 +106,7 @@ pyscraper/
   before `shutil.rmtree`. The final move uses `shutil.move`. See the
   [Downloads specification](../spec/downloads.md) for the defaults, override
   and cleanup contract, safety guard, and `Content-Disposition` rules.
-- `utils.py` provides `CachedGenerator` / `LazyList` for lazy evaluation of
-  large element and segment collections.
+- `utils.py` provides shared URL/file-name helper functions.
 
 ## Design decisions
 
@@ -139,6 +138,36 @@ capability, and reproducibility.
   the Hub stays a simple relay. See
   [Selenium Grid operations](../operations/selenium.md) and
   [Playwright Hub operations](../operations/playwright.md).
+
+### Playwright persistence model
+
+Selenium and Playwright persist sessions differently, so pyscraper treats
+them differently on purpose:
+
+- Selenium: the node (browser side) owns a persistent profile (`profile`). A
+  fixed Grid node keeps the profile volume and the client routes to it with
+  `node=`. Persistence is closed on the node side.
+- Playwright: `storage_state` (JSON of cookies + localStorage) is read with
+  `new_context(storage_state=...)` and written with
+  `context.storage_state(path=...)`. It works for every browser and can be
+  held client-side. Remote Playwright persistence is therefore client-owned;
+  local `profile=` still launches a browser-side persistent context. The
+  ownership models are deliberately separated and never mixed.
+
+CDP cannot provide the same for all browsers:
+
+- `connect_over_cdp` is Chromium-only; Firefox/WebKit have no CDP, so a remote
+  persistent profile cannot be built for them.
+- Reusing a persistent context over CDP requires the node to expose CDP and the
+  Hub to resolve `/json/version` into a websocket -- a Chromium-only special
+  case inside the Hub.
+- A shared default context (`contexts[0]`) cannot be owned by the client,
+  complicates lifecycle flags, and cannot be shared by parallel sessions.
+
+Therefore the Hub relays Playwright's standard `launch-server` (`ws://`) for
+all browsers, nodes are stateless and interchangeable, remote persistence is
+unified on `storage_state`, and the Hub stays a simple relay. Remote
+persistence works the same way for Chromium, Firefox, and WebKit.
 
 ### Console and session managers
 

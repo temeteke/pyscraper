@@ -507,6 +507,23 @@ class TestHlsCookies:
             pass
         assert hls.cookies.get_dict() == {}
 
+    def test_closed_borrowed_session_resource_is_not_treated_as_open(self):
+        class ClosedBorrowedFake(_FakeWebFile):
+            def __init__(self, cookies=None):
+                super().__init__(cookies)
+                self.session = object()
+                self._cookie_session = self.session
+                self.response = None
+
+            def __enter__(self):
+                self._cookie_jar = CookieJar()
+                return self
+
+        hls = HlsFile("https://origin.example/playlist.m3u8", cookies=[_cookie("old")])
+        with hls._open_resource(ClosedBorrowedFake()):
+            pass
+        assert hls.cookies.get_dict() == {}
+
     def test_playlist_response_cookies_are_retained(self, mocker):
         content = b"#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10,\nseg.ts\n#EXT-X-ENDLIST\n"
 

@@ -56,47 +56,22 @@ editing and tests, not stack management.
 
 ## Playwright v2 model (breaking since v2.0.0)
 
-- Nodes are stateless `launch-server` workers (single `Dockerfile.playwright-node`
-  + `PLAYWRIGHT_BROWSER` build-arg); no CDP, no node-owned profiles.
-- Persistence is client-owned: `storage_state=` / `save_storage_state()`
+- Nodes are stateless `launch-server` workers; no CDP, no node-owned profiles.
+- Persistence is client-owned via `storage_state=` / `save_storage_state()`
   (all browsers). Selenium keeps node-owned profiles (`node=` routes to the
   profile host); never mix the two ownership models.
 - Hub is fail-closed: missing/invalid/unknown launch headers are rejected
   (`1011 "no node available"`), never routed to another browser.
-- Console at `http://pyscraper.localhost/` (dedicated `Dockerfile.console`
-  image, published as `temeteke/pyscraper-console`): `/` tile overview
-  plus `/view/<id>` single views and `/vnc/<id>/` raw noVNC per registry
-  entry, and `/api/` proxied to the session managers
-  (`playwright-session-manager` and `selenium-session-manager` on :8000
-  for sessions/states; both published; the chart exposes them as
-  Service :80). The
-  console is registry-driven: `console/entrypoint.sh` validates
-  `console/config.yaml` with `console/generate.jq` (jq; YAML via
-  `yq-go`) and renders the nginx config (`/etc/nginx/conf.d/console.conf`)
-  and the UI's target list (`/run/console/config.json`, served at
-  `<base>/config.json`). `CONSOLE_RESOLVER` comes from `/etc/resolv.conf`
-  (overridable) and `CONSOLE_UPSTREAM_SUFFIX` is explicit-only (empty by
-  default, i.e. short service names). The registry has `ui` (columns /
-  group_by / tile_min_width / tile_aspect), optional root `context_options`, and `targets`
-  (label/framework/browser/node/group/context_options/storage_state.states/
-  novnc). Session-manager requests take `browser` (renamed from `target`
-  in v2.0.0, no alias); the `CONSOLE_*` overrides are documented in
-  [Console operations](docs/operations/console.md).
-- `playwright` client/node protocol pinned in `setup.cfg`,
-  `Dockerfile.playwright-node`, `Dockerfile.playwright-session-manager`,
-  and `Dockerfile.standalone`; keep in sync. The Hub's
-  `websockets>=12.0,<14.0` pin lives in
-  `Dockerfile.playwright-hub` and in the `setup.cfg` `console` extra
-  (used by the Hub tests); keep the two in sync (legacy websockets API).
-- Both session managers are FastAPI apps (Pydantic validation, Starlette
-  default `{"detail": ...}` errors, auto-generated `/openapi.json` + `/docs`).
-  Console pins live in `setup.cfg` (`console` extra) and both
-  session-manager Dockerfiles (`ARG FASTAPI_VERSION` /
-  `ARG UVICORN_VERSION`); keep them in sync (no pin test exists, so
-  update all three together). `.github/workflows/tests.yml` installs the
-  full test extras (including `console`), so it picks the `setup.cfg` pins up
-  without its own literals. Note: `httpx` is test-only and lives in `setup.cfg` alone
-  (not shipped in images).
+- Console and both session managers are registry/service layers documented in
+  [Console operations](docs/operations/console.md); session-manager requests
+  take `browser` (renamed from `target` in v2.0.0, no alias).
+- Keep pins in sync: `playwright` client/node protocol across `setup.cfg`,
+  `Dockerfile.playwright-node`, `Dockerfile.playwright-session-manager`, and
+  `Dockerfile.standalone`; Hub `websockets>=12.0,<14.0` in
+  `Dockerfile.playwright-hub` and the `setup.cfg` `console` extra; FastAPI /
+  uvicorn across `setup.cfg` and both session-manager Dockerfiles. CI installs
+  the full test extras (including `console`) from `setup.cfg`; `httpx` is
+  test-only and lives in `setup.cfg` alone.
 
 ## Before committing
 
@@ -111,10 +86,12 @@ Chart changes need the Helm checks to stay green:
 
 ```sh
 helm lint charts/pyscraper
-helm template pyscraper charts/pyscraper -n pyscraper > /tmp/rendered.yaml
-sh scripts/check-console-config.sh /tmp/rendered.yaml
-helm package charts/pyscraper -d /tmp/dist \
+rm -rf /tmp/chart && mkdir -p /tmp/chart
+helm package charts/pyscraper -d /tmp/chart \
   --version 0.0.0 --app-version 0.0.0
+helm template pyscraper /tmp/chart/pyscraper-0.0.0.tgz -n pyscraper \
+  --set console.enabled=true > /tmp/chart/rendered.yaml
+sh scripts/check-console-config.sh /tmp/chart/rendered.yaml
 ```
 
 `scripts/check-console-config.sh` requires `yq` and `jq`. Helm templates are

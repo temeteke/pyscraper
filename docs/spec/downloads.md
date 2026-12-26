@@ -63,9 +63,24 @@ hls_file.unlink(temp_directory="scratch")
 `WebFile.seek(offset)` requires an open response (`WebFileError` if not open).
 Once open, it requires `Accept-Ranges: bytes`, a known total size, and
 `0 <= offset < size`; otherwise it raises `WebFileSeekError`. A no-op seek
-(`offset == current position`) returns without reopening or changing headers.
-A positive offset reopens with `Range: bytes=<offset>-`; offset 0 clears any
-existing `Range` header and reopens.
+(`offset == current position`) returns without reopening. A positive offset
+reopens with a request-scoped `Range: bytes=<offset>-`; offset 0 clears any
+previous seek range and reopens. The seek range is applied per request and is
+not written into the configured or session headers. If reopening or closing
+the previous response fails, the previous seek range state is restored and the
+response is cleared. A fresh `open()` closes any existing response, and
+`open()` / changing `url` reset the position and seek range so a new request
+starts from offset 0 without a `Range` header.
+
+## HLS resource ordering
+
+`HlsFile` processes the resources referenced by the playlist in stream order:
+`EXT-X-MAP` init sections before the segments that reference them (including
+when the playlist switches back to a previously used init section), then
+segments, then encryption keys. `EXT-X-MAP` entries not referenced by any
+segment are not fetched or included in `read()` / `exists()` / `download()`.
+`read()` reproduces repeated init sections in stream order, while `download()`
+fetches each resource file once.
 
 ## Failures and retrying
 
@@ -73,8 +88,7 @@ A failed `download()` normally leaves its scratch files behind so the failure
 can be inspected: `WebFile` keeps the `<file_path>.part` partial file (except
 when the downloaded size exceeds the expected size, in which case
 `_verify_size()` removes it), and `HlsFile` keeps the `temp_directory`
-segment/playlist tree (its scratch-preservation contract is covered by
-tests). Neither call retries automatically on failure.
+segment/playlist tree. Neither call retries automatically on failure.
 
 - `WebFile.download()` resumes from an existing `.part` file when the server
   supports range requests; otherwise the partial file is discarded and the
@@ -142,9 +156,10 @@ Directory components (both `/` and `\`) are stripped, so
 `filename="C:\dir\a.mp4"` yields `a.mp4`. Empty, whitespace-only, `.`, `..`, or
 values containing control characters are rejected, and each candidate falls
 through to the next source: a rejected or malformed `filename*` (no `'`
-charset/language separator, invalid percent-encoding, or undecodable charset)
-is skipped in favour of `filename`, and `filename` falls back to the URL
-basename.
+separator at all, invalid percent-encoding, or undecodable charset) is skipped
+in favour of `filename`, and `filename` falls back to the URL basename. A
+single `'` with an omitted language (e.g. `UTF-8'a%20b.mp4`) is accepted; an
+empty charset defaults to UTF-8.
 
 `HlsFile` ignores `Content-Disposition` (it uses the URL stem plus a fixed
 `.mp4` suffix; an empty URL basename falls back to `video.mp4`).

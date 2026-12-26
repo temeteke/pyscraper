@@ -121,6 +121,8 @@ Notes:
 - The WebKit image is `linux/amd64` only (Playwright WebKit has no official
   arm64 Linux support); `compose.yaml` pins `platform: linux/amd64`
   for that service.
+- The App and Standalone images install the `selenium`, `playwright`,
+  `curl-cffi`, and `hls` extras, plus `ffmpeg` for HLS merging.
 
 ```sh
 # Fastest: pull published images, no local build

@@ -98,6 +98,14 @@ class TestCookieJarMatching:
         jar = CookieJar([expired])
         assert jar.for_url("https://example.com/").get_dict() == {}
 
+    @pytest.mark.parametrize(
+        "expires",
+        [float("nan"), float("inf"), float("-inf"), "nan", "inf", 10**400],
+    )
+    def test_cookie_rejects_invalid_expiry(self, expires):
+        with pytest.raises(ValueError, match="Invalid cookie expiry"):
+            Cookie("a", "1", domain="example.com", expires=expires)
+
     def test_mapping_cookie_requires_url_and_is_host_only(self):
         with pytest.raises(ValueError):
             coerce_cookie_jar({"legacy": "1"})
@@ -172,12 +180,12 @@ class TestCookieJarMatching:
         domain = create_cookie("a", "domain", domain=".example.com", path="/")
         raw.set_cookie(host)
         raw.set_cookie(domain)
-        restored = CookieJar.from_requests(raw)
+        restored = CookieJar.from_http_cookiejar(raw)
         assert len(restored) == 1
         restored_cookie = next(iter(restored))
         assert restored_cookie.value in {"host", "domain"}
 
-        restored = CookieJar.from_requests([host, domain])
+        restored = CookieJar.from_http_cookiejar([host, domain])
         restored_cookie = next(iter(restored))
         assert restored_cookie.value == "domain"
         assert restored_cookie.host_only is False
@@ -233,7 +241,7 @@ class TestAdapters:
         requests_jar = source.to_requests_jar()
         assert isinstance(requests_jar, RequestsCookieJar)
 
-        restored = CookieJar.from_requests(requests_jar)
+        restored = CookieJar.from_http_cookiejar(requests_jar)
         by_name = {cookie.name: cookie for cookie in restored}
         sid = by_name["sid"]
         assert sid.domain == "example.com"
@@ -286,7 +294,7 @@ class TestAdapters:
         raw = create_cookie("x", "1", domain="example.com")
         assert raw.domain_specified is True
         assert raw.domain_initial_dot is False
-        jar = CookieJar.from_requests([raw])
+        jar = CookieJar.from_http_cookiejar([raw])
         cookie = next(iter(jar))
         assert cookie.host_only is False
         assert cookie.domain == "example.com"
@@ -301,17 +309,17 @@ class TestAdapters:
     def test_http_only_flag_requires_explicit_true(self):
         programmatic = create_cookie("plain", "1", domain=".example.com")
         assert programmatic._rest.get("HttpOnly") is None
-        assert next(iter(CookieJar.from_requests([programmatic]))).http_only is False
+        assert next(iter(CookieJar.from_http_cookiejar([programmatic]))).http_only is False
 
         flagged = create_cookie("secure", "1", domain=".example.com", rest={"HttpOnly": True})
-        assert next(iter(CookieJar.from_requests([flagged]))).http_only is True
+        assert next(iter(CookieJar.from_http_cookiejar([flagged]))).http_only is True
 
         empty = create_cookie("empty", "1", domain=".example.com", rest={"HttpOnly": ""})
-        assert next(iter(CookieJar.from_requests([empty]))).http_only is False
+        assert next(iter(CookieJar.from_http_cookiejar([empty]))).http_only is False
 
     def test_http_cookie_expires_zero_stays_expired(self):
         raw = create_cookie("dead", "1", domain=".example.com", expires=0)
-        jar = CookieJar.from_requests([raw])
+        jar = CookieJar.from_http_cookiejar([raw])
         cookie = next(iter(jar))
         assert cookie.expires == 0
         assert cookie.is_expired(now=1) is True
@@ -502,6 +510,43 @@ class TestAdapters:
         assert by_name["expired"].expires == 0
         assert by_name["expired"].is_expired(now=1) is True
         assert by_name["session"].expires is None
+
+    def test_playwright_malformed_expires_is_skipped(self):
+        jar = CookieJar.from_playwright(
+            [
+                {"name": "bad", "value": "1", "domain": "example.com", "expires": "nope"},
+                {"name": "nan", "value": "1", "domain": "example.com", "expires": "nan"},
+                {"name": "inf", "value": "1", "domain": "example.com", "expires": "inf"},
+                {"name": "neginf", "value": "1", "domain": "example.com", "expires": "-inf"},
+                {
+                    "name": "negfinf",
+                    "value": "1",
+                    "domain": "example.com",
+                    "expires": float("-inf"),
+                },
+                {"name": "huge", "value": "1", "domain": "example.com", "expires": 10**400},
+                {"name": "good", "value": "2", "domain": "example.com", "expires": "100"},
+            ]
+        )
+        by_name = {cookie.name: cookie for cookie in jar}
+        assert set(by_name) == {"good"}
+        assert by_name["good"].expires == 100
+
+    def test_selenium_malformed_expires_is_skipped(self):
+        jar = CookieJar.from_selenium(
+            [
+                {"name": "bad", "value": "1", "domain": "example.com", "expiry": "nope"},
+                {"name": "type", "value": "1", "domain": "example.com", "expiry": {}},
+                {"name": "nan", "value": "1", "domain": "example.com", "expiry": "nan"},
+                {"name": "inf", "value": "1", "domain": "example.com", "expiry": "inf"},
+                {"name": "neginf", "value": "1", "domain": "example.com", "expiry": "-inf"},
+                {"name": "huge", "value": "1", "domain": "example.com", "expiry": 10**400},
+                {"name": "good", "value": "2", "domain": "example.com", "expiry": 100},
+            ]
+        )
+        by_name = {cookie.name: cookie for cookie in jar}
+        assert set(by_name) == {"good"}
+        assert by_name["good"].expires == 100
 
     def test_playwright_host_only_and_expired(self):
         jar = CookieJar([_cookie("legacy")])

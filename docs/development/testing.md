@@ -42,13 +42,18 @@ pytest tests/ -v
 pytest tests/ --cov=pyscraper --cov-report=html
 ```
 
-Covered areas:
+Covered areas (see `tests/` for the current files):
 
-- `WebFile` (HTTP downloads, range, error handling, progress, file I/O)
-- `HlsFile` (stream parsing, segments, FFmpeg, cache)
-- `Utils` (`CachedGenerator`, `LazyList`)
+- `WebFile` (HTTP downloads, range, `Content-Disposition`, errors, progress,
+  file I/O) and `HlsFile` (stream parsing, segment ordering, FFmpeg, cache,
+  scratch preservation after failures)
 - `WebPage` / `WebPageRequests` / `WebPageCurlCffi` (fake curl_cffi module) /
-  `WebPagePlaywright` (HTML, XPath, encoding, proxy)
+  `WebPageSelenium*` / `WebPagePlaywright*` (HTML, XPath, encoding, frame
+  scope, profiles, `storage_state`, proxy, routing)
+- Cookies, sessions/factories/adoption, error translation, and optional-extra
+  import behavior
+- Console rendering/UI wiring, Playwright Hub/node/session manager, and
+  Selenium session manager
 
 ### Optional extras
 

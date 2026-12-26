@@ -575,10 +575,12 @@ These commands require Helm; CI pins Helm `v4.3.2`.
 
 ```sh
 helm lint charts/pyscraper
-helm template pyscraper charts/pyscraper -n pyscraper > /tmp/rendered.yaml
-sh scripts/check-console-config.sh /tmp/rendered.yaml
-helm package charts/pyscraper -d /tmp/dist \
+rm -rf /tmp/chart && mkdir -p /tmp/chart
+helm package charts/pyscraper -d /tmp/chart \
   --version 0.0.0 --app-version 0.0.0
+helm template pyscraper /tmp/chart/pyscraper-0.0.0.tgz -n pyscraper \
+  --set console.enabled=true > /tmp/chart/rendered.yaml
+sh scripts/check-console-config.sh /tmp/chart/rendered.yaml
 ```
 
 `scripts/check-console-config.sh` requires `yq` and `jq`. Helm templates are

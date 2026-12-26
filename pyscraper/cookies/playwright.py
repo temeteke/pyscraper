@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Iterable, Mapping
 from typing import Any
@@ -18,12 +19,7 @@ from .model import (
 def _playwright_cookie_url(scheme: str, host: str, cookie_path: str) -> str:
     host = normalize_host(host)
     netloc = f"[{host}]" if ":" in host else host
-    if cookie_path == "/":
-        url_path = "/"
-    elif cookie_path.endswith("/"):
-        url_path = cookie_path + "/placeholder"
-    else:
-        url_path = cookie_path + "/placeholder"
+    url_path = "/" if cookie_path == "/" else cookie_path + "/placeholder"
     path = quote(url_path, safe="/%:@!$&'()*+,;=-._~")
     return f"{scheme}://{netloc}{path}"
 
@@ -60,8 +56,15 @@ def load_playwright_cookies(
         else:
             continue
         expires = raw.get("expires")
-        if expires is not None and float(expires) < 0:
-            expires = None
+        if expires is not None:
+            try:
+                expires = float(expires)
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if not math.isfinite(expires):
+                continue
+            if expires < 0:
+                expires = None
         try:
             result.add(
                 Cookie(

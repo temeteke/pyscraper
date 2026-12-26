@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from .model import (
     SAME_SITE_TO_BROWSER,
     CookieJar,
+    _is_http_domain_cookie,
     _normalize_same_site,
     default_cookie_path,
     is_ip_domain,
@@ -220,11 +221,7 @@ def mark_cookie_attributes(response, jar):
                 cookie_domain = normalize_host((cookie.domain or "").lstrip("."))
                 if cookie_domain != parsed.domain:
                     continue
-                is_domain_cookie = bool(
-                    (cookie.domain or "").startswith(".")
-                    or getattr(cookie, "domain_specified", False)
-                    or getattr(cookie, "domain_initial_dot", False)
-                )
+                is_domain_cookie = _is_http_domain_cookie(cookie)
                 if parsed.host_only:
                     if is_domain_cookie:
                         continue

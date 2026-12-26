@@ -241,39 +241,48 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
                 return True
         return False
 
-    def _iter_resource_uris(self):
-        """Yield playlist resource URIs in download order, deduplicated."""
-        seen = set()
+    def _stream_resource_uris(self):
+        """Return playlist resource URIs in stream order.
 
-        def _emit(uri):
-            if uri and uri not in seen:
-                seen.add(uri)
-                return uri
-            return None
-
+        This ordered view may repeat init sections when the playlist switches
+        back to a previous one; it is used by ``read()`` / ``read_files()``.
+        Unreferenced ``EXT-X-MAP`` entries are ignored.
+        """
+        uris = []
+        last_init_uri = None
         for segment in self.m3u8_obj.segments:
-            if uri := _emit(segment.absolute_uri):
-                yield uri
             init = segment.init_section
-            if init and (uri := _emit(init.absolute_uri)):
-                yield uri
-        for key in filter(None, self.m3u8_obj.keys):
-            if key.uri and (uri := _emit(key.absolute_uri)):
-                yield uri
-        for key in filter(None, self.m3u8_obj.session_keys):
-            if key.uri and (uri := _emit(key.absolute_uri)):
-                yield uri
+            if init and init.absolute_uri and init.absolute_uri != last_init_uri:
+                uris.append(init.absolute_uri)
+                last_init_uri = init.absolute_uri
+            if segment.absolute_uri:
+                uris.append(segment.absolute_uri)
+
+        seen_keys = set()
+        key_groups = [self.m3u8_obj.keys, self.m3u8_obj.session_keys]
+        for keys in key_groups:
+            for key in filter(None, keys):
+                if key.uri and key.absolute_uri and key.absolute_uri not in seen_keys:
+                    seen_keys.add(key.absolute_uri)
+                    uris.append(key.absolute_uri)
         for segment in self.m3u8_obj.segments:
             key = segment.key
-            if key and key.uri and (uri := _emit(key.absolute_uri)):
-                yield uri
-        for init_section in self.m3u8_obj.segment_map:
-            if uri := _emit(init_section.absolute_uri):
+            if key and key.uri and key.absolute_uri and key.absolute_uri not in seen_keys:
+                seen_keys.add(key.absolute_uri)
+                uris.append(key.absolute_uri)
+        return uris
+
+    def _unique_resource_uris(self):
+        """Yield each playlist resource URI once for local filename mapping."""
+        seen = set()
+        for uri in self._stream_resource_uris():
+            if uri not in seen:
+                seen.add(uri)
                 yield uri
 
     @cached_property
     def _uri_to_local_name(self):
-        ordered_uris = list(self._iter_resource_uris())
+        ordered_uris = list(self._unique_resource_uris())
 
         basename_groups = {}
         for uri in ordered_uris:
@@ -296,7 +305,8 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         mapping = self._uri_to_local_name
         obj = copy.deepcopy(self.m3u8_obj)
         for init_section in obj.segment_map:
-            init_section.uri = mapping[init_section.absolute_uri]
+            if init_section.absolute_uri in mapping:
+                init_section.uri = mapping[init_section.absolute_uri]
         for key in filter(None, obj.keys):
             if key.uri and key.absolute_uri in mapping:
                 key.uri = mapping[key.absolute_uri]
@@ -304,7 +314,7 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
             if key.uri and key.absolute_uri in mapping:
                 key.uri = mapping[key.absolute_uri]
         for segment in obj.segments:
-            if segment.init_section:
+            if segment.init_section and segment.init_section.absolute_uri in mapping:
                 segment.init_section.uri = mapping[segment.init_section.absolute_uri]
             if segment.key and segment.key.uri and segment.key.absolute_uri in mapping:
                 segment.key.uri = mapping[segment.key.absolute_uri]
@@ -316,7 +326,7 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         base_qs = getattr(self, "_base_query_string", "")
         return WebFile(
             _apply_base_query_string(absolute_uri, base_qs),
-            headers=dict(self.headers),
+            headers=dict(self.request_headers),
             cookies=self.cookies,
             session=self.session,
             timeout=self.timeout,
@@ -327,10 +337,7 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
 
     @staticmethod
     def _resource_is_open(web_file):
-        if getattr(web_file, "response", None) is not None:
-            return True
-        session = getattr(web_file, "session", None)
-        return session is not None and getattr(web_file, "_cookie_session", None) is session
+        return getattr(web_file, "response", None) is not None
 
     def _prepare_resource_cookies(self, web_file):
         if self._resource_is_open(web_file):
@@ -348,60 +355,35 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
                 self._cookie_jar.update(web_file.cookies)
 
     @contextmanager
-    def _open_resource(self, web_file):
+    def _resource_cookie_scope(self, web_file):
         replaced = self._prepare_resource_cookies(web_file)
         try:
+            yield
+        finally:
+            try:
+                self._collect_resource_cookies(web_file, replaced)
+            except Exception:
+                logger.debug("Failed to collect resource cookies", exc_info=True)
+
+    @contextmanager
+    def _open_resource(self, web_file):
+        with self._resource_cookie_scope(web_file):
             with web_file as opened:
                 yield opened
-        finally:
-            try:
-                self._collect_resource_cookies(web_file, replaced)
-            except Exception:
-                logger.debug("Failed to collect resource cookies", exc_info=True)
 
     def _download_resource(self, web_file):
-        replaced = self._prepare_resource_cookies(web_file)
-        try:
+        with self._resource_cookie_scope(web_file):
             web_file.download()
-        finally:
-            try:
-                self._collect_resource_cookies(web_file, replaced)
-            except Exception:
-                logger.debug("Failed to collect resource cookies", exc_info=True)
 
     def _build_web_files(self, temp_directory):
-        mapping = self._uri_to_local_name
-        files = []
-        last_init_uri = None
-        for segment in self.m3u8_obj.segments:
-            init = segment.init_section
-            if init and init.absolute_uri != last_init_uri:
-                files.append(self._make_resource_file(init.absolute_uri, temp_directory))
-                last_init_uri = init.absolute_uri
-            files.append(self._make_resource_file(segment.absolute_uri, temp_directory))
-
-        seen_keys = set()
-        key_groups = [self.m3u8_obj.keys, self.m3u8_obj.session_keys]
-        for keys in key_groups:
-            for key in filter(None, keys):
-                if key.uri and key.absolute_uri in mapping and key.absolute_uri not in seen_keys:
-                    seen_keys.add(key.absolute_uri)
-                    files.append(self._make_resource_file(key.absolute_uri, temp_directory))
-        for segment in self.m3u8_obj.segments:
-            key = segment.key
-            if (
-                key
-                and key.uri
-                and key.absolute_uri in mapping
-                and key.absolute_uri not in seen_keys
-            ):
-                seen_keys.add(key.absolute_uri)
-                files.append(self._make_resource_file(key.absolute_uri, temp_directory))
-        return files
+        """Build stream-ordered resource files for reading."""
+        return [
+            self._make_resource_file(uri, temp_directory) for uri in self._stream_resource_uris()
+        ]
 
     @cached_property
     def web_files(self):
-        """Segment/key ``WebFile`` objects for the default :attr:`temp_directory`."""
+        """Stream-ordered resource ``WebFile`` objects for :attr:`temp_directory`."""
         return self._build_web_files(self.temp_directory)
 
     @property
@@ -506,8 +488,20 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
             f.write(self.m3u8_content_file_name)
         return m3u8_file
 
+    @staticmethod
+    def _unique_download_files(web_files):
+        """Return the unique-by-filename subset used for downloading."""
+        unique_files = []
+        seen_names = set()
+        for web_file in web_files:
+            if web_file.file_name in seen_names:
+                continue
+            seen_names.add(web_file.file_name)
+            unique_files.append(web_file)
+        return unique_files
+
     def _download_resources(self, temp_directory, progress_callback):
-        web_files = self._build_web_files(temp_directory)
+        web_files = self._unique_download_files(self._build_web_files(temp_directory))
         total_files = len(web_files)
         with MyTqdm(total=total_files, unit="file", dynamic_ncols=True) as pbar:
             for current_file, web_file in enumerate(web_files, start=1):
@@ -617,17 +611,9 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         Returns False for empty or invalid playlists and 4xx client errors;
         connection, timeout, and other failures propagate.
         """
-        web_file = None
-        replaced = False
         try:
             web_file = self.web_files[0]
-            replaced = self._prepare_resource_cookies(web_file)
-            return web_file.exists()
+            with self._resource_cookie_scope(web_file):
+                return web_file.exists()
         except (IndexError, HlsFileError, WebFileClientError):
             return False
-        finally:
-            if web_file is not None:
-                try:
-                    self._collect_resource_cookies(web_file, replaced)
-                except Exception:
-                    logger.debug("Failed to collect resource cookies", exc_info=True)

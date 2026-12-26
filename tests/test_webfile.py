@@ -4,7 +4,13 @@ from unittest.mock import Mock
 import pytest
 import requests
 
-from pyscraper.webfile import WebFile, WebFileClientError, WebFileError, WebFileSeekError
+from pyscraper.webfile import (
+    WebFile,
+    WebFileClientError,
+    WebFileConnectionError,
+    WebFileError,
+    WebFileSeekError,
+)
 
 
 @pytest.fixture(scope="session")
@@ -90,7 +96,9 @@ class TestWebFile:
         with pytest.raises(WebFileError):
             webfile.seek(512)
 
-    def test_seek_updates_only_range_and_preserves_headers(self, mock_session, mock_http_response):
+    def test_seek_uses_request_scoped_range_and_preserves_headers(
+        self, mock_session, mock_http_response
+    ):
         first = mock_http_response(
             200,
             b"x" * 1024,
@@ -124,15 +132,107 @@ class TestWebFile:
             session=mock_session,
         )
         wf.open()
+        assert "headers" not in mock_session.get.call_args_list[0].kwargs
         wf.seek(512)
+        assert mock_session.get.call_args_list[1].kwargs["headers"] == {"Range": "bytes=512-"}
         assert wf.headers["Authorization"] == "Bearer secret"
-        assert wf.headers["Range"] == "bytes=512-"
+        assert "Range" not in wf.headers
         assert mock_session.headers["Authorization"] == "Bearer secret"
-        assert mock_session.headers["Range"] == "bytes=512-"
+        assert "Range" not in mock_session.headers
         wf.seek(0)
+        assert mock_session.get.call_args_list[2].kwargs["headers"] == {"Range": None}
         assert "Range" not in wf.headers
         assert "Range" not in mock_session.headers
         assert wf.headers["Authorization"] == "Bearer secret"
+        wf.close()
+
+    def test_open_twice_closes_previous_response(self, mock_session, mock_http_response):
+        first = mock_http_response(
+            200,
+            b"first",
+            {"Content-Length": "5"},
+            "https://example.com/file",
+        )
+        second = mock_http_response(
+            200,
+            b"second",
+            {"Content-Length": "6"},
+            "https://example.com/file",
+        )
+        mock_session.get.side_effect = [first, second]
+        wf = WebFile("https://example.com/file", session=mock_session)
+        wf.open()
+        wf.open()
+        first.close.assert_called_once()
+        assert wf.response is second
+        assert mock_session.get.call_count == 2
+        wf.close()
+
+    def test_seek_range_does_not_leak_into_new_open(self, mock_session, mock_http_response):
+        first = mock_http_response(
+            200,
+            b"x" * 1024,
+            {"Accept-Ranges": "bytes", "Content-Length": "1024"},
+            "https://example.com/file",
+        )
+        ranged = mock_http_response(
+            206,
+            b"x" * 512,
+            {
+                "Accept-Ranges": "bytes",
+                "Content-Range": "bytes 512-1023/1024",
+                "Content-Length": "512",
+            },
+            "https://example.com/file",
+        )
+        fresh = mock_http_response(
+            200,
+            b"x" * 1024,
+            {"Accept-Ranges": "bytes", "Content-Length": "1024"},
+            "https://example.com/file",
+        )
+        mock_session.get.side_effect = [first, ranged, fresh]
+        wf = WebFile("https://example.com/file", session=mock_session)
+        wf.open()
+        wf.seek(512)
+        wf.close()
+        wf.open()
+        assert "headers" not in mock_session.get.call_args_list[2].kwargs
+        assert wf._seek_range is None
+        assert wf.position == 0
+        wf.close()
+
+    def test_url_change_clears_seek_range(self, mock_session, mock_http_response):
+        first = mock_http_response(
+            200,
+            b"x" * 1024,
+            {"Accept-Ranges": "bytes", "Content-Length": "1024"},
+            "https://example.com/file",
+        )
+        ranged = mock_http_response(
+            206,
+            b"x" * 512,
+            {
+                "Accept-Ranges": "bytes",
+                "Content-Range": "bytes 512-1023/1024",
+                "Content-Length": "512",
+            },
+            "https://example.com/file",
+        )
+        changed = mock_http_response(
+            200,
+            b"y" * 1024,
+            {"Accept-Ranges": "bytes", "Content-Length": "1024"},
+            "https://example.com/other",
+        )
+        mock_session.get.side_effect = [first, ranged, changed]
+        wf = WebFile("https://example.com/file", session=mock_session)
+        wf.open()
+        wf.seek(512)
+        wf.url = "https://example.com/other"
+        assert "headers" not in mock_session.get.call_args_list[2].kwargs
+        assert wf._seek_range is None
+        assert wf.position == 0
         wf.close()
 
     def test_seek_same_position_does_not_reopen(self, mock_session, mock_http_response):
@@ -145,6 +245,130 @@ class TestWebFile:
         with WebFile("https://example.com/file", session=mock_session) as wf:
             wf.seek(0)
             assert mock_session.get.call_count == 1
+
+    def test_seek_closes_previous_response(self, mock_session, mock_http_response):
+        first = mock_http_response(
+            200,
+            b"x" * 1024,
+            {"Accept-Ranges": "bytes", "Content-Length": "1024"},
+            "https://example.com/file",
+        )
+        ranged = mock_http_response(
+            206,
+            b"x" * 512,
+            {
+                "Accept-Ranges": "bytes",
+                "Content-Range": "bytes 512-1023/1024",
+                "Content-Length": "512",
+            },
+            "https://example.com/file",
+        )
+        mock_session.get.side_effect = [first, ranged]
+        with WebFile("https://example.com/file", session=mock_session) as wf:
+            wf.seek(512)
+            first.close.assert_called_once()
+            assert wf.response is ranged
+
+    def test_seek_reopen_failure_clears_response(self, mock_session, mock_http_response):
+        first = mock_http_response(
+            200,
+            b"x" * 1024,
+            {"Accept-Ranges": "bytes", "Content-Length": "1024"},
+            "https://example.com/file",
+        )
+        mock_session.get.side_effect = [first, requests.exceptions.ConnectionError("boom")]
+        wf = WebFile("https://example.com/file", session=mock_session)
+        wf.open()
+        with pytest.raises(WebFileConnectionError):
+            wf.seek(512)
+        first.close.assert_called_once()
+        assert wf.response is None
+        assert wf._seek_range is None
+        assert "Range" not in wf.request_headers
+        assert "Range" not in mock_session.headers
+        wf.close()
+
+    def test_seek_reopen_failure_restores_previous_range_coverage(
+        self, mock_session, mock_http_response
+    ):
+        first = mock_http_response(
+            200,
+            b"x" * 1024,
+            {"Accept-Ranges": "bytes", "Content-Length": "1024"},
+            "https://example.com/file",
+        )
+        ranged = mock_http_response(
+            206,
+            b"x" * 512,
+            {
+                "Accept-Ranges": "bytes",
+                "Content-Range": "bytes 512-1023/1024",
+                "Content-Length": "512",
+            },
+            "https://example.com/file",
+        )
+        mock_session.get.side_effect = [
+            first,
+            ranged,
+            requests.exceptions.ConnectionError("boom"),
+        ]
+        wf = WebFile("https://example.com/file", session=mock_session)
+        wf.open()
+        wf.seek(512)
+        assert wf._seek_range == "bytes=512-"
+        with pytest.raises(WebFileConnectionError):
+            wf.seek(768)
+        assert wf.response is None
+        assert wf._seek_range == "bytes=512-"
+        assert "Range" not in wf.request_headers
+        assert "Range" not in mock_session.headers
+        wf.close()
+
+    def test_seek_close_failure_clears_response_and_restores_range(
+        self, mock_session, mock_http_response
+    ):
+        first = mock_http_response(
+            200,
+            b"x" * 1024,
+            {"Accept-Ranges": "bytes", "Content-Length": "1024"},
+            "https://example.com/file",
+        )
+        first.close.side_effect = RuntimeError("close failed")
+        mock_session.get.return_value = first
+        wf = WebFile("https://example.com/file", session=mock_session)
+        wf.open()
+        with pytest.raises(RuntimeError, match="close failed"):
+            wf.seek(512)
+        assert wf.response is None
+        assert wf._seek_range is None
+        assert "Range" not in wf.request_headers
+        assert "Range" not in mock_session.headers
+        wf.close()
+
+    def test_seek_reopen_http_error_restores_range(self, mock_session, mock_http_response):
+        first = mock_http_response(
+            200,
+            b"x" * 1024,
+            {"Accept-Ranges": "bytes", "Content-Length": "1024"},
+            "https://example.com/file",
+        )
+        missing = mock_http_response(
+            404,
+            b"",
+            {},
+            "https://example.com/file",
+        )
+        mock_session.get.side_effect = [first, missing]
+        wf = WebFile("https://example.com/file", session=mock_session)
+        wf.open()
+        with pytest.raises(WebFileClientError) as exc:
+            wf.seek(512)
+        assert exc.value.status_code == 404
+        assert wf.response is None
+        assert wf._seek_range is None
+        assert "Range" not in wf.request_headers
+        assert "Range" not in mock_session.headers
+        wf.close()
 
     def test_seek_offset_equal_to_size_is_out_of_range(self, webfile):
         with pytest.raises(WebFileSeekError):
@@ -377,6 +601,15 @@ class TestWebFile:
         # URL has no extension, so should use Content-Type which is image/png -> .png
         assert wf.file_suffix == ".png"
         assert wf.file_name == "image.png"
+
+    def test_content_type_parameters_are_ignored(self):
+        wf = WebFile("https://example.com/image")
+        mock_response = Mock()
+        mock_response.headers = {"Content-Type": "image/png; charset=binary"}
+        mock_response.url = "https://example.com/image"
+        wf.response = mock_response
+
+        assert wf.file_suffix == ".png"
 
     def test_read_without_open_raises_error(self, url, file_name):
         """Test that calling read() without opening raises WebFileError"""

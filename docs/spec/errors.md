@@ -14,8 +14,9 @@ cross-cutting with a single `except PyscraperError`.
 ## Browser backends
 
 Browser backends translate automation failures into `WebPage*` errors at the
-public boundary (`open`, `click`, `wait`, navigation, scripts, property reads
-such as `html` / `cookies` / `user_agent` / `url`, and `dump`):
+public boundary (`open`, `click`, `wait`, navigation, scripts,
+`save_storage_state`, property reads such as `html` / `cookies` / `user_agent` /
+`url`, and `dump`):
 `NoSuchElement` / `Timeout` where applicable, click interception and stale
 references (Selenium), and anything else as `WebPageBrowserError`. Playwright
 `TimeoutError` maps to `WebPageTimeoutError` by type, never by message. Callers

@@ -1,4 +1,3 @@
-import logging
 from pathlib import Path
 
 import pytest
@@ -6,13 +5,6 @@ import requests
 
 from pyscraper.hlsfile import HlsFile, HlsFileError, _validate_temp_directory
 from pyscraper.webfile import WebFile
-
-logger = logging.getLogger("pyscraper")
-logger.setLevel(logging.DEBUG)
-
-fh = logging.FileHandler(filename="test_pyscraper.log")
-fh.setFormatter(logging.Formatter("%(asctime)s %(name)s %(levelname)8s %(message)s"))
-logger.addHandler(fh)
 
 
 @pytest.fixture(scope="session")
@@ -205,6 +197,12 @@ video002.ts
     def test_read_256(self, hls_file, content):
         hls_file.seek(256)
         assert hls_file.read() == content[256:]
+
+    def test_seek_then_reread_from_start(self, hls_file, content):
+        hls_file.seek(512)
+        assert hls_file.read(128) == content[512 : 512 + 128]
+        hls_file.seek(0)
+        assert hls_file.read(128) == content[:128]
 
     def test_read_files(self, hls_file, web_files):
         for hls_file_content, web_file in zip(hls_file.read_files(), web_files, strict=True):
@@ -513,6 +511,7 @@ video002.ts
 
         hls = HlsFile(
             url,
+            headers={"X-Explicit": "1"},
             session=session,
             timeout=7,
             exception_translator=translator,
@@ -522,10 +521,12 @@ video002.ts
         assert resource.session is session
         assert resource.timeout == 7
         assert resource.exception_translator is translator
+        assert resource.request_headers == {"X-Explicit": "1"}
         playlist = hls._make_playlist_file(url)
         assert playlist.session is session
         assert playlist.timeout == 7
         assert playlist.exception_translator is translator
+        assert playlist.request_headers == {"X-Explicit": "1"}
 
     def test_download_creates_output_directory_and_returns_existing_path(
         self, url, tmp_path, mocker
@@ -919,6 +920,156 @@ class TestHlsFileQueryString:
 
     def test_from_url_getter(self, hls_file_qs, url_with_qs):
         assert hls_file_qs.url == url_with_qs
+
+
+class TestHlsFileResourceOrder:
+    def test_repeated_init_sections_follow_segment_order(self):
+        import m3u8
+
+        hls = HlsFile("https://example.com/list.m3u8")
+        hls.__dict__["m3u8_obj"] = m3u8.loads(
+            """#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:4
+#EXT-X-MAP:URI="a.mp4"
+#EXTINF:4,
+seg1.m4s
+#EXT-X-MAP:URI="b.mp4"
+#EXTINF:4,
+seg2.m4s
+#EXT-X-MAP:URI="a.mp4"
+#EXTINF:4,
+seg3.m4s
+#EXT-X-ENDLIST
+""",
+            uri="https://example.com/list.m3u8",
+        )
+        assert [wf.file_name for wf in hls.web_files] == [
+            "a.mp4",
+            "seg1.m4s",
+            "b.mp4",
+            "seg2.m4s",
+            "a.mp4",
+            "seg3.m4s",
+        ]
+
+    def test_unreferenced_segment_map_is_not_downloaded(self):
+        import m3u8
+
+        hls = HlsFile("https://example.com/list.m3u8")
+        hls.__dict__["m3u8_obj"] = m3u8.loads(
+            """#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:4
+#EXTINF:4,
+seg1.m4s
+#EXT-X-MAP:URI="solo.mp4"
+#EXT-X-ENDLIST
+""",
+            uri="https://example.com/list.m3u8",
+        )
+        assert [wf.file_name for wf in hls.web_files] == ["seg1.m4s"]
+        assert hls.web_files[0].url == "https://example.com/seg1.m4s"
+        assert "https://example.com/solo.mp4" not in hls._uri_to_local_name
+        assert "solo.mp4" not in hls.m3u8_content_file_name
+
+    def test_read_preserves_repeated_init_bytes_in_stream_order(self, mocker):
+        import contextlib
+        from types import SimpleNamespace
+
+        import m3u8
+
+        hls = HlsFile("https://example.com/list.m3u8")
+        hls.__dict__["m3u8_obj"] = m3u8.loads(
+            """#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:4
+#EXT-X-MAP:URI="a.mp4"
+#EXTINF:4,
+seg1.m4s
+#EXT-X-MAP:URI="b.mp4"
+#EXTINF:4,
+seg2.m4s
+#EXT-X-MAP:URI="a.mp4"
+#EXTINF:4,
+seg3.m4s
+#EXT-X-ENDLIST
+""",
+            uri="https://example.com/list.m3u8",
+        )
+        content = {
+            "https://example.com/a.mp4": b"A",
+            "https://example.com/b.mp4": b"B",
+            "https://example.com/seg1.m4s": b"1",
+            "https://example.com/seg2.m4s": b"2",
+            "https://example.com/seg3.m4s": b"3",
+        }
+
+        @contextlib.contextmanager
+        def fake_open(web_file):
+            yield SimpleNamespace(size=None, read=lambda size=None: content[web_file.url])
+
+        mocker.patch.object(hls, "_open_resource", fake_open)
+        assert hls.read() == b"A1B2A3"
+
+    def test_exists_checks_first_referenced_resource(self, mocker):
+        import m3u8
+
+        from pyscraper.webfile import WebFile
+
+        hls = HlsFile("https://example.com/list.m3u8")
+        hls.__dict__["m3u8_obj"] = m3u8.loads(
+            """#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:4
+#EXTINF:4,
+seg1.m4s
+#EXT-X-MAP:URI="solo.mp4"
+#EXT-X-ENDLIST
+""",
+            uri="https://example.com/list.m3u8",
+        )
+        checked = []
+        mocker.patch.object(
+            WebFile,
+            "exists",
+            lambda self: checked.append(self.url) or True,
+        )
+        assert hls.exists() is True
+        assert checked == ["https://example.com/seg1.m4s"]
+
+    def test_download_deduplicates_repeated_init_resources(self, tmp_path, mocker):
+        import m3u8
+
+        hls = HlsFile("https://example.com/list.m3u8")
+        hls.__dict__["m3u8_obj"] = m3u8.loads(
+            """#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:4
+#EXT-X-MAP:URI="a.mp4"
+#EXTINF:4,
+seg1.m4s
+#EXT-X-MAP:URI="b.mp4"
+#EXTINF:4,
+seg2.m4s
+#EXT-X-MAP:URI="a.mp4"
+#EXTINF:4,
+seg3.m4s
+#EXT-X-ENDLIST
+""",
+            uri="https://example.com/list.m3u8",
+        )
+        download = mocker.patch.object(hls, "_download_resource")
+        progress = []
+        hls._download_resources(tmp_path, lambda current, total: progress.append((current, total)))
+        assert [call.args[0].file_name for call in download.call_args_list] == [
+            "a.mp4",
+            "seg1.m4s",
+            "b.mp4",
+            "seg2.m4s",
+            "seg3.m4s",
+        ]
+        assert progress == [(1, 5), (2, 5), (3, 5), (4, 5), (5, 5)]
 
 
 class TestHlsFileWithKey:

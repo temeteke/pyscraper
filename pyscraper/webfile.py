@@ -325,6 +325,7 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         self.request_headers = dict(headers) if headers else {}
         self._init_cookies(cookies)
         self.session = session
+        self._seek_range = None
         self.timeout = timeout
         self.directory = directory
         self.file_name = file_name
@@ -348,6 +349,8 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
     @url.setter
     def url(self, url):
         self.request_url = url
+        self._seek_range = None
+        self.position = 0
 
         # Reopen response if it was already opened
         if self.response is not None:
@@ -424,7 +427,8 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         # Fallback to Content-Type when URL has no extension
         if self.response:
             content_type = self.response.headers.get("Content-Type", "")
-            if extension := mimetypes.guess_extension(content_type):
+            media_type = content_type.split(";", 1)[0].strip()
+            if extension := mimetypes.guess_extension(media_type):
                 return extension
         return ""
 
@@ -444,6 +448,12 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
                 return custom
         return default
 
+    def _open_request_kwargs(self):
+        kwargs = {"stream": True, "timeout": self.timeout}
+        if self._seek_range is not None:
+            kwargs["headers"] = {"Range": self._seek_range or None}
+        return kwargs
+
     def open_response(self):
         self.logger.debug("Getting {}".format(self.request_url))
         self.logger.debug("Request Headers: " + str(self.session.headers))
@@ -451,7 +461,7 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         # Make a GET request to the URL
         # Order matters: ConnectionError/Timeout/HTTPError subclass RequestException.
         try:
-            self.response = self.session.get(self.request_url, stream=True, timeout=self.timeout)
+            self.response = self.session.get(self.request_url, **self._open_request_kwargs())
         except Exception as e:
             if isinstance(e, requests.exceptions.ConnectionError):
                 translated = WebFileConnectionError(e)
@@ -486,10 +496,16 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
 
     def close_response(self):
         if self.response is not None:
-            self.response.close()
-            self.response = None
+            try:
+                self.response.close()
+            finally:
+                self.response = None
 
     def open(self):
+        self._seek_range = None
+        self.position = 0
+        if self.response is not None:
+            self.close_response()
         try:
             self.open_session()
             self.open_response()
@@ -499,8 +515,10 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         return self
 
     def close(self):
-        self.close_response()
-        self.close_session()
+        try:
+            self.close_response()
+        finally:
+            self.close_session()
 
     def read(self, size=None):
         """Read and return contents.
@@ -559,26 +577,19 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         if offset == self.position:
             return self.position
 
-        self._set_range_header(offset)
-        # Reopen response with new range
-        self.open_response()
-
-        return super().seek(offset)
-
-    def _set_range_header(self, offset):
-        value = f"bytes={offset}-" if offset else None
         self._ensure_cookie_state()
         with self._cookie_lock:
+            previous_range = self._seek_range
+            self._seek_range = f"bytes={offset}-" if offset else ""
+            try:
+                # Reopen response with the seek Range override
+                self.close_response()
+                self.open_response()
+            except Exception:
+                self._seek_range = previous_range
+                raise
 
-            def update(headers):
-                for key in [key for key in headers if str(key).lower() == "range"]:
-                    del headers[key]
-                if value is not None:
-                    headers["Range"] = value
-
-            update(self.request_headers)
-            if self.session is not None:
-                update(self.session.headers)
+        return super().seek(offset)
 
     def _prepare_download(
         self,

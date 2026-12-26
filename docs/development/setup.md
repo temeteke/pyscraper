@@ -11,7 +11,7 @@ cd pyscraper
 
 # Install dependencies for console, HLS, and all backend tests
 pip install -e ".[console,selenium,playwright,curl-cffi,hls]"
-pip install pytest pytest-cov pytest-mock
+pip install pytest==9.2.0 pytest-cov==7.1.0 pytest-mock==3.17.0 pre-commit==4.7.0
 
 # Run tests
 pytest tests/

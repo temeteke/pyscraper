@@ -47,6 +47,13 @@ Conversion/typing helpers (`CookieInput`, `SameSite`, `HostOnlyCookiePolicy`,
 and multiple scopes. The copy can be passed to a later acquisition. Use
 `cookies.get_dict()` only for a lossy name/value convenience view.
 
+## Browser conversion
+
+`Cookie` rejects malformed, non-finite, or overflowing expiry values with
+`ValueError`. `CookieJar.from_playwright()` / `from_selenium()` skip such
+entries (and entries with invalid domains) instead of failing the whole
+conversion. Finite negative Playwright expiries are treated as session cookies.
+
 ## Transport ownership and response attributes
 
 The transport owns its cookie store. The canonical `CookieJar` is a

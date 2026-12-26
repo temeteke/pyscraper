@@ -242,6 +242,28 @@ def test_explicit_user_agent_is_kept_with_impersonate(fake_curl_cffi):
     assert fake_curl_cffi.sessions[0].headers["User-Agent"] == "Custom/1.0"
 
 
+def test_exception_translator_custom_and_none_fallback(fake_curl_cffi):
+    class CustomError(Exception):
+        pass
+
+    fake_curl_cffi.responses = [FakeConnectionError("boom")]
+    page = WebPageCurlCffi(
+        "https://example.com/",
+        exception_translator=lambda exc, default: CustomError("custom"),
+    )
+    with pytest.raises(CustomError, match="custom"):
+        page.open()
+
+    fake_curl_cffi.responses = [FakeConnectionError("boom")]
+    page = WebPageCurlCffi(
+        "https://example.com/",
+        exception_translator=lambda exc, default: None,
+    )
+    with pytest.raises(WebPageConnectionError) as exc:
+        page.open()
+    assert isinstance(exc.value.__cause__, FakeConnectionError)
+
+
 def test_invalid_url_translates_to_webpage_error():
     from curl_cffi.curl import CurlError
 

@@ -63,6 +63,7 @@ class WebPageCurlCffi(WebPageHTTPMixin, HTTPSessionMixin, WebPage):
     @encoding.setter
     def encoding(self, value):
         self.request_encoding = value
+        self._resolved_encoding_cache = None
         if self.response is None:
             return
         self.response.__dict__.pop("_text", None)

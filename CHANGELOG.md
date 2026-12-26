@@ -47,17 +47,19 @@ tag.
   `get_filename_from_url()` became `get_file_name()` /
   `get_file_name_from_url()`, and `HlsFile.m3u8_content_filename` became
   `m3u8_content_file_name`. `WebFile` / `HlsFile.filepath` became `file_path`.
-- Removed `WebPage`'s `params_encoding` argument and the `WebPageElement.attr`
-  alias (`attrib` remains).
+- Removed `WebPage`'s `params_encoding` argument and the
+  `WebPageElement.attr` / `attrib` aliases (`attributes` remains).
+- Removed production-unused helpers `CachedGenerator`, `cached_generator`,
+  `LazyList`, and the `CookieJar.from_requests()` alias.
 - Unified requests cookie-policy helpers between `PyscraperRequestsSession` and
   `adopt_cookie_policy()`; `create_requests_session()` now returns a
   `PyscraperRequestsSession` by default. Cookie storage helpers are exported
   consistently from `pyscraper.cookies`.
 - Frame-scoped Playwright navigation/history/reload, viewport/screenshot
   capture, and network capture now use the root page while DOM operations
-  follow the active frame. `WebFile.seek()`
-  updates only the `Range` header and preserves other headers; Selenium frame
-  scopes skip restoration after driver replacement.
+  follow the active frame. `WebFile.seek()` applies its `Range` header per
+  request and preserves configured headers; Selenium frame scopes skip
+  restoration after driver replacement.
 - Playwright persistent contexts now apply `context_options`; remote browser
   URLs accept only `ws://`/`wss://`; `capture()` requires an open page. Its
   constructor positional order now matches the common `(url, params, encoding,
@@ -112,6 +114,48 @@ tag.
   Mapping cookies remain accepted by constructors, but post-initialization
   setters and live mutation (`cookies = {...}`, `request_cookies`, `cookie_jar`,
   `CookieDict`) were removed.
+
+### Fixed
+
+- Fixed Playwright persistent-context shutdown to always release its browser
+  handle, and translated `save_storage_state()` Playwright errors like other
+  public browser operations.
+- Reworked HTTP page encoding resolution around explicit `encoding`, BOM,
+  strict `Content-Type` charset parsing, XML/meta document declarations,
+  cached apparent/backend encoding, and UTF-8 fallback. Encoding names are
+  normalized to valid text codecs (including endian-specific UTF codecs), and
+  serialization falls back to UTF-8 when lxml lacks a codec; unusable codecs
+  fall back safely, BOM prefixes are stripped for explicit endian codecs,
+  `html` and parsed HTML use the same encoding, decoy meta tags no longer
+  override the charset, and XML declarations and whitespace-only HTML are
+  handled safely. `merge_url_params()` now preserves existing bare/blank query
+  values.
+- Fixed `WebFile.seek()` to use a request-scoped `Range` header instead of
+  mutating configured/session headers, reset seek state on fresh opens and URL
+  changes, close an existing response on repeated `open()`, restored the
+  previous seek range on failure, and cleared the response handle even if
+  closing it fails; ignored parameters when inferring a suffix from
+  `Content-Type`.
+- Fixed HLS resource requests to inherit explicit request headers consistently
+  with playlist requests; unified resource ordering so repeated init sections
+  are emitted before their segments during reads, unreferenced `EXT-X-MAP`
+  entries are ignored, repeated resources are downloaded once, and borrowed
+  session cookie deletions propagate on re-reads.
+- Aligned Playwright `wait()` with Selenium's presence/attached semantics and
+  stopped `timeout=0` from disabling Playwright's action wait; Selenium `html`
+  and `dump()` now follow the active frame, preserve doctype, and guard missing
+  document roots.
+- Fixed the base parser's `inner_text` to include nested descendants and
+  excluded trailing tail text from outer `html` / `get_html` serialization.
+- Centralized cookie expiry validation (`Cookie` rejects malformed,
+  non-finite, or overflowing values) and made Playwright/Selenium loaders skip
+  invalid entries (including negative infinity) instead of failing the whole
+  load.
+- Centralized Selenium/Playwright dump helpers and HLS cookie scope handling,
+  removed duplicate Selenium browser constructors, and removed the private
+  `_get_env_anycase` re-export from `pyscraper.webpage`.
+- Added the `curl-cffi` extra to the App and Standalone Docker images, updated
+  development/testing docs, and aligned Helm validation commands with CI.
 
 ## [4.2.0]
 

@@ -185,12 +185,18 @@ class TestPlaywrightWebPageElement:
     def test_text_fallback_to_lxml(self, element):
         assert element.text == "hello"
 
-    def test_attrib_fallback_to_lxml(self, element):
-        assert element.attrib == {}
+    def test_attributes_fallback_to_lxml(self, element):
+        assert element.attributes == {}
 
     def test_wait(self, element, locator):
         element.wait("//div", timeout=5)
-        locator.locator.return_value.first.wait_for.assert_called_once_with(timeout=5000)
+        locator.locator.return_value.first.wait_for.assert_called_once_with(
+            state="attached", timeout=5000
+        )
+
+    def test_wait_zero_timeout_omits_timeout(self, element, locator):
+        element.wait("//div", timeout=0)
+        locator.locator.return_value.first.wait_for.assert_called_once_with(state="attached")
 
     def test_get(self, element, locator):
         child_loc = _make_mock_locator()
@@ -417,12 +423,27 @@ class TestWebPagePlaywrightChromium:
     def test_wait(self, wp, mock_pw):
         page_mock = mock_pw[0]
         wp.wait("//h1", timeout=3)
-        page_mock.wait_for_selector.assert_called_with("xpath=//h1", timeout=3000)
+        page_mock.wait_for_selector.assert_called_with(
+            "xpath=//h1", state="attached", timeout=3000
+        )
+
+    def test_wait_zero_timeout_omits_timeout(self, wp, mock_pw):
+        page_mock = mock_pw[0]
+        wp.wait("//h1", timeout=0)
+        page_mock.wait_for_selector.assert_called_with("xpath=//h1", state="attached")
 
     def test_click(self, wp, mock_pw):
         page_mock = mock_pw[0]
         wp.click("//a[@id='link']")
         page_mock.locator.assert_called_with("xpath=//a[@id='link']")
+
+    def test_click_zero_timeout_omits_timeout(self, wp, mock_pw):
+        page_mock = mock_pw[0]
+        locator = MagicMock()
+        page_mock.locator.side_effect = None
+        page_mock.locator.return_value = locator
+        wp.click("//a[@id='link']", timeout=0)
+        locator.click.assert_called_once_with()
 
     def test_click_no_element(self, wp, mock_pw):
         from playwright.sync_api import Error as PlaywrightError
@@ -1108,6 +1129,16 @@ class TestWebPagePlaywrightPersistent:
         context.close.assert_called_once()
         browser.close.assert_not_called()
 
+    @pytest.mark.parametrize("page_class,browser_attr", BROWSERS)
+    def test_persistent_close_clears_browser_handle(self, mock_pw, page_class, browser_attr):
+        page_mock, browser, context, pw_instance = mock_pw
+        page = page_class("https://example.com", profile="/tmp/profile")
+        page.open()
+        page.close()
+        assert page._browser is None
+        page.close()
+        browser.close.assert_not_called()
+
 
 # ---------------------------------------------------------------------------
 # Remote browser URL tests
@@ -1271,6 +1302,17 @@ class TestWebPagePlaywrightStorageState:
         wp = WebPagePlaywrightChromium("https://example.com")
         with pytest.raises(WebPageError, match="Page is not opened yet"):
             wp.save_storage_state()
+
+    def test_save_storage_state_translates_error(self, mock_pw):
+        from playwright.sync_api import Error as PlaywrightError
+
+        page_mock, browser, context, pw_instance = mock_pw
+        failure = PlaywrightError("cannot read state")
+        context.storage_state.side_effect = failure
+        with WebPagePlaywrightChromium("https://example.com") as wp:
+            with pytest.raises(WebPageBrowserError) as exc:
+                wp.save_storage_state()
+        assert exc.value.__cause__ is failure
 
     @pytest.mark.parametrize("page_class,browser_attr", BROWSERS)
     def test_profile_and_storage_state_are_mutually_exclusive(

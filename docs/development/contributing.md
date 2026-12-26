@@ -42,8 +42,8 @@ class WebPageRequests:
 
 
 # Function/variable names: snake_case
-def download_file(url, filename):
-    file_path = Path(filename)
+def download_file(url, file_name):
+    file_path = Path(file_name)
     ...
 
 

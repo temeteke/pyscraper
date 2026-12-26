@@ -1,11 +1,156 @@
+import codecs
 import logging
-
-import lxml.html
+import re
+from collections.abc import Mapping
+from functools import lru_cache
+from html.parser import HTMLParser
 
 from pyscraper.cookies.model import CookieInput
 from pyscraper.webpage.base import WebPageError
 
 logger = logging.getLogger(__name__)
+
+_XML_ENCODING_RE = re.compile(
+    rb"^\s*<\?xml\b[^>]*?\bencoding\s*=\s*[\"']([^\"']+)[\"']",
+    re.IGNORECASE,
+)
+
+
+_UNUSABLE_WEB_ENCODINGS = frozenset({"idna", "punycode", "unicode-escape", "raw-unicode-escape"})
+_BOM_PREFIXES = {
+    "utf-8": codecs.BOM_UTF8,
+    "utf-16-le": codecs.BOM_UTF16_LE,
+    "utf-16-be": codecs.BOM_UTF16_BE,
+    "utf-32-le": codecs.BOM_UTF32_LE,
+    "utf-32-be": codecs.BOM_UTF32_BE,
+}
+
+
+@lru_cache(maxsize=128)
+def _normalize_encoding_name(value):
+    try:
+        info = codecs.lookup(value)
+    except LookupError:
+        return None
+    if not getattr(info, "_is_text_encoding", True):
+        return None
+    canonical = info.name
+    if canonical == "utf-8-sig":
+        canonical = "utf-8"
+    candidate = canonical.replace("_", "-")
+    if candidate in _UNUSABLE_WEB_ENCODINGS:
+        return None
+    try:
+        b"\xff\x80".decode(candidate, errors="replace")
+        "café".encode(candidate, errors="replace")
+    except (LookupError, UnicodeError, ValueError, TypeError):
+        return None
+    return candidate
+
+
+def _usable_encoding(value):
+    if not isinstance(value, str) or not value.strip():
+        return None
+    return _normalize_encoding_name(value.strip())
+
+
+def _charset_from_content_type(value):
+    if not isinstance(value, str):
+        return None
+    parts = value.split(";")
+    for part in parts[1:]:
+        name, separator, raw_value = part.partition("=")
+        if separator and name.strip().lower() == "charset":
+            charset = raw_value.strip().strip("\"'")
+            if charset:
+                return _usable_encoding(charset.split()[0])
+    return None
+
+
+def _content_type_from_headers(headers):
+    if not isinstance(headers, Mapping):
+        return None
+    for key, value in headers.items():
+        if str(key).lower() == "content-type" and isinstance(value, str):
+            return value
+    return None
+
+
+def _charset_from_headers(headers):
+    return _charset_from_content_type(_content_type_from_headers(headers))
+
+
+def _bom_encoding(content):
+    if not isinstance(content, (bytes, bytearray)) or not content:
+        return None
+    content = bytes(content)
+    if content.startswith(codecs.BOM_UTF8):
+        return "utf-8"
+    if content.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
+        return "utf-32"
+    if content.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return "utf-16"
+    return None
+
+
+class _MetaCharsetParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=False)
+        self.encoding = None
+
+    def _handle_meta(self, attrs):
+        if self.encoding is not None:
+            return
+        attr_map = {name.lower(): (value or "") for name, value in attrs}
+        if "charset" in attr_map:
+            self.encoding = _usable_encoding(attr_map["charset"].strip())
+        elif attr_map.get("http-equiv", "").strip().lower() == "content-type":
+            self.encoding = _charset_from_content_type(attr_map.get("content", ""))
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() == "meta":
+            self._handle_meta(attrs)
+
+    def handle_startendtag(self, tag, attrs):
+        if tag.lower() == "meta":
+            self._handle_meta(attrs)
+
+
+def _charset_from_document(content):
+    if not isinstance(content, (bytes, bytearray)) or not content:
+        return None
+    data = bytes(content)
+    match = _XML_ENCODING_RE.match(data[:4096])
+    if match:
+        try:
+            encoding = _usable_encoding(match.group(1).decode("ascii"))
+        except UnicodeDecodeError:
+            encoding = None
+        if encoding:
+            return encoding
+    parser = _MetaCharsetParser()
+    try:
+        parser.feed(data[:65536].decode("latin-1"))
+        parser.close()
+    except Exception:
+        return parser.encoding
+    return parser.encoding
+
+
+def _decode_html(content, encoding):
+    try:
+        info = codecs.lookup(encoding)
+        decode_encoding = encoding
+    except LookupError:
+        info = codecs.lookup("utf-8")
+        decode_encoding = "utf-8"
+    bom = _BOM_PREFIXES.get(info.name)
+    if bom is not None and content.startswith(bom):
+        content = content[len(bom) :]
+    try:
+        return content.decode(decode_encoding, errors="replace")
+    except (LookupError, UnicodeError):
+        return content.decode("utf-8", errors="replace")
 
 
 def _response_exists(response):
@@ -46,6 +191,7 @@ class WebPageHTTPMixin:
         self.session = session
         self.timeout = timeout
         self.exception_translator = exception_translator
+        self._resolved_encoding_cache = None
 
     @property
     def url(self):
@@ -60,16 +206,62 @@ class WebPageHTTPMixin:
             raise WebPageError("Cannot change url while the page is open; close it first")
         self.request_url = url
 
+    def _resolve_encoding(self, response):
+        if encoding := _usable_encoding(getattr(self, "request_encoding", None)):
+            return encoding
+        if response is None:
+            return "utf-8"
+        content = getattr(response, "content", None)
+        if encoding := _bom_encoding(content):
+            return encoding
+        if encoding := _charset_from_headers(getattr(response, "headers", None)):
+            return encoding
+        if encoding := _charset_from_document(content):
+            return encoding
+        if isinstance(content, (bytes, bytearray)):
+            try:
+                apparent = getattr(response, "apparent_encoding", None)
+            except (TypeError, ValueError, LookupError):
+                apparent = None
+            if encoding := _usable_encoding(apparent):
+                return encoding
+        if encoding := _usable_encoding(getattr(response, "encoding", None)):
+            return encoding
+        return "utf-8"
+
     @property
     def encoding(self):
-        if self.response is None:
-            return self.request_encoding
-        else:
-            return self.response.encoding
+        response = self.response
+        content = getattr(response, "content", None) if response is not None else None
+        try:
+            response_encoding = (
+                getattr(response, "encoding", None) if response is not None else None
+            )
+        except Exception:
+            response_encoding = None
+        cacheable = not isinstance(content, bytearray)
+        key = (
+            response,
+            response_encoding,
+            _content_type_from_headers(getattr(response, "headers", None))
+            if response is not None
+            else None,
+            id(content),
+            len(content) if isinstance(content, (bytes, bytearray, str)) else None,
+        )
+        cache = getattr(self, "_resolved_encoding_cache", None) if cacheable else None
+        if cache is not None:
+            cached_key, cached_encoding = cache
+            if cached_key[0] is response and cached_key[1:] == key[1:]:
+                return cached_encoding
+        encoding = self._resolve_encoding(response)
+        self._resolved_encoding_cache = (key, encoding) if cacheable else None
+        return encoding
 
     @encoding.setter
     def encoding(self, value):
         self.request_encoding = value
+        self._resolved_encoding_cache = None
         if self.response is not None:
             self.response.encoding = value
 
@@ -78,16 +270,19 @@ class WebPageHTTPMixin:
         if self.response is None:
             raise WebPageError("Response is not opened yet")
 
+        content = getattr(self.response, "content", None)
+        if isinstance(content, (bytes, bytearray)):
+            if not content:
+                return ""
+            return _decode_html(bytes(content), self.encoding)
+        if isinstance(content, str):
+            return content
         return self.response.text
 
     @property
     def lxml_html(self):
         if self.response is None:
             raise WebPageError("Response is not opened yet")
-
-        if not self.request_encoding:
-            if html := self.response.content:
-                return lxml.html.fromstring(html)
 
         return super().lxml_html
 
@@ -121,14 +316,18 @@ class WebPageHTTPMixin:
 
         logger.debug("Response Headers: " + str(self.response.headers))
         self._after_response(self.response)
+        self._resolved_encoding_cache = None
 
         if encoding := getattr(self, "request_encoding", None):
             self.response.encoding = encoding
 
     def close_response(self):
         if self.response is not None:
-            self.response.close()
-            self.response = None
+            self._resolved_encoding_cache = None
+            try:
+                self.response.close()
+            finally:
+                self.response = None
 
     def open(self):
         try:
@@ -140,8 +339,10 @@ class WebPageHTTPMixin:
         return self
 
     def close(self):
-        self.close_response()
-        self.close_session()
+        try:
+            self.close_response()
+        finally:
+            self.close_session()
 
     def exists(self):
         """Check reachability with a GET request.

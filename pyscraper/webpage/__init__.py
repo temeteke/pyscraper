@@ -9,7 +9,6 @@ from .base import (
     WebPageParserMixin,
     WebPageStaleElementReferenceError,
     WebPageTimeoutError,
-    _get_env_anycase,
     configure_no_proxy_for_remote,
     dump_html,
     iter_scroll_positions,
@@ -27,8 +26,6 @@ __all__ = [
     "WebPageParserMixin",
     "WebPageStaleElementReferenceError",
     "WebPageTimeoutError",
-    # Kept for existing internal callers; underscore-prefixed compatibility export.
-    "_get_env_anycase",
     "configure_no_proxy_for_remote",
     "dump_html",
     "iter_scroll_positions",

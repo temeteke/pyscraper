@@ -28,9 +28,8 @@ from pyscraper.webpage.base import (
     WebPageStaleElementReferenceError,
     WebPageTimeoutError,
     _get_env_anycase,
-    capture_scroll_screenshots,
     configure_no_proxy_for_remote,
-    dump_html,
+    dump_with_scroll_screenshots,
     merge_url_params,
 )
 
@@ -53,6 +52,13 @@ except ImportError as exc:
     raise ImportError(_SELENIUM_INSTALL_HINT) from exc
 
 logger = logging.getLogger(__name__)
+
+_HTML_SERIALIZE_SCRIPT = (
+    "const dt = document.doctype ? "
+    "new XMLSerializer().serializeToString(document.doctype) : ''; "
+    "return dt + (document.documentElement ? "
+    "document.documentElement.outerHTML : '');"
+)
 
 
 def _normalize_proxy_for_selenium(value):
@@ -319,7 +325,7 @@ class WebPageSelenium(WebPage, ABC):
     @retry(RemoteDisconnected, tries=5, delay=1, backoff=2, jitter=(1, 5), logger=logger)
     @_wrap_webdriver_errors
     def html(self):
-        return self.driver.page_source
+        return self.driver.execute_script(_HTML_SERIALIZE_SCRIPT)
 
     def _driver_cookies(self):
         try:
@@ -492,23 +498,17 @@ class WebPageSelenium(WebPage, ABC):
 
     @_wrap_webdriver_errors
     def dump(self, file_stem=None):
-        file_path = dump_html(self.html, file_stem)
-        files = [file_path]
-        stem_path = file_path.with_suffix("")
-
+        html = self.html
         scroll_height = self.driver.execute_script("return document.body.scrollHeight")
         inner_height = self.driver.execute_script("return window.innerHeight")
-
-        files.extend(
-            capture_scroll_screenshots(
-                stem_path,
-                scroll_height,
-                inner_height,
-                lambda scroll: self.driver.execute_script(f"window.scrollTo(0, {scroll})"),
-                self.driver.save_screenshot,
-            )
+        return dump_with_scroll_screenshots(
+            html,
+            file_stem,
+            scroll_height,
+            inner_height,
+            lambda scroll: self.driver.execute_script(f"window.scrollTo(0, {scroll})"),
+            self.driver.save_screenshot,
         )
-        return files
 
     def open(self):
         logger.debug("Getting {}".format(self.request_url))
@@ -586,30 +586,6 @@ class WebPageSeleniumFirefox(WebPageSelenium):
 
     DEFAULT_URL = "about:home"
 
-    def __init__(
-        self,
-        url=None,
-        params: dict | None = None,
-        encoding=None,
-        cookies: CookieInput = None,
-        page_load_strategy=None,
-        profile=None,
-        language=None,
-        capabilities: dict | None = None,
-        node: str | None = None,
-    ):
-        super().__init__(
-            url,
-            params=params,
-            encoding=encoding,
-            cookies=cookies,
-            page_load_strategy=page_load_strategy,
-            profile=profile,
-            language=language,
-            capabilities=capabilities,
-            node=node,
-        )
-
     def _apply_dedicated_settings(self, options):
         super()._apply_dedicated_settings(options)
 
@@ -665,30 +641,6 @@ class WebPageSeleniumChrome(WebPageSelenium):
     """
 
     DEFAULT_URL = "chrome://new-tab-page"
-
-    def __init__(
-        self,
-        url=None,
-        params: dict | None = None,
-        encoding=None,
-        cookies: CookieInput = None,
-        page_load_strategy=None,
-        profile=None,
-        language=None,
-        capabilities: dict | None = None,
-        node: str | None = None,
-    ):
-        super().__init__(
-            url,
-            params=params,
-            encoding=encoding,
-            cookies=cookies,
-            page_load_strategy=page_load_strategy,
-            profile=profile,
-            language=language,
-            capabilities=capabilities,
-            node=node,
-        )
 
     def _apply_dedicated_settings(self, options):
         super()._apply_dedicated_settings(options)

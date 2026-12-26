@@ -73,5 +73,5 @@ Exception translators are explicit `exception_translator=` constructor
 arguments on HTTP `WebPage` backends (requests / curl_cffi), `WebFile`, and
 `HlsFile` (covering HTTP request/status/read translation and HLS resource
 requests; not Selenium/Playwright). The callback receives `(exc, default)` and
-returns the exception to raise. See [Errors](errors.md) for the built-in
-translation rules.
+returns the exception to raise; returning `None` keeps the built-in `default`
+translation. See [Errors](errors.md) for the built-in translation rules.

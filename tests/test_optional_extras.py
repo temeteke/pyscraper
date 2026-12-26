@@ -140,7 +140,7 @@ def test_playwright_pin_and_dockerfile_extras_are_in_sync():
         assert docker_version.group(1) == version, name
 
     for name in ("Dockerfile", "Dockerfile.standalone"):
-        assert ".[selenium,playwright,hls]" in (ROOT / name).read_text(), name
+        assert ".[selenium,playwright,curl-cffi,hls]" in (ROOT / name).read_text(), name
 
 
 def test_missing_selenium_reports_extra_hint():

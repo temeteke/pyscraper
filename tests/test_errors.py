@@ -208,13 +208,7 @@ class TestSeleniumClickTranslation:
                 create=True,
             )
         elif prop == "html":
-            mocker.patch.object(
-                type(page.driver),
-                "page_source",
-                new_callable=mocker.PropertyMock,
-                side_effect=failure,
-                create=True,
-            )
+            page.driver.execute_script.side_effect = failure
         elif prop == "cookies":
             page.driver.get_cookies.side_effect = failure
         else:

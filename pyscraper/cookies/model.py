@@ -8,6 +8,7 @@ accepted at the API boundary and bound to the request URL as host-only cookies.
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
@@ -52,13 +53,23 @@ def _host_matches(domain: str, host: str | None, host_only: bool) -> bool:
     return normalized_host == domain or normalized_host.endswith("." + domain)
 
 
+def _is_http_domain_cookie(cookie: HttpCookie) -> bool:
+    """Return whether a stdlib/requests cookie is domain-scoped."""
+    return bool(
+        getattr(cookie, "domain_specified", False)
+        or getattr(cookie, "domain_initial_dot", False)
+        or (cookie.domain or "").startswith(".")
+    )
+
+
 class HostOnlyCookiePolicy(DefaultCookiePolicy):
     """Apply RFC 6265 host/domain matching to stdlib/requests cookie jars.
 
     The stdlib default policy treats a domain without a leading dot as a
     suffix match and mishandles IPv6/IP hosts and ``localhost``. Domain
-    cookies are represented with a leading dot; every other explicit domain
-    is host-only and must match the request host exactly.
+    cookies are identified by the stdlib markers (``domain_specified`` /
+    ``domain_initial_dot``) or a leading dot in ``domain``; every other
+    cookie is host-only and must match the request host exactly.
     """
 
     @staticmethod
@@ -76,9 +87,7 @@ class HostOnlyCookiePolicy(DefaultCookiePolicy):
         host = self._request_host(request)
         if not host:
             return False
-        host_only = not (
-            cookie.domain_specified or cookie.domain_initial_dot or domain.startswith(".")
-        )
+        host_only = not _is_http_domain_cookie(cookie)
         normalized_domain = normalize_host(domain.lstrip("."))
         return _host_matches(normalized_domain, host, host_only)
 
@@ -110,9 +119,15 @@ def _normalize_domain(domain: Any, host_only: bool) -> tuple[str, bool]:
 def _normalize_expires(value: Any) -> float | None:
     if value is None:
         return None
-    if isinstance(value, datetime):
-        return value.timestamp()
-    return float(value)
+    try:
+        if isinstance(value, datetime):
+            value = value.timestamp()
+        expires = float(value)
+    except (TypeError, ValueError, OverflowError, OSError) as e:
+        raise ValueError(f"Invalid cookie expiry: {value!r}") from e
+    if not math.isfinite(expires):
+        raise ValueError(f"Invalid cookie expiry: {value!r}")
+    return expires
 
 
 def _normalize_path(path: Any) -> str:
@@ -191,9 +206,7 @@ def _cookie_from_http_cookie(
         else:
             raise ValueError("Cookie domain is required")
     else:
-        host_only = not (
-            cookie.domain_specified or cookie.domain_initial_dot or raw_domain.startswith(".")
-        )
+        host_only = not _is_http_domain_cookie(cookie)
         domain = raw_domain
     expires = cookie.expires
     if zero_expiry_is_session and expires == 0:
@@ -444,16 +457,6 @@ class CookieJar:
                 except ValueError:
                     continue
         return result
-
-    @classmethod
-    def from_requests(
-        cls,
-        jar: HttpCookieJar | Iterable[HttpCookie],
-        *,
-        url: str | None = None,
-        domain: str | None = None,
-    ) -> CookieJar:
-        return cls.from_http_cookiejar(jar, url=url, domain=domain)
 
     def to_http_cookiejar(self) -> HttpCookieJar:
         jar = HttpCookieJar()

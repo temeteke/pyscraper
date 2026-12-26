@@ -10,37 +10,12 @@ Requires the optional Playwright extra: `pip install "pyscraper[playwright]"`.
 same stateless remote model; persistence is client-owned via
 `storage_state`.
 
-## Background: why storage_state (and not node-owned profiles)
+## Persistence model
 
-Selenium and Playwright persist sessions differently, so pyscraper treats
-them differently on purpose:
-
-- Selenium: the node (browser side) owns a persistent profile
-  (`profile`). A fixed Grid node keeps the profile
-  volume and the client routes to it with `node=`. Persistence is closed
-  on the node side.
-- Playwright: `storage_state` (a JSON of cookies + localStorage) is read
-  with `new_context(storage_state=...)` and written with
-  `context.storage_state(path=...)`. It works for every browser and can
-  be held client-side. So Playwright persistence is client-owned:
-  Selenium = node-owned fixed profiles, Playwright = client-owned
-  `storage_state`. The ownership is deliberately separated, never mixed.
-
-CDP cannot provide the same for all browsers:
-
-- `connect_over_cdp` is Chromium-only. Firefox/WebKit have no CDP, so a
-  remote persistent profile cannot be built for them.
-- Reusing a persistent context over CDP requires the node to expose CDP
-  and the Hub to resolve `/json/version` into a websocket -- a
-  Chromium-only special case inside the Hub.
-- A shared default context (`contexts[0]`) cannot be owned by the
-  client, complicates lifecycle flags, and cannot be shared by parallel
-  sessions.
-
-Therefore the Hub relays Playwright's standard `launch-server` (`ws://`)
-for all browsers, nodes are stateless and interchangeable, persistence is
-unified on `storage_state`, and the Hub stays a simple relay. This is why
-remote persistence works the same way for Chromium, Firefox, and WebKit.
+Playwright persistence is client-owned via `storage_state`; nodes are
+stateless. See
+[Architecture: Playwright persistence model](../development/architecture.md#playwright-persistence-model)
+for why node-owned profiles and CDP are not used.
 
 ## Local persistence and storage_state
 

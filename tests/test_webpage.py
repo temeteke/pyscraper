@@ -87,8 +87,10 @@ class MixinTestWebPage:
     def test_get_itertext_01(self, web_page_instance):
         assert list(web_page_instance.get("//p")[0].itertext()) == ["paragraph 1", "link 1"]
 
-    def test_get_atrib_01(self, web_page_instance):
-        assert web_page_instance.get("//a[@id='link']")[0].attrib["id"] == "link"
+    def test_get_attributes_01(self, web_page_instance):
+        element = web_page_instance.get("//a[@id='link']")[0]
+        assert element.attributes["id"] == "link"
+        assert not hasattr(element, "attrib")
 
     def test_get_get_01(self, web_page_instance):
         assert web_page_instance.get("//body")[0].get("a[@id='link']")
@@ -268,6 +270,367 @@ class TestWebPageRequests(MixinTestWebPage, MixinTestWebPageOpenClose):
             WebPageRequests("https://example.com/?a=1", params={"b": 2}).url
             == "https://example.com/?a=1&b=2"
         )
+
+    def test_params_preserve_blank_existing_query(self):
+        assert (
+            WebPageRequests("https://example.com/?key=", params={"b": 2}).url
+            == "https://example.com/?key=&b=2"
+        )
+
+    def test_params_preserve_bare_existing_query(self):
+        assert (
+            WebPageRequests("https://example.com/?key", params={"b": 2}).url
+            == "https://example.com/?key=&b=2"
+        )
+
+    def test_get_html_without_response_encoding(self, mocker, mock_html_response):
+        response = mock_html_response("<html><body><p>café</p></body></html>")
+        response.encoding = None
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.return_value = response
+        with WebPageRequests("https://example.com/", session=session) as page:
+            assert page.encoding == "utf-8"
+            assert page.get("//p")[0].text == "café"
+            assert page.get_html("//p") == ["<p>café</p>"]
+            assert page.get_innerhtml("//p") == ["café"]
+
+    @staticmethod
+    def _real_response(html, encoding, content_type):
+        content = html.encode(encoding) if isinstance(html, str) else html
+        response = requests.Response()
+        response.status_code = 200
+        response.url = "https://example.com/"
+        response.headers["Content-Type"] = content_type
+        response._content = content
+        response.history = []
+        response.encoding = requests.utils.get_encoding_from_headers(response.headers)
+        return response
+
+    @pytest.mark.parametrize(
+        ("html", "content_encoding", "content_type", "expected_encoding"),
+        [
+            (
+                "<html><body><p>café</p></body></html>",
+                "utf-8",
+                "text/html",
+                "utf-8",
+            ),
+            (
+                "<html><head><meta charset='utf-8'></head><body><p>café</p></body></html>",
+                "utf-8",
+                "text/html",
+                "utf-8",
+            ),
+            (
+                "<html><head><meta charset='euc-jp'></head><body><p>café</p></body></html>",
+                "euc-jp",
+                "text/html",
+                "euc-jp",
+            ),
+            (
+                '<html><head><meta http-equiv="Content-Type" '
+                'content="text/html; charset=euc-jp"></head><body><p>café</p></body></html>',
+                "euc-jp",
+                "text/html",
+                "euc-jp",
+            ),
+            (
+                "<html><body><p>café</p></body></html>",
+                "euc-jp",
+                "text/html; charset=euc-jp",
+                "euc-jp",
+            ),
+            (
+                "<html><body><p>café</p></body></html>",
+                "utf-16-le",
+                "text/html; charset=utf-16le",
+                "utf-16-le",
+            ),
+            (
+                "<html><body><p>café</p></body></html>",
+                "utf-16-be",
+                "text/html; charset=utf-16be",
+                "utf-16-be",
+            ),
+            (
+                '<?xml version="1.0" encoding="UTF-8"?><html><body><p>café</p></body></html>',
+                "utf-8",
+                "application/xhtml+xml; charset=utf-8",
+                "utf-8",
+            ),
+            (
+                '<?xml version="1.0" encoding="UTF-8"?><html><body><p>café</p></body></html>',
+                "utf-8",
+                "application/xhtml+xml",
+                "utf-8",
+            ),
+            (
+                '<?xml version="1.0" encoding="euc-jp"?><html><body><p>café</p></body></html>',
+                "euc-jp",
+                "application/xhtml+xml",
+                "euc-jp",
+            ),
+        ],
+    )
+    def test_html_encoding_detection_with_real_response(
+        self, mocker, html, content_encoding, content_type, expected_encoding
+    ):
+        response = self._real_response(html, content_encoding, content_type)
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.return_value = response
+        with WebPageRequests("https://example.com/", session=session) as page:
+            assert page.encoding == expected_encoding
+            assert "café" in page.html
+            assert page.get("//p")[0].text == "café"
+            assert page.get_html("//p") == ["<p>café</p>"]
+            assert page.get_innerhtml("//p") == ["café"]
+
+    def test_explicit_encoding_overrides_detected_meta_charset(self, mocker):
+        response = self._real_response(
+            "<html><head><meta charset='utf-8'></head><body><p>café</p></body></html>",
+            "utf-8",
+            "text/html",
+        )
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.return_value = response
+        with WebPageRequests("https://example.com/", session=session) as page:
+            page.encoding = "latin-1"
+            assert page.encoding == "iso8859-1"
+            assert "cafÃ©" in page.html
+            assert page.get("//p")[0].text == "cafÃ©"
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            '<!-- <meta charset="iso-8859-1"> -->'
+            "<html><head><meta charset='utf-8'></head><body><p>café</p></body></html>",
+            "<html><head><script>var x='<meta charset=iso-8859-1>';</script>"
+            "<meta charset='utf-8'></head><body><p>café</p></body></html>",
+            "<html><head><meta name='description' content='Use charset=iso-8859-1'>"
+            "<meta charset='utf-8'></head><body><p>café</p></body></html>",
+            "<html><head><meta data-charset='iso-8859-1'>"
+            "<meta charset='utf-8'></head><body><p>café</p></body></html>",
+        ],
+    )
+    def test_document_charset_sniffing_ignores_decoys(self, mocker, body):
+        response = self._real_response(body, "utf-8", "text/html")
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.return_value = response
+        with WebPageRequests("https://example.com/", session=session) as page:
+            assert page.encoding == "utf-8"
+            assert page.get("//p")[0].text == "café"
+
+    def test_content_type_x_charset_is_ignored(self, mocker):
+        response = self._real_response(
+            "<html><body><p>café</p></body></html>",
+            "utf-8",
+            "text/html; x-charset=iso-8859-1",
+        )
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.return_value = response
+        with WebPageRequests("https://example.com/", session=session) as page:
+            assert page.encoding == "utf-8"
+            assert page.get("//p")[0].text == "café"
+
+    def test_bom_takes_priority_over_wrong_header_charset(self, mocker):
+        import codecs
+
+        content = codecs.BOM_UTF8 + ("<html><body><p>café</p></body></html>".encode("utf-8"))
+        response = self._real_response(content, "utf-8", "text/html; charset=iso-8859-1")
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.return_value = response
+        with WebPageRequests("https://example.com/", session=session) as page:
+            assert page.encoding == "utf-8"
+            assert page.get("//p")[0].text == "café"
+
+    def test_encoding_normalizes_codec_aliases(self, mocker):
+        response = self._real_response(
+            "<html><body><p>café</p></body></html>", "utf-8", "text/html"
+        )
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.return_value = response
+        with WebPageRequests("https://example.com/", session=session) as page:
+            page.encoding = "cp65001"
+            assert page.encoding == "utf-8"
+            assert page.get_html("//p") == ["<p>café</p>"]
+            page.encoding = "rot_13"
+            assert page.encoding == "utf-8"
+            assert page.get_html("//p") == ["<p>café</p>"]
+
+    @pytest.mark.parametrize(
+        "content",
+        [None, "<html><body><p>café</p></body></html>"],
+    )
+    def test_encoding_handles_non_bytes_response_content(self, content):
+        from types import SimpleNamespace
+
+        page = WebPageRequests("https://example.com/")
+        page.response = SimpleNamespace(
+            content=content,
+            headers={},
+            encoding=None,
+            text="<html><body><p>café</p></body></html>",
+            url="https://example.com/",
+        )
+        assert page.encoding == "utf-8"
+        assert page.get_html("//p") == ["<p>café</p>"]
+
+    def test_encoding_survives_apparent_encoding_error(self):
+        from types import SimpleNamespace
+
+        class BadApparent(SimpleNamespace):
+            @property
+            def apparent_encoding(self):
+                raise TypeError("no charset detection")
+
+        page = WebPageRequests("https://example.com/")
+        page.response = BadApparent(
+            content="<html><body><p>café</p></body></html>".encode(),
+            headers={},
+            encoding=None,
+            text="",
+            url="https://example.com/",
+        )
+        assert page.encoding == "utf-8"
+        assert page.get_html("//p") == ["<p>café</p>"]
+
+    def test_explicit_iso_8859_1_meta_is_honored_without_apparent(self):
+        from types import SimpleNamespace
+
+        body = (
+            "<html><head><meta charset='iso-8859-1'></head><body><p>café</p></body></html>"
+        ).encode("latin-1")
+        page = WebPageRequests("https://example.com/")
+        page.response = SimpleNamespace(
+            content=body,
+            headers={"Content-Type": "text/html"},
+            encoding=None,
+            text="",
+            url="https://example.com/",
+        )
+        assert page.encoding == "iso8859-1"
+        assert page.get("//p")[0].text == "café"
+        assert page.get_html("//p") == ["<p>café</p>"]
+
+    def test_explicit_endian_encoding_without_header_charset(self, mocker):
+        response = self._real_response(
+            "<html><body><p>café</p></body></html>",
+            "utf-16-le",
+            "text/html",
+        )
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.return_value = response
+        with WebPageRequests(
+            "https://example.com/", encoding="utf-16-le", session=session
+        ) as page:
+            assert page.encoding == "utf-16-le"
+            assert page.get("//p")[0].text == "café"
+            assert page.get_html("//p") == ["<p>café</p>"]
+
+    def test_encoding_cache_tracks_response_mutation(self, mocker):
+        response = self._real_response(
+            "<html><body><p>café</p></body></html>", "utf-8", "text/html"
+        )
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.return_value = response
+        with WebPageRequests("https://example.com/", session=session) as page:
+            assert page.encoding == "utf-8"
+            response.headers["Content-Type"] = "text/html; charset=euc-jp"
+            assert page.encoding == "euc-jp"
+
+    @pytest.mark.parametrize("bad_encoding", ["idna", "punycode", "unicode_escape"])
+    def test_unusable_codecs_fall_back_to_utf8(self, mocker, bad_encoding):
+        meta_body = (
+            f"<html><head><meta charset='{bad_encoding}'></head><body><p>café</p></body></html>"
+        )
+        for response in (
+            self._real_response(meta_body, "utf-8", "text/html"),
+            self._real_response(
+                "<html><body><p>café</p></body></html>",
+                "utf-8",
+                f"text/html; charset={bad_encoding}",
+            ),
+        ):
+            session = mocker.Mock()
+            session.headers = {}
+            session.cookies = {}
+            session.get.return_value = response
+            with WebPageRequests("https://example.com/", session=session) as page:
+                assert page.encoding == "utf-8"
+                assert page.get("//p")[0].text == "café"
+
+        response = self._real_response(
+            "<html><body><p>café</p></body></html>", "utf-8", "text/html"
+        )
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.return_value = response
+        with WebPageRequests(
+            "https://example.com/", encoding=bad_encoding, session=session
+        ) as page:
+            assert page.encoding == "utf-8"
+            assert page.get("//p")[0].text == "café"
+
+    @pytest.mark.parametrize(
+        ("encoding", "bom"),
+        [
+            ("utf-8", b"\xef\xbb\xbf"),
+            ("utf-16-le", b"\xff\xfe"),
+            ("utf-16-be", b"\xfe\xff"),
+            ("utf-32-le", b"\xff\xfe\x00\x00"),
+            ("utf-32-be", b"\x00\x00\xfe\xff"),
+        ],
+    )
+    def test_explicit_endian_encoding_strips_bom(self, mocker, encoding, bom):
+        document = ('<?xml version="1.0"?><html><body><p>café</p></body></html>').encode(encoding)
+        response = self._real_response(bom + document, "utf-8", "text/html")
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.return_value = response
+        with WebPageRequests("https://example.com/", encoding=encoding, session=session) as page:
+            assert page.encoding == encoding
+            assert not page.html.startswith("\ufeff")
+            assert page.get("//p")[0].text == "café"
+            assert page.get_html("//p") == ["<p>café</p>"]
+
+    def test_encoding_cache_handles_mutable_bytearray(self):
+        from types import SimpleNamespace
+
+        body = bytearray(
+            "<html><head><meta charset='utf-8'></head><body><p>café</p></body></html>".encode()
+        )
+        page = WebPageRequests("https://example.com/")
+        page.response = SimpleNamespace(
+            content=body,
+            headers={"Content-Type": "text/html"},
+            encoding=None,
+            text="",
+            url="https://example.com/",
+        )
+        assert page.encoding == "utf-8"
+        start = body.index(b"utf-8")
+        body[start : start + 5] = b"ascii"
+        assert page.encoding == "ascii"
 
     def test_dump_01(self, web_page_instance):
         files = web_page_instance.dump()
@@ -632,12 +995,27 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
         monkeypatch.chdir(tmp_path)
         page = WebPageSeleniumFirefox("https://example.com/")
         driver = MagicMock()
-        driver.page_source = "<html></html>"
-        driver.execute_script.return_value = 0
+        driver.execute_script.side_effect = lambda script: (
+            "<html></html>" if "outerHTML" in script else 0
+        )
         page.driver = driver
         files = page.dump(file_stem="sel_dump")
         assert [f.name for f in files] == ["sel_dump.html"]
         assert files[0].exists()
+
+    def test_html_uses_current_document_outer_html(self):
+        from unittest.mock import MagicMock
+
+        from pyscraper.webpage.selenium import _HTML_SERIALIZE_SCRIPT
+
+        page = WebPageSeleniumFirefox("https://example.com/")
+        driver = MagicMock()
+        driver.execute_script.return_value = "<!DOCTYPE html><html><body>frame</body></html>"
+        page.driver = driver
+        assert page.html == "<!DOCTYPE html><html><body>frame</body></html>"
+        driver.execute_script.assert_called_once_with(_HTML_SERIALIZE_SCRIPT)
+        assert "document.doctype" in _HTML_SERIALIZE_SCRIPT
+        assert "document.documentElement ?" in _HTML_SERIALIZE_SCRIPT
 
     def test_switch_to_frame_is_temporary_scope(self):
         from unittest.mock import MagicMock
@@ -1224,6 +1602,27 @@ class TestWebPageElementInnerText:
         wp_element = WebPageElement(element)
         assert "and more" in wp_element.inner_text
 
+    def test_inner_text_includes_nested_text(self):
+        import lxml.html
+
+        from pyscraper.webpage import WebPageElement
+
+        html = "<div>Hello <b><i>deep</i> world</b></div>"
+        element = lxml.html.fromstring(html)
+        assert WebPageElement(element).inner_text == "Hello deep world"
+
+    def test_outer_html_excludes_tail(self):
+        import lxml.html
+
+        from pyscraper.webpage import WebPageElement, WebPageParserMixin
+
+        class Page(WebPageParserMixin):
+            html = "<div><p>inside</p>outside</div>"
+
+        assert Page().get_html("//p") == ["<p>inside</p>"]
+        element = lxml.html.fromstring("<div><p>inside</p>outside</div>")
+        assert WebPageElement(element.find("p")).html == "<p>inside</p>"
+
     def test_inner_html_includes_child_tail(self):
         import lxml.html
 
@@ -1233,6 +1632,38 @@ class TestWebPageElementInnerText:
         element = lxml.html.fromstring(html)
         wp_element = WebPageElement(element)
         assert "and more" in wp_element.inner_html
+
+    def test_unicode_output_encoding_falls_back_to_utf8(self):
+        import lxml.html
+
+        from pyscraper.webpage import WebPageElement
+
+        element = WebPageElement(lxml.html.fromstring("<p>café</p>"), encoding="unicode")
+        assert element.html == "<p>café</p>"
+        assert element.inner_html == "café"
+
+
+class TestWebPageParserXMLDeclarationOnly:
+    def test_xml_declaration_only_returns_empty_results(self):
+        from pyscraper.webpage.base import WebPageParserMixin
+
+        class Page(WebPageParserMixin):
+            html = "<?xml version='1.0'?>"
+
+        page = Page()
+        assert page.lxml_html is None
+        assert page.get("//p") == []
+        assert page.get_html("//p") == []
+        assert page.get_innerhtml("//p") == []
+
+    def test_xml_declaration_is_removed_but_stylesheet_pi_is_kept(self):
+        from pyscraper.webpage.base import _XML_DECLARATION_RE, _parse_html
+
+        declaration = '<?xml version="1.0" encoding="UTF-8"?><html><body><p>ok</p></body></html>'
+        assert _parse_html(declaration).xpath("string(//p)") == "ok"
+
+        stylesheet = "<?xml-stylesheet type='text/xsl' href='s.xsl'?><p>ok</p>"
+        assert _XML_DECLARATION_RE.sub("", stylesheet, count=1) == stylesheet
 
 
 class TestWebPageGetInnerhtml:

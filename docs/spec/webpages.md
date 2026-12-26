@@ -56,10 +56,17 @@ browser.
   `WebPageCurl` is the exception: it has no open state (`open()` / `close()`
   are no-ops), fetches `html` lazily on first access, caches it, and invalidates
   the cache when `url` is assigned.
-- `encoding` may be changed while open without refetching. HTTP backends apply
-  it to response decoding; browser backends use it for HTML serialization
-  (`get_html` / element HTML) while DOM retrieval itself is unchanged. For
-  `WebPageCurl`, set `encoding` before the first `html` access.
+- `encoding` may be changed while open without refetching. HTTP backends
+  resolve decoding from explicit `encoding`, BOM, the `Content-Type` charset,
+  the document's XML declaration or meta charset, apparent/backend encoding,
+  and finally UTF-8; encoding names are normalized to valid text codecs,
+  unusable codecs are ignored, and `html` and parsed HTML use the same
+  resolved encoding. HTML serialization falls back to UTF-8 when the selected
+  codec is not supported by lxml. Browser
+  backends apply it to `get_html()` / `get_innerhtml()` serialization, while
+  element `html` / `inner_html` return the browser-reported markup unchanged
+  and DOM retrieval itself is unchanged. For `WebPageCurl`, set `encoding`
+  before the first `html` access.
 - `dump()` returns a `list[Path]`: HTTP/Curl return `[html_path]`, while
   Selenium/Playwright return the HTML path followed by screenshot paths.
 - `WebPageRequests`, `WebPageCurlCffi`, `WebFile`, and `HlsFile` expose
@@ -69,9 +76,21 @@ browser.
 
 Shared parsing methods are `get(xpath)`, `xpath(xpath)`, `get_html()`,
 `get_innerhtml()`, `get_with_retry()`, and `dump()`. `WebPageElement` exposes
-`html`, `inner_html`, `text`, `inner_text`, `attrib`, `get()`, and `xpath()`
-where supported by the backend. Element `wait()` and `scroll(block, inline)`
-operate within the element's scope. `with element.switch():` and
+`html`, `inner_html`, `text`, `inner_text`, `attributes`, `get()`, `xpath()`,
+and `itertext()` where supported by the backend. Element `wait()` and
+`scroll(block, inline)`
+operate within the element's scope. `wait(xpath, timeout=10)` waits for the
+element to be attached to the DOM (presence, not visibility), matching both
+Selenium and Playwright. `get(xpath, timeout=0)` only waits when a positive
+`timeout` is given. `click(xpath, timeout=10)` waits for the element to become
+clickable/actionable; element `click(timeout=0)` performs no additional
+clickability wait unless a positive timeout is given. Timeouts are in seconds.
+For `wait()` and `click()`, Playwright's `timeout=0` omits an explicit timeout
+and therefore uses Playwright's default timeout instead of disabling waiting;
+Selenium performs an immediate presence check for `wait(timeout=0)` / page
+`click(timeout=0)`, and element `click(timeout=0)` attempts the click without
+an additional wait.
+`with element.switch():` and
 `with page.switch_to_frame(xpath):` temporarily scope subsequent DOM queries and
 interactions to the referenced frame and restore the previous scope on exit.
 Navigation/history/reload, viewport/screenshot capture, and network capture
@@ -128,9 +147,10 @@ documented in [Selenium Grid operations](../operations/selenium.md).
 
 ## Playwright persistence and remote browsers
 
-Playwright persistence is client-owned via `storage_state` (cookies and
-localStorage); Selenium keeps node-owned profiles. The ownership models are
-deliberately separated and never mixed.
+Remote Playwright persistence is client-owned via `storage_state` (cookies
+and localStorage); local `profile=` uses a browser-side persistent context via
+`launch_persistent_context`. Selenium keeps node-owned profiles. The ownership
+models are deliberately separated and never mixed.
 
 - Local `profile=` launches with `launch_persistent_context`; cookies and
   storage survive across sessions.

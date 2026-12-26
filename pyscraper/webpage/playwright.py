@@ -24,9 +24,8 @@ from pyscraper.webpage.base import (
     WebPageError,
     WebPageTimeoutError,
     _get_env_anycase,
-    capture_scroll_screenshots,
     configure_no_proxy_for_remote,
-    dump_html,
+    dump_with_scroll_screenshots,
     merge_url_params,
 )
 
@@ -128,8 +127,11 @@ class PlaywrightWebPageElement(WebPageElement):
             raise _translate_playwright_error(e) from e
 
     def wait(self, xpath, timeout=10):
+        kwargs = {"state": "attached"}
+        if timeout:
+            kwargs["timeout"] = timeout * 1000
         try:
-            self._locator.locator(f"xpath={xpath}").first.wait_for(timeout=timeout * 1000)
+            self._locator.locator(f"xpath={xpath}").first.wait_for(**kwargs)
         except PlaywrightError as e:
             raise _translate_playwright_error(e) from e
 
@@ -301,8 +303,11 @@ class WebPagePlaywright(WebPage, ABC):
 
     def wait(self, xpath, timeout=10):
         self._ensure_open()
+        kwargs = {"state": "attached"}
+        if timeout:
+            kwargs["timeout"] = timeout * 1000
         try:
-            self._page.wait_for_selector(f"xpath={xpath}", timeout=timeout * 1000)
+            self._page.wait_for_selector(f"xpath={xpath}", **kwargs)
         except PlaywrightError as e:
             raise _translate_playwright_error(e) from e
 
@@ -318,9 +323,10 @@ class WebPagePlaywright(WebPage, ABC):
 
     def click(self, xpath, timeout=10):
         self._ensure_open()
+        kwargs = {"timeout": timeout * 1000} if timeout else {}
         try:
             locator = self._page.locator(f"xpath={xpath}")
-            locator.click(timeout=timeout * 1000)
+            locator.click(**kwargs)
         except PlaywrightError as e:
             raise _translate_playwright_error(e) from e
 
@@ -378,25 +384,19 @@ class WebPagePlaywright(WebPage, ABC):
 
     @_wrap_playwright_errors
     def dump(self, file_stem=None):
-        file_path = dump_html(self.html, file_stem)
-        files = [file_path]
-        stem_path = file_path.with_suffix("")
-
+        html = self.html
         scroll_height = self._page.evaluate("document.body.scrollHeight")
         root_page = self._page_for_navigation()
         viewport = root_page.viewport_size
         inner_height = viewport["height"] if viewport else 0
-
-        files.extend(
-            capture_scroll_screenshots(
-                stem_path,
-                scroll_height,
-                inner_height,
-                lambda scroll: self._page.evaluate(f"window.scrollTo(0, {scroll})"),
-                lambda path: root_page.screenshot(path=path),
-            )
+        return dump_with_scroll_screenshots(
+            html,
+            file_stem,
+            scroll_height,
+            inner_height,
+            lambda scroll: self._page.evaluate(f"window.scrollTo(0, {scroll})"),
+            lambda path: root_page.screenshot(path=path),
         )
-        return files
 
     def _proxy_settings(self) -> dict:
         # HTTPS_PROXY takes precedence over HTTP_PROXY, matching the original
@@ -422,6 +422,7 @@ class WebPagePlaywright(WebPage, ABC):
             kwargs["storage_state"] = self._storage_state
         self._context = self._browser.new_context(**kwargs)
 
+    @_wrap_playwright_errors
     def save_storage_state(self, path: str | os.PathLike | None = None) -> dict:
         """Save the current browser context's storage state.
 
@@ -430,7 +431,6 @@ class WebPagePlaywright(WebPage, ABC):
         JSON to the path and the dict is still returned. The internal
         context itself is never exposed.
         """
-        self._ensure_open()
         return self._context.storage_state(path=path)
 
     def open(self):
@@ -506,11 +506,9 @@ class WebPagePlaywright(WebPage, ABC):
             finally:
                 try:
                     if self._browser is not None and not self._persistent:
-                        try:
-                            self._browser.close()
-                        finally:
-                            self._browser = None
+                        self._browser.close()
                 finally:
+                    self._browser = None
                     self._page = None
                     self._root_page = None
                     self._persistent = False

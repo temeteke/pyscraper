@@ -1,7 +1,9 @@
 import logging
 import os
+import re
 from abc import ABC, abstractmethod
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
@@ -11,6 +13,18 @@ from retry import retry
 from pyscraper.errors import PyscraperError
 
 logger = logging.getLogger(__name__)
+
+_XML_DECLARATION_RE = re.compile(r"^\s*<\?xml\s+[^>]*\?>", re.IGNORECASE)
+
+
+def _parse_html(html):
+    if not html:
+        return None
+    html = html.lstrip("\ufeff")
+    html = _XML_DECLARATION_RE.sub("", html, count=1)
+    if not html.strip():
+        return None
+    return lxml.html.fromstring(html)
 
 
 def _get_env_anycase(name):
@@ -41,7 +55,7 @@ def merge_url_params(url, params: dict | None = None, encoding=None):
     if not params:
         return url
     parsed_url = urlparse(url)
-    parsed_qs = parse_qs(parsed_url.query)
+    parsed_qs = parse_qs(parsed_url.query, keep_blank_values=True)
     parsed_qs.update(params)
     return urlunparse(
         parsed_url._replace(query=urlencode(parsed_qs, doseq=True, encoding=encoding))
@@ -81,6 +95,62 @@ def capture_scroll_screenshots(stem_path, scroll_height, viewport_height, scroll
         screenshot(str(png_path))
         files.append(png_path)
     return files
+
+
+def dump_with_scroll_screenshots(
+    html,
+    file_stem,
+    scroll_height,
+    viewport_height,
+    scroll_to,
+    screenshot,
+):
+    """Write HTML, then capture viewport screenshots down the page."""
+    file_path = dump_html(html, file_stem)
+    files = [file_path]
+    stem_path = file_path.with_suffix("")
+    files.extend(
+        capture_scroll_screenshots(
+            stem_path, scroll_height, viewport_height, scroll_to, screenshot
+        )
+    )
+    return files
+
+
+@lru_cache(maxsize=128)
+def _lxml_output_encoding(encoding):
+    if not encoding:
+        return "utf-8"
+    try:
+        result = lxml.html.tostring(
+            lxml.html.fromstring("<p></p>"), method="html", encoding=encoding
+        )
+    except (LookupError, ValueError, TypeError, AttributeError):
+        return "utf-8"
+    if not isinstance(result, bytes):
+        return "utf-8"
+    return encoding
+
+
+def _serialize_outer_html(element, encoding):
+    output_encoding = _lxml_output_encoding(encoding)
+    return (
+        lxml.html.tostring(element, method="html", encoding=output_encoding, with_tail=False)
+        .decode(encoding=output_encoding)
+        .strip()
+    )
+
+
+def _serialize_inner_html(element, encoding):
+    output_encoding = _lxml_output_encoding(encoding)
+    parts = []
+    if element.text:
+        parts.append(element.text)
+    for child in element:
+        parts.append(
+            lxml.html.tostring(child, encoding=output_encoding).decode(encoding=output_encoding)
+        )
+    return "".join(parts).strip()
 
 
 def iter_scroll_positions(scroll_height, viewport_height):
@@ -143,22 +213,11 @@ class WebPageElement:
 
     @property
     def html(self):
-        return (
-            lxml.html.tostring(self.lxml_html, method="html", encoding=self.encoding)
-            .decode(encoding=self.encoding)
-            .strip()
-        )
+        return _serialize_outer_html(self.lxml_html, self.encoding)
 
     @property
     def inner_html(self):
-        html = ""
-        if self.lxml_html.text:
-            html += self.lxml_html.text
-        for child in list(self.lxml_html):
-            html += lxml.html.tostring(child, encoding=self.encoding).decode(
-                encoding=self.encoding
-            )
-        return html.strip()
+        return _serialize_inner_html(self.lxml_html, self.encoding)
 
     @property
     def text(self):
@@ -166,19 +225,7 @@ class WebPageElement:
 
     @property
     def inner_text(self):
-        text = ""
-        if self.lxml_html.text:
-            text += self.lxml_html.text
-        for child in list(self.lxml_html):
-            if child.text:
-                text += child.text
-            if child.tail:
-                text += child.tail
-        return text.strip()
-
-    @property
-    def attrib(self):
-        return self.attributes
+        return "".join(self.lxml_html.itertext()).strip()
 
     @property
     def attributes(self):
@@ -213,10 +260,7 @@ class WebPageParserMixin(ABC):
 
     @property
     def lxml_html(self):
-        if not self.html:
-            return
-
-        return lxml.html.fromstring(self.html)
+        return _parse_html(self.html)
 
     def get(self, xpath):
         return [WebPageElement(element, encoding=self.encoding) for element in self.xpath(xpath)]
@@ -225,26 +269,13 @@ class WebPageParserMixin(ABC):
         if self.lxml_html is None:
             return []
 
-        return [
-            lxml.html.tostring(x, method="html", encoding=self.encoding)
-            .decode(self.encoding)
-            .strip()
-            for x in self.lxml_html.xpath(xpath)
-        ]
+        return [_serialize_outer_html(x, self.encoding) for x in self.lxml_html.xpath(xpath)]
 
     def get_innerhtml(self, xpath):
         if self.lxml_html is None:
             return []
 
-        htmls = []
-        for element in self.lxml_html.xpath(xpath):
-            html = ""
-            if element.text:
-                html += element.text
-            for child in list(element):
-                html += lxml.html.tostring(child, encoding=self.encoding).decode(self.encoding)
-            htmls.append(html.strip())
-        return htmls
+        return [_serialize_inner_html(x, self.encoding) for x in self.lxml_html.xpath(xpath)]
 
     @retry(WebPageNoSuchElementError, tries=10, delay=1, logger=logger)
     def get_with_retry(self, xpath):

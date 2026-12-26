@@ -708,7 +708,7 @@ class TestNodeSelfContained:
 
     def test_helper_matches_client(self, monkeypatch):
         # The vendored helper must behave like the client original.
-        from pyscraper.webpage import _get_env_anycase as client_helper
+        from pyscraper.webpage.base import _get_env_anycase as client_helper
 
         server = _load_server(monkeypatch)
         for key, value in (("HTTP_PROXY", "http://proxy:8080"), ("NO_PROXY", "localhost")):

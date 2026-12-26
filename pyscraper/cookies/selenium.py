@@ -43,7 +43,7 @@ def load_selenium_cookies(
                     host_only=host_only,
                 )
             )
-        except ValueError:
+        except (TypeError, ValueError, OverflowError):
             continue
     return result
 
@@ -71,12 +71,8 @@ def dump_selenium_cookies(
                 continue
             if cookie.secure and scheme != "https":
                 continue
-            domain = cookie.domain
-            host_only = cookie.host_only or is_ip_domain(cookie.domain)
-        else:
-            domain = cookie.domain
-            host_only = cookie.host_only or is_ip_domain(cookie.domain)
-
+        domain = cookie.domain
+        host_only = cookie.host_only or is_ip_domain(cookie.domain)
         entry = {
             "name": cookie.name,
             "value": cookie.value,
