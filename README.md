@@ -87,7 +87,7 @@ name/value view, or pass the `CookieJar` into a later constructor.
 ```python
 from pyscraper import Cookie, CookieJar, WebFile
 
-with WebFile("https://example.com/file", cookies={"session": "abc"}):
+with WebFile("https://example.com/file", cookies={"session": "abc"}) as wf:
     wf.read()
 
 jar = CookieJar([Cookie("sid", "abc", domain="example.com", path="/", secure=True)])

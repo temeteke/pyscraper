@@ -94,7 +94,10 @@ pyscraper/
   it is not a subclass of `WebFile`. Playlist retrieval is replaceable through
   `_web_file_class` / `_make_playlist_file()` or the lower-level
   `_fetch_playlist()` hook without duplicating variant selection or cookie
-  merging. Custom fetch hooks own cookie collection when they raise.
+  merging. Custom `_web_file_class` implementations must accept `url` as the
+  first positional argument and `session`, `headers`, `cookies`, `timeout`,
+  and `exception_translator` as keyword arguments (or `**kwargs`). Custom
+  fetch hooks own cookie collection when they raise.
   `clear_cache()` clears cached properties defined anywhere in the MRO.
 - Temporary paths are canonical `temp_file` / `temp_directory` properties with
   call-local (non-mutating) overrides. `HlsFile` builds segment `WebFile`s from

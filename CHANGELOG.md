@@ -17,18 +17,38 @@ tag.
   `create_requests_session()` exposes `response_class` / adapter extension
   points; `create_curl_cffi_session()` is a thin native curl_cffi factory.
   Exception translators are explicit `exception_translator=` arguments on
-  HTTP `WebPage` backends (requests / curl_cffi) and `WebFile` (covering HTTP
-  request/status/read translation for their respective backends; not
-  Selenium/Playwright).
+  HTTP `WebPage` backends (requests / curl_cffi), `WebFile`, and `HlsFile`
+  (covering HTTP request/status/read translation and HLS resource requests;
+  not Selenium/Playwright).
 - Added public response-cookie metadata helpers: `parse_response_cookies()`,
   `mark_cookie_attributes()`, `sync_response_cookies()`, and the explicit
-  `CookieStore` protocol. They only preserve attributes on cookies already
-  stored by the transport; cookie creation, expiry, deletion, and domain/path
-  policy remain with requests, curl_cffi/libcurl, and browsers.
+  `CookieStore` protocol. They synchronize attributes on cookies already
+  stored by the transport (including clearing attributes absent from the
+  latest response); cookie creation, expiry, deletion, and domain/path policy
+  remain with requests, curl_cffi/libcurl, and browsers.
 
 
 ### Changed
 
+- Simplified page/file contracts: assigning `WebPage.url` while open raises
+  `WebPageError` instead of implicitly refetching, `headers` always returns a
+  detached copy, borrowed `session=` objects survive `close()` and are reused,
+  `dump()` always returns `list[Path]`, and `download()` always returns the
+  final `Path`. `adopt_cookie_policy()` no longer takes a `backend=` argument.
+- Playwright persistent contexts now apply `context_options`; remote browser
+  URLs accept only `ws://`/`wss://`; `capture()` requires an open page. Its
+  constructor positional order now matches the common `(url, params, encoding,
+  cookies, ...)` order.
+- Selenium Firefox/Chrome now share constructor argument order and apply proxy
+  environment variables consistently to local and Grid sessions. The legacy
+  `SELENIUM_FIREFOX_PROFILE` / `SELENIUM_CHROME_PROFILE` fallbacks and
+  `cookies_file=` / `set_cookies_from_file()` were removed.
+- `HlsFile` accepts `timeout` / `exception_translator` and propagates
+  transport settings to playlist and resource requests, creates the output
+  directory, wraps playlist parse failures as `HlsFileError`, and documents
+  scratch reuse on retries as an implementation detail. Custom
+  `_web_file_class` implementations must now accept `timeout` and
+  `exception_translator` keyword arguments (or `**kwargs`).
 - Moved Selenium and Playwright out of core `install_requires` into optional
   extras `[selenium]` and `[playwright]`; top-level backend exports are loaded
   lazily and missing extras raise install hints. `pip install pyscraper` no

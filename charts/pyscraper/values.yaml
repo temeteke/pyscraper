@@ -192,7 +192,7 @@ console:
 #   browser: chrome | firefox
 #   persistence.enabled: true mounts a PVC and adds the matching
 #     --user-data-dir / -profile to the node stereotype. Clients must not also
-#     set SELENIUM_*_PROFILE for that node. Requires podSecurityContext.fsGroup
+#     set profile= for that node. Requires podSecurityContext.fsGroup
 #     (1201 for the stock images) and a storage class that supports fsGroup;
 #     hostPath/local-path storage does not.
 # Playwright nodes:

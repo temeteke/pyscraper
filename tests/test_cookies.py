@@ -546,6 +546,7 @@ class TestAdapters:
         requests_jar.set("b", "2", domain="example.com", path="/")
         assert coerce_cookie_jar(requests_jar).get_dict() == {"b": "2"}
         assert coerce_cookie_jar([_cookie("c")]).get_dict() == {"c": "v"}
+        assert coerce_cookie_jar(_cookie("d")).get_dict() == {"d": "v"}
         with pytest.raises(TypeError):
             coerce_cookie_jar(object())
 
@@ -845,7 +846,9 @@ class TestRequestsIntegration:
         wf.headers = {"X-Test": "1"}
         assert wf.session is session
         assert session.headers["X-Test"] == "1"
-        wf.headers = {"Y-Test": "2"}
+        new_headers = {"Y-Test": "2"}
+        wf.headers = new_headers
+        new_headers["Y-Test"] = "mutated"
         assert wf.session is session
         assert "X-Test" not in session.headers
         assert session.headers["Y-Test"] == "2"

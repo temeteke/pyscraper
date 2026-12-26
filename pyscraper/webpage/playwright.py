@@ -9,6 +9,7 @@ from abc import ABC
 from dataclasses import dataclass
 from pathlib import Path
 from threading import RLock
+from urllib.parse import urlsplit
 
 import lxml.etree
 import lxml.html
@@ -188,13 +189,13 @@ class WebPagePlaywright(WebPage, ABC):
         self,
         url=None,
         params: dict | None = None,
+        encoding=None,
         cookies: CookieInput = None,
         headless: bool = True,
         profile: str | None = None,
         node: str | None = None,
         storage_state: str | os.PathLike | dict | None = None,
         context_options: dict | None = None,
-        encoding=None,
     ):
         self._playwright = None
         self._browser = None
@@ -241,10 +242,9 @@ class WebPagePlaywright(WebPage, ABC):
 
     @url.setter
     def url(self, url):
-        self.request_url = url
         if self._page is not None:
-            self.close()
-            self.open()
+            raise WebPageError("Cannot change url while the page is open; close it first")
+        self.request_url = url
 
     @property
     def html(self):
@@ -390,7 +390,7 @@ class WebPagePlaywright(WebPage, ABC):
             kwargs["storage_state"] = self._storage_state
         self._context = self._browser.new_context(**kwargs)
 
-    def save_storage_state(self, path: str | os.PathLike | None = None) -> dict | None:
+    def save_storage_state(self, path: str | os.PathLike | None = None) -> dict:
         """Save the current browser context's storage state.
 
         Follows the Playwright convention: when ``path`` is omitted the
@@ -491,10 +491,11 @@ class WebPagePlaywright(WebPage, ABC):
     def _start_browser(self):
         browser = getattr(self._playwright, self._browser_name)
         if remote_url := os.environ.get(f"PLAYWRIGHT_{self._browser_name.upper()}_URL"):
-            if remote_url.startswith(("http://", "https://")):
+            scheme = urlsplit(remote_url).scheme.lower()
+            if scheme not in ("ws", "wss"):
                 raise WebPageError(
-                    f"PLAYWRIGHT_{self._browser_name.upper()}_URL must be a ws:// "
-                    "launch-server URL (CDP over http/https was removed in v2.0.0)"
+                    f"PLAYWRIGHT_{self._browser_name.upper()}_URL must be a ws:// or "
+                    "wss:// launch-server URL (CDP over http/https was removed in v2.0.0)"
                 )
             if self.profile is not None:
                 warnings.warn(
@@ -517,11 +518,15 @@ class WebPagePlaywright(WebPage, ABC):
                     UserWarning,
                     stacklevel=2,
                 )
-            proxy_settings = self._proxy_settings()
+            kwargs = dict(self._context_options)
+            kwargs.pop("headless", None)
+            kwargs.pop("user_data_dir", None)
+            if proxy := self._proxy_settings():
+                kwargs["proxy"] = proxy
             self._context = browser.launch_persistent_context(
                 user_data_dir=self.profile,
                 headless=self._headless,
-                proxy=proxy_settings or None,
+                **kwargs,
             )
             self._browser = self._context.browser
             self._persistent = True
@@ -529,7 +534,7 @@ class WebPagePlaywright(WebPage, ABC):
             self._browser = browser.launch(headless=self._headless)
 
     def capture(self, filter_url=None):
-        """Start a network request capture session.
+        """Start a network request capture session on the open page.
 
         Args:
             filter_url: Function that takes a URL and returns True if the request
@@ -537,7 +542,11 @@ class WebPagePlaywright(WebPage, ABC):
 
         Returns:
             A CaptureSession to be used as a context manager.
+
+        Raises:
+            WebPageError: If the page is not open.
         """
+        self._ensure_open()
         return CaptureSession(self, filter_url)
 
 
@@ -582,11 +591,10 @@ class CaptureSession:
     def _attach(self):
         if self._attached or self._stopped:
             return
-        self._attached = True
         page = self._wp._page
         if page is None:
-            logger.debug("CaptureSession: page is not opened yet, listeners deferred")
-            return
+            raise WebPageError("Page is not opened yet")
+        self._attached = True
         self._req_handler = self._on_request
         self._res_handler = self._on_response
         page.on("request", self._req_handler)

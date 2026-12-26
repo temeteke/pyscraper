@@ -461,6 +461,66 @@ video002.ts
 
         assert hls.get_filename() == "video.mp4"
 
+    def test_get_filename_with_empty_url_basename(self):
+        assert HlsFile("https://example.com/").get_filename() == "video.mp4"
+
+    @pytest.mark.parametrize("url", ["https://example.com/.", "https://example.com/.."])
+    def test_get_filename_with_dot_basenames(self, url):
+        assert HlsFile(url).get_filename() == "video.mp4"
+
+    def test_uri_to_local_name_normalizes_dot_basename(self):
+        import m3u8
+
+        hls = HlsFile("https://example.com/list.m3u8")
+        hls.__dict__["m3u8_obj"] = m3u8.loads(
+            "#EXTM3U\n#EXTINF:1,\nhttps://example.com/.\n#EXT-X-ENDLIST\n"
+        )
+        assert hls._uri_to_local_name == {"https://example.com/.": "video"}
+
+    def test_resource_files_inherit_transport_settings(self, url, tmp_path):
+        session = requests.Session()
+
+        def translator(exc, default):
+            return default
+
+        hls = HlsFile(
+            url,
+            session=session,
+            timeout=7,
+            exception_translator=translator,
+        )
+        resource_uri = next(iter(hls._uri_to_local_name))
+        resource = hls._make_resource_file(resource_uri, tmp_path)
+        assert resource.session is session
+        assert resource.timeout == 7
+        assert resource.exception_translator is translator
+        playlist = hls._make_playlist_file(url)
+        assert playlist.session is session
+        assert playlist.timeout == 7
+        assert playlist.exception_translator is translator
+
+    def test_download_creates_output_directory_and_returns_existing_path(
+        self, url, tmp_path, mocker
+    ):
+        hls = HlsFile(url)
+        output_dir = tmp_path / "nested" / "out"
+
+        class CaptureFFmpeg:
+            def __init__(
+                self, inputs=None, outputs=None, global_options=None, executable="ffmpeg"
+            ):
+                self.outputs = outputs or {}
+
+            def run(self, *args, **kwargs):
+                out_file = list(self.outputs.keys())[0]
+                Path(out_file).write_bytes(b"mock")
+
+        mocker.patch("pyscraper.hlsfile.ffmpy.FFmpeg", CaptureFFmpeg)
+        result = hls.download(directory=output_dir)
+        assert result == output_dir / "video.mp4"
+        assert result.exists()
+        assert hls.download(directory=output_dir) == result
+
     @pytest.mark.parametrize(
         "temp_directory", ["", "  ", " \t ", ".", "..", "./", "//", "/./", "foo/..", "/"]
     )
@@ -888,7 +948,7 @@ class TestHlsFileExtensibility:
         created = []
 
         class RecordingPlaylistFile:
-            def __init__(self, url, session=None, headers=None, cookies=None):
+            def __init__(self, url, session=None, headers=None, cookies=None, **kwargs):
                 created.append(url)
                 self.url = url
                 self.response = None
@@ -992,7 +1052,7 @@ class TestHlsFileExtensibility:
         from pyscraper import Cookie, CookieJar
 
         class FailingPlaylistFile:
-            def __init__(self, url, session=None, headers=None, cookies=None):
+            def __init__(self, url, session=None, headers=None, cookies=None, **kwargs):
                 self.cookies = CookieJar(
                     [Cookie("failed", "yes", domain="cdn.example.com", path="/")]
                 )

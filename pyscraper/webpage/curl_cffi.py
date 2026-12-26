@@ -56,6 +56,21 @@ class WebPageCurlCffi(WebPageHTTPMixin, HTTPSessionMixin, WebPage):
             exception_translator=exception_translator,
         )
 
+    @property
+    def encoding(self):
+        return WebPageHTTPMixin.encoding.fget(self)
+
+    @encoding.setter
+    def encoding(self, value):
+        self.request_encoding = value
+        if self.response is None:
+            return
+        self.response.__dict__.pop("_text", None)
+        if value is None:
+            self.response.__dict__.pop("_encoding", None)
+        else:
+            self.response.encoding = value
+
     def _create_session(self):
         kwargs = {}
         if self.impersonate is not None:
@@ -79,6 +94,9 @@ class WebPageCurlCffi(WebPageHTTPMixin, HTTPSessionMixin, WebPage):
             return WebPageConnectionError(exc)
         if isinstance(exc, exceptions.Timeout):
             return WebPageTimeoutError(exc)
+        curl_error = getattr(exceptions, "CurlError", None)
+        if curl_error is not None and isinstance(exc, curl_error):
+            return WebPageError(exc)
         if isinstance(exc, exceptions.RequestException):
             return WebPageError(exc)
         return None

@@ -67,7 +67,7 @@ def _adopt_requests_session(session):
     session._pyscraper_cookie_policy_adopted = True
 
 
-def adopt_cookie_policy(session, *, backend=None):
+def adopt_cookie_policy(session):
     """Install pyscraper's host-only cookie policy on a requests session.
 
     The same session instance is returned. Its original class, cookie container
@@ -84,8 +84,8 @@ def adopt_cookie_policy(session, *, backend=None):
             "adopt_cookie_policy supports requests.Session only; "
             "curl_cffi sessions handle cookies natively"
         )
-    if backend not in (None, "requests"):
-        raise ValueError(f"Unsupported backend: {backend!r}")
+    if getattr(session, "_pyscraper_cookie_policy_adopted", False):
+        return session
     _validate_adoptable_cookies(session)
     _adopt_requests_session(session)
     return session
@@ -160,7 +160,7 @@ def create_requests_session(
         from pyscraper.cookies.session_store import apply_cookie_jar
 
         apply_cookie_jar(session, cookies, url=url)
-    adopt_cookie_policy(session, backend="requests")
+    adopt_cookie_policy(session)
     return session
 
 

@@ -56,11 +56,9 @@ class WebPageHTTPMixin:
 
     @url.setter
     def url(self, url):
-        self.request_url = url
-
         if self.response is not None:
-            self.close_response()
-            self.open_response()
+            raise WebPageError("Cannot change url while the page is open; close it first")
+        self.request_url = url
 
     @property
     def encoding(self):
@@ -72,10 +70,8 @@ class WebPageHTTPMixin:
     @encoding.setter
     def encoding(self, value):
         self.request_encoding = value
-
         if self.response is not None:
-            self.close_response()
-            self.open_response()
+            self.response.encoding = value
 
     @property
     def html(self):

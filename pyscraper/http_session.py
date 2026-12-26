@@ -174,24 +174,22 @@ class HTTPSessionMixin:
                             self._cookie_jar.add(cookie)
                 except Exception:
                     logger.debug("Failed to harvest replaced session cookies", exc_info=True)
-            try:
-                if current is not None:
-                    if getattr(self, "_cookie_session", None) is current:
-                        self._harvest_session_cookies()
-            finally:
                 try:
-                    if current is not None and current is owned:
-                        try:
-                            current.close()
-                        except Exception:
-                            logger.debug("Failed to close session", exc_info=True)
-                        owned = None
+                    owned.close()
+                except Exception:
+                    logger.debug("Failed to close replaced session", exc_info=True)
+                self._owned_session = None
+                owned = None
+
+            if current is not None and getattr(self, "_cookie_session", None) is current:
+                self._harvest_session_cookies()
+
+            if current is not None and current is owned:
+                try:
+                    current.close()
+                except Exception:
+                    logger.debug("Failed to close session", exc_info=True)
                 finally:
-                    try:
-                        if owned is not None:
-                            owned.close()
-                    except Exception:
-                        logger.debug("Failed to close owned session", exc_info=True)
                     self.session = None
                     self._cookie_session = None
                     self._owned_session = None
@@ -199,16 +197,15 @@ class HTTPSessionMixin:
     @property
     def headers(self):
         if self.session is None:
-            return self.request_headers
-        else:
-            return dict(self.session.headers)
+            return dict(self.request_headers)
+        return dict(self.session.headers)
 
     @headers.setter
     def headers(self, headers):
         self._ensure_cookie_state()
         with self._cookie_lock:
             previous = self.request_headers
-            self.request_headers = headers
+            self.request_headers = dict(headers) if headers else {}
 
             if self.session is not None:
                 for key in previous:

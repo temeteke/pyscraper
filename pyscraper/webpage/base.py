@@ -254,7 +254,8 @@ class WebPageParserMixin(ABC):
         return self.lxml_html.xpath(xpath)
 
     def dump(self, filestem=None):
-        return dump_html(self.html, filestem)
+        """Write HTML to disk and return ``[html_path]``."""
+        return [dump_html(self.html, filestem)]
 
 
 class WebPage(WebPageParserMixin):

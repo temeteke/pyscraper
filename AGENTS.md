@@ -51,7 +51,7 @@ editing and tests, not stack management.
 - `SELENIUM_FIREFOX_URL`, `SELENIUM_CHROME_URL` - Selenium Grid URLs
 - `PLAYWRIGHT_CHROMIUM_URL`, `PLAYWRIGHT_FIREFOX_URL`, `PLAYWRIGHT_WEBKIT_URL` - Playwright Hub URLs
 - `PLAYWRIGHT_HUB_WS_URL` - Hub WebSocket URL used by the integration tests (set by the Dev Container)
-- `SELENIUM_FIREFOX_PROFILE`, `SELENIUM_CHROME_PROFILE` - Legacy profile dirs (prefer `node=` for Grid profile nodes; `profile=` for local runs)
+- Selenium profiles use `profile=` for local runs or `node=` for Grid profile nodes; legacy `SELENIUM_*_PROFILE` variables are not read
 - `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` - Proxy configuration
 
 ## Playwright v2 model (breaking since v2.0.0)

@@ -105,9 +105,7 @@ def test_adopt_cookie_policy_preserves_subclass_custom_prepare_and_identity():
 
 def test_adopt_cookie_policy_rejects_non_requests_sessions():
     with pytest.raises(ValueError, match="requests.Session only"):
-        adopt_cookie_policy(SimpleNamespace(), backend="curl_cffi")
-    with pytest.raises(ValueError, match="requests.Session only"):
-        adopt_cookie_policy(SimpleNamespace(), backend="requests")
+        adopt_cookie_policy(SimpleNamespace())
     with pytest.raises(ValueError, match="requests.Session only"):
         adopt_cookie_policy(object())
 
@@ -411,6 +409,7 @@ def test_adopt_cookie_policy_is_idempotent_on_pyscraper_session():
 
     session = PyscraperRequestsSession()
     assert session._pyscraper_cookie_policy_adopted is True
+    session.cookies.set("domainless", "1")
     assert adopt_cookie_policy(session) is session
 
 
@@ -585,3 +584,16 @@ def test_create_curl_cffi_session_uses_native_options_without_wrapping(fake_curl
     assert session.init_kwargs["response_class"] is CustomResponse
     assert session.init_kwargs["impersonate"] == "chrome124"
     assert not hasattr(session, "_pyscraper_cookie_policy_adopted")
+
+
+def test_borrowed_session_survives_close_and_is_reused():
+    adapter = RecordingAdapter()
+    session = _mount(requests.Session(), adapter)
+    wf = WebFile("https://example.com/file", session=session)
+    with wf:
+        pass
+    assert wf.session is session
+    with wf:
+        pass
+    assert wf.session is session
+    assert len(adapter.calls) == 2

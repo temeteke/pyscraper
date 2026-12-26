@@ -242,6 +242,32 @@ def test_explicit_user_agent_is_kept_with_impersonate(fake_curl_cffi):
     assert fake_curl_cffi.sessions[0].headers["User-Agent"] == "Custom/1.0"
 
 
+def test_invalid_url_translates_to_webpage_error():
+    from curl_cffi.curl import CurlError
+
+    page = WebPageCurlCffi("not a url")
+    with pytest.raises(WebPageError) as exc:
+        page.open()
+    assert isinstance(exc.value.__cause__, CurlError)
+
+
+def test_encoding_change_after_text_access_with_real_response():
+    from curl_cffi.requests import Response as CurlResponse
+
+    page = WebPageCurlCffi("https://example.com/")
+    response = CurlResponse()
+    response.content = "café".encode()
+    page.response = response
+
+    assert response.text == "café"
+    page.encoding = "latin-1"
+    assert response.encoding == "latin-1"
+    assert response.text == "cafÃ©"
+    page.encoding = None
+    assert response.encoding
+    assert response.text == "café"
+
+
 def test_default_user_agent_is_injected_without_impersonate(fake_curl_cffi):
     fake_curl_cffi.responses = [FakeResponse(200, url="https://example.com/")]
 
@@ -259,7 +285,7 @@ def test_external_session_is_borrowed_and_not_wrapped(fake_curl_cffi):
     page.open()
     page.close()
 
-    assert page.session is None
+    assert page.session is external
     assert external.get_calls == [("https://example.com/", {"timeout": 10})]
     assert external.cookies is original_cookies
     assert not hasattr(external, "prepare_request")

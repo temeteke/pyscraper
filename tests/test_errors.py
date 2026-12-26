@@ -828,6 +828,50 @@ class TestHlsTranslation:
         assert isinstance(exc.value.__cause__, UnicodeDecodeError)
         assert str(exc.value)
 
+    def test_playlist_parse_failure(self, mocker, mock_http_response):
+        response = mock_http_response(
+            200,
+            b"#EXTM3U\n#EXTINF:not-a-number,\nsegment.ts\n",
+            {"Content-Type": "application/vnd.apple.mpegurl"},
+            "https://example.com/bad.m3u8",
+        )
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.return_value = response
+        hls = HlsFile("https://example.com/bad.m3u8", session=session)
+        with pytest.raises(HlsFileError) as exc:
+            _ = hls.m3u8_obj
+        assert isinstance(exc.value.__cause__, ValueError)
+
+    def test_resource_request_uses_exception_translator(
+        self, mocker, mock_http_response, tmp_path
+    ):
+        import requests
+
+        from pyscraper import WebFileError
+
+        playlist_response = mock_http_response(
+            200,
+            b"#EXTM3U\n#EXTINF:1,\nhttps://example.com/seg.ts\n#EXT-X-ENDLIST\n",
+            {"Content-Type": "application/vnd.apple.mpegurl"},
+            "https://example.com/list.m3u8",
+        )
+        failure = requests.exceptions.ConnectionError("boom")
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.side_effect = [playlist_response, failure]
+        hls = HlsFile(
+            "https://example.com/list.m3u8",
+            session=session,
+            timeout=3,
+            exception_translator=lambda exc, default: WebFileError("translated"),
+        )
+        with pytest.raises(WebFileError, match="translated") as exc:
+            hls.download(directory=tmp_path)
+        assert isinstance(exc.value.__cause__, requests.exceptions.ConnectionError)
+
     def test_merge_failure(self, mocker, tmp_path):
         import ffmpy
 

@@ -217,9 +217,8 @@ and adds the profile argument to the node stereotype automatically:
 
 The console routes by `pyscraper:node`, so console sessions use the PVC. When
 connecting a pyscraper client to a chart-managed persistent node, do **not**
-also set `profile=` / `SELENIUM_CHROME_PROFILE` /
-`SELENIUM_FIREFOX_PROFILE`; the node already supplies it. Use separate nodes
-for separate profiles.
+also set `profile=`; the node already supplies it. Use separate nodes for
+separate profiles.
 
 Profile arguments are applied through the node stereotype; Grid merges them
 into the session capabilities (verified with the stock 4.52.0 images). The

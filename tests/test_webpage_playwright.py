@@ -307,7 +307,12 @@ class TestWebPagePlaywrightChromium:
     def test_url_after_open(self, wp, url):
         assert wp.url == url
 
-    def test_url_change(self, wp, url):
+    def test_url_change_while_open_raises(self, wp):
+        with pytest.raises(WebPageError, match="close it first"):
+            wp.url = "https://other.com/page"
+
+    def test_url_change_when_closed(self, url, mock_pw):
+        wp = WebPagePlaywrightChromium(url)
         wp.url = "https://other.com/page"
         assert wp.request_url == "https://other.com/page"
 
@@ -876,7 +881,37 @@ class TestWebPagePlaywrightPersistent:
         with page_class("https://example.com", profile="/tmp/profile"):
             pass
         kwargs = getattr(pw_instance, browser_attr).launch_persistent_context.call_args[1]
-        assert kwargs["proxy"] is None
+        assert kwargs.get("proxy") is None
+
+    @pytest.mark.parametrize("page_class,browser_attr", BROWSERS)
+    def test_persistent_context_options_passthrough(self, mock_pw, page_class, browser_attr):
+        page_mock, browser, context, pw_instance = mock_pw
+        options = {
+            "locale": "ja-JP",
+            "timezone_id": "Asia/Tokyo",
+            "viewport": {"width": 800, "height": 600},
+        }
+        with page_class("https://example.com", profile="/tmp/profile", context_options=options):
+            pass
+        kwargs = getattr(pw_instance, browser_attr).launch_persistent_context.call_args[1]
+        assert kwargs["locale"] == "ja-JP"
+        assert kwargs["timezone_id"] == "Asia/Tokyo"
+        assert kwargs["viewport"] == {"width": 800, "height": 600}
+
+    @pytest.mark.parametrize("page_class,browser_attr", BROWSERS)
+    def test_persistent_env_proxy_overrides_context_option(
+        self, playwright_env, mock_pw, page_class, browser_attr
+    ):
+        playwright_env.setenv("HTTPS_PROXY", "http://env-proxy:8080")
+        page_mock, browser, context, pw_instance = mock_pw
+        with page_class(
+            "https://example.com",
+            profile="/tmp/profile",
+            context_options={"proxy": {"server": "http://option-proxy:8080"}},
+        ):
+            pass
+        kwargs = getattr(pw_instance, browser_attr).launch_persistent_context.call_args[1]
+        assert kwargs["proxy"]["server"] == "http://env-proxy:8080"
 
     @pytest.mark.parametrize(
         "page_class,env_var,browser_attr",
@@ -985,6 +1020,15 @@ class TestWebPagePlaywrightRemote:
                 pass
         pw_instance.chromium.connect.assert_not_called()
 
+    @pytest.mark.parametrize("bad_url", ["ftp://playwright:4444/ws", "tcp://playwright:4444"])
+    def test_non_ws_scheme_rejected(self, playwright_env, mock_pw, bad_url):
+        page_mock, browser, context, pw_instance = mock_pw
+        playwright_env.setenv("PLAYWRIGHT_CHROMIUM_URL", bad_url)
+        with pytest.raises(WebPageError, match="ws:// or wss://"):
+            with WebPagePlaywrightChromium("https://example.com"):
+                pass
+        pw_instance.chromium.connect.assert_not_called()
+
 
 # ---------------------------------------------------------------------------
 # storage_state / context_options tests
@@ -997,6 +1041,13 @@ class TestWebPagePlaywrightStorageState:
         (WebPagePlaywrightFirefox, "firefox"),
         (WebPagePlaywrightWebKit, "webkit"),
     ]
+
+    def test_constructor_common_argument_order(self):
+        import inspect
+
+        expected = ["url", "params", "encoding", "cookies"]
+        for page_class, _ in self.BROWSERS:
+            assert list(inspect.signature(page_class).parameters)[:4] == expected
 
     @pytest.mark.parametrize("page_class,browser_attr", BROWSERS)
     def test_storage_state_dict_passed_to_context(self, mock_pw, page_class, browser_attr):
@@ -1332,12 +1383,10 @@ class TestCaptureSession:
                 assert len(cap.requests) == 1
                 assert cap.requests[0].url == "https://example.com/api/data"
 
-    def test_capture_before_open_no_error(self):
+    def test_capture_before_open_raises(self):
         wp = WebPagePlaywrightChromium("https://example.com")
-        cap = wp.capture()
-        with cap:
-            pass
-        assert cap.requests == []
+        with pytest.raises(WebPageError, match="Page is not opened yet"):
+            wp.capture()
 
     def test_stop_idempotent(self, mock_pw):
         with WebPagePlaywrightChromium("https://example.com") as wp:

@@ -499,7 +499,7 @@ class CookieJar:
         return dump_playwright_cookies(self, url=url, now=now)
 
 
-CookieInput = CookieJar | Mapping[str, str] | HttpCookieJar | Iterable[Cookie] | None
+CookieInput = CookieJar | Cookie | Mapping[str, str] | HttpCookieJar | Iterable[Cookie] | None
 
 
 def coerce_cookie_jar(

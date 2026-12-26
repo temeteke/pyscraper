@@ -17,17 +17,19 @@ it to supply a requests session factory; `WebFile`, `HlsFile`, and
 
 Owned requests sessions apply `HostOnlyCookiePolicy` when preparing each
 request. For curl_cffi, request/redirect/cookie matching is delegated to
-curl_cffi/libcurl and pyscraper only maintains the canonical jar and response
-attributes. Owned curl_cffi sessions also avoid injecting the default
-User-Agent when `impersonate=` is active so impersonation headers are not
-overridden.
+curl_cffi/libcurl; pyscraper converts the canonical jar into curl_cffi's
+container and synchronizes response metadata. Owned curl_cffi sessions also
+avoid injecting the default User-Agent when `impersonate=` is active so
+impersonation headers are not overridden.
 
 ## Borrowed sessions
 
 Sessions supplied through `session=` without `adopt_cookie_policy()` remain
 borrowed transport: pyscraper reads and writes their cookies without replacing
 `prepare_request`, changing their cookie policy, or guaranteeing outbound
-host-only enforcement.
+host-only enforcement. `close()` never closes a borrowed session and keeps it
+available for later `open()` / `exists()` calls. Sessions owned by pyscraper
+are closed and detached on `close()`.
 
 ## Adoption and factories
 
@@ -54,20 +56,21 @@ mark_cookie_attributes(response, session.cookies)
 `adopt_cookie_policy(session)` explicitly adopts an external `requests.Session`,
 preserving its class, cookie container identity, custom request preparation, and
 ownership, and installs pyscraper's host-only requests cookie policy plus
-response-attribute marking. It accepts requests sessions without domainless
-cookies.
+response-attribute marking. It is idempotent and returns the same session;
+first adoption rejects sessions containing domainless cookies.
 
 `create_requests_session()` exposes `response_class` / adapter factories while
 `create_curl_cffi_session()` is a thin native curl_cffi factory.
 
-`mark_cookie_attributes()` and `sync_response_cookies()` only preserve
-attributes on cookies already stored by the transport; see
-[Cookies](cookies.md).
+`mark_cookie_attributes()` and `sync_response_cookies()` synchronize
+attributes on cookies already stored by the transport (including clearing
+attributes absent from the latest response); see [Cookies](cookies.md).
 
 ## Exception translators
 
 Exception translators are explicit `exception_translator=` constructor
-arguments on HTTP `WebPage` backends (requests / curl_cffi) and `WebFile`
-(covering HTTP request/status/read translation for their respective backends;
-not Selenium/Playwright). The callback receives `(exc, default)` and returns the
-exception to raise. See [Errors](errors.md) for the built-in translation rules.
+arguments on HTTP `WebPage` backends (requests / curl_cffi), `WebFile`, and
+`HlsFile` (covering HTTP request/status/read translation and HLS resource
+requests; not Selenium/Playwright). The callback receives `(exc, default)` and
+returns the exception to raise. See [Errors](errors.md) for the built-in
+translation rules.

@@ -29,6 +29,14 @@ from pyscraper.webfile import (
 logger = logging.getLogger(__name__)
 
 
+def _safe_basename(url):
+    """Return a usable local filename for a URL basename."""
+    basename = get_filename_from_url(url)
+    if basename in ("", ".", ".."):
+        return "video"
+    return basename
+
+
 def _apply_base_query_string(url, base_qs):
     """Append ``base_qs`` to ``url`` when it has no query string."""
     if base_qs:
@@ -77,7 +85,7 @@ class HlsFileError(PyscraperError):
 
 class HlsFileMixin(WebFileMixin):
     def get_filename(self):
-        return str(Path(get_filename_from_url(self.url)).with_suffix(".mp4"))
+        return str(Path(_safe_basename(self.url)).with_suffix(".mp4"))
 
 
 class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
@@ -91,6 +99,8 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         filename=None,
         filestem=None,
         filesuffix=None,
+        timeout: int = 30,
+        exception_translator=None,
     ):
         super().__init__()
 
@@ -98,10 +108,12 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         self.request_headers = dict(headers) if headers else {}
         self._init_cookies(cookies)
         self.session = session
+        self.timeout = timeout
         self.directory = directory
         self.filename = filename
         self.filestem = filestem
         self.filesuffix = filesuffix
+        self.exception_translator = exception_translator
         self._base_query_string = ""
 
     @property
@@ -128,6 +140,8 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
             session=self.session,
             headers=self.request_headers,
             cookies=self.cookies,
+            timeout=self.timeout,
+            exception_translator=self.exception_translator,
         )
 
     def _replace_playlist_cookies(self, cookies, *, url=None):
@@ -172,7 +186,10 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
                 except UnicodeDecodeError as e:
                     raise HlsFileError(e) from e
             self._base_query_string = urlparse(base_uri).query
-            m3u8_obj = m3u8.loads(content, uri=base_uri)
+            try:
+                m3u8_obj = m3u8.loads(content, uri=base_uri)
+            except Exception as e:
+                raise HlsFileError(e) from e
             if m3u8_obj.playlists:
                 best = sorted(m3u8_obj.playlists, key=lambda x: x.stream_info.bandwidth)[-1]
                 variant_url = _apply_base_query_string(best.absolute_uri, self._base_query_string)
@@ -245,7 +262,7 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
 
         basename_groups = {}
         for uri in ordered_uris:
-            basename = get_filename_from_url(uri)
+            basename = _safe_basename(uri)
             basename_groups.setdefault(basename, []).append(uri)
 
         name_map = {}
@@ -286,8 +303,11 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
             _apply_base_query_string(absolute_uri, base_qs),
             headers=dict(self.headers),
             cookies=self.cookies,
+            session=self.session,
+            timeout=self.timeout,
             directory=temp_directory,
             filename=mapping[absolute_uri],
+            exception_translator=self.exception_translator,
         )
 
     @staticmethod
@@ -533,10 +553,11 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
 
         if self.filepath.exists():
             self.logger.warning(f"{self.filepath} is already downloaded.")
-            return
+            return self.filepath
 
         self.logger.info(f"Downloading {self.url} to {self.filepath}")
 
+        self.directory.mkdir(parents=True, exist_ok=True)
         resolved_temp_directory.mkdir(parents=True, exist_ok=True)
 
         if resolved_temp_file.exists():
@@ -578,8 +599,8 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
 
         For fMP4 this is the EXT-X-MAP init section, not necessarily a
         segment. Not a complete validity check for all segments.
-        Returns False for empty playlists and 4xx client errors;
-        other failures propagate (same contract as WebFile.exists).
+        Returns False for empty or invalid playlists and 4xx client errors;
+        connection, timeout, and other failures propagate.
         """
         web_file = None
         replaced = False

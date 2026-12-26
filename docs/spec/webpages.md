@@ -26,7 +26,7 @@ its top-level export remains lazy.
 ## Backend classes
 
 `WebPage` is the abstract base class (HTML fetching/parsing contract,
-XPath/CSS selectors). Each backend subclasses it:
+XPath selectors). Each backend subclasses it:
 
 - `WebPageRequests` (`WebPageHTTPMixin`, `RequestsMixin`, `WebPage`) - plain
   HTTP via `requests`
@@ -47,10 +47,30 @@ XPath/CSS selectors). Each backend subclasses it:
 
 ## Lifecycle and state
 
-All Selenium/Playwright browser classes are context managers, and state
-validation goes through `_ensure_open()`. Opening and closing are explicit;
+All page classes are context managers. `open()` and `close()` are explicit;
 remote sessions are disposable and closing the client closes the node-side
 browser.
+
+- `url` can be changed only while the page is closed; assigning it while
+  open raises `WebPageError`. Reopen explicitly after changing it.
+  `WebPageCurl` is the exception: it has no open state (`open()` / `close()`
+  are no-ops), fetches `html` lazily on first access, caches it, and invalidates
+  the cache when `url` is assigned.
+- `encoding` may be changed while open without refetching. HTTP backends apply
+  it to response decoding; browser backends use it for HTML serialization
+  (`get_html` / element HTML) while DOM retrieval itself is unchanged. For
+  `WebPageCurl`, set `encoding` before the first `html` access.
+- `dump()` returns a `list[Path]`: HTTP/Curl return `[html_path]`, while
+  Selenium/Playwright return the HTML path followed by screenshot paths.
+- `WebPageRequests`, `WebPageCurlCffi`, `WebFile`, and `HlsFile` expose
+  `headers` as a detached copy; assigning a mapping replaces the configured
+  headers and updates an active session. Mutating the returned dict does not
+  change the object, and an active session's `User-Agent` is preserved.
+
+Shared parsing methods are `get(xpath)`, `xpath(xpath)`, `get_html()`,
+`get_innerhtml()`, `get_with_retry()`, and `dump()`. `WebPageElement` exposes
+`html`, `inner_html`, `text`, `inner_text`, `attrib`, `get()`, and `xpath()`
+where supported by the backend.
 
 Cookie construction and session ownership are specified in
 [Cookies](cookies.md) and [Sessions](sessions.md).
@@ -70,7 +90,8 @@ cookies already stored by curl_cffi/libcurl. Because libcurl treats loopback
 over plain HTTP to loopback; non-loopback HTTP requests do not receive
 `Secure` cookies.
 
-Externally supplied sessions remain borrowed transport. `session=` and
+Externally supplied sessions remain borrowed transport: they are not closed
+when the page closes and remain reusable for later opens. `session=` and
 `impersonate=` are mutually exclusive.
 
 ## Selenium routing and capabilities
@@ -88,13 +109,15 @@ Unsupported or non-JSON-serializable entries are excluded from the session
 request and logged as warnings. `capabilities` and `node` are ignored during
 local (non-Grid) execution.
 
-`profile=` selects the browser profile directory (Firefox `-profile`, Chrome
-`--user-data-dir`) and takes precedence over the legacy
-`SELENIUM_FIREFOX_PROFILE` / `SELENIUM_CHROME_PROFILE` environment variables.
-For Chrome Grid sessions, `profile=` / `SELENIUM_CHROME_PROFILE` adds a
-client-side `--user-data-dir`; with `node=` this may override the node-owned
-profile. Omit them for profile nodes. Operational examples and Compose node
-routing are documented in [Selenium Grid operations](../operations/selenium.md).
+`profile=` selects the browser profile directory. Local Firefox uses a
+`FirefoxProfile`; local Chrome and Grid Chrome use `--user-data-dir`; Grid
+Firefox uses `-profile`. Profile environment variables are not read. For
+Chrome Grid sessions, `profile=` adds a client-side `--user-data-dir`; with
+`node=` this may override the node-owned profile, so omit it for profile nodes.
+`HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` are applied uniformly to local and
+Grid sessions for both browsers. Firefox and Chrome share the same constructor
+parameter set and order. Operational examples and Compose node routing are
+documented in [Selenium Grid operations](../operations/selenium.md).
 
 ## Playwright persistence and remote browsers
 
@@ -105,12 +128,14 @@ deliberately separated and never mixed.
 - Local `profile=` launches with `launch_persistent_context`; cookies and
   storage survive across sessions.
 - `storage_state=` works locally and remotely for all three browsers.
-  `save_storage_state()` returns the state dict or writes it to a path; the
-  internal Playwright context is never exposed. `storage_state` is ignored with
-  a warning for local persistent contexts (`profile=`).
+  `save_storage_state(path=None)` always returns the state dict; when `path`
+  is given, the same state is also written to that file. The internal
+  Playwright context is never exposed. `storage_state` is ignored with a
+  warning for local persistent contexts (`profile=`).
 - `context_options` passes generic options (locale, timezone, viewport, etc.)
-  to context creation. If both `context_options["proxy"]` and proxy environment
-  variables (`HTTPS_PROXY`/`HTTP_PROXY`) are set, the environment wins.
+  to both persistent and regular contexts. If both `context_options["proxy"]`
+  and proxy environment variables (`HTTPS_PROXY`/`HTTP_PROXY`) are set, the
+  environment wins.
 - Remote connections accept only `ws://` or `wss://` Hub URLs; `http(s)://`
   URLs (legacy CDP) are rejected. `node=` selects a node by name (taken as-is
   even if its browser differs); when omitted the Hub selects a node whose
@@ -120,6 +145,8 @@ deliberately separated and never mixed.
   warning for remote connections; use `storage_state=` for persistence.
 - Remote browsers are always headed under Xvfb, even when the client passes
   `headless`; the flag reaches the Hub only as routing metadata.
+- `capture()` / `CaptureSession` require an open page and raise `WebPageError`
+  before `open()`.
 - Remote sessions are disposable: closing the client closes the node-side
   browser. Persist with `save_storage_state()` before closing.
 

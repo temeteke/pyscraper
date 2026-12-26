@@ -96,9 +96,31 @@ class TestWebFile:
     def test_download_unlink(self, webfile):
         f = webfile.download()
         assert f.exists() is True
+        assert webfile.download() == f
 
         webfile.unlink()
         assert f.exists() is False
+
+    def test_headers_property_returns_copy(self, url):
+        wf = WebFile(url, headers={"X-Test": "1"})
+        snapshot = wf.headers
+        snapshot["X-Test"] = "changed"
+        assert wf.headers["X-Test"] == "1"
+
+    def test_headers_setter_copies_mapping(self, url):
+        wf = WebFile(url)
+        headers = {"X-Test": "1"}
+        wf.headers = headers
+        headers["X-Test"] = "changed"
+        assert wf.headers["X-Test"] == "1"
+
+    def test_headers_getter_copies_session_headers(self, url):
+        session = requests.Session()
+        session.headers["X-Test"] = "1"
+        wf = WebFile(url, session=session)
+        snapshot = wf.headers
+        snapshot["X-Test"] = "changed"
+        assert session.headers["X-Test"] == "1"
 
     def test_download_unlink_filename(self, webfile):
         f = webfile.download(filename="test2.txt")

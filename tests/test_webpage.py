@@ -46,6 +46,7 @@ class MixinTestWebPage:
         assert web_page_instance.url == url
 
     def test_url_02(self, web_page_instance):
+        web_page_instance.close()
         web_page_instance.url = "https://temeteke.github.io/pyscraper/tests/testdata/test2.html"
         assert (
             web_page_instance.url
@@ -189,9 +190,10 @@ class MixinTestWebPageSelenium:
             f.unlink()
 
     def test_proxy_01(self, web_page_class, url):
+        host = url.split("/")[2]
         os.environ["HTTP_PROXY"] = "proxy_url"
         os.environ["HTTPS_PROXY"] = "proxy_url"
-        os.environ["NO_PROXY"] = "no_proxy_01"
+        os.environ["NO_PROXY"] = f"no_proxy_01,{host}"
         with web_page_class(url):
             pass
         del os.environ["HTTP_PROXY"]
@@ -199,9 +201,10 @@ class MixinTestWebPageSelenium:
         del os.environ["NO_PROXY"]
 
     def test_proxy_02(self, web_page_class, url):
+        host = url.split("/")[2]
         os.environ["HTTP_PROXY"] = "proxy_url"
         os.environ["HTTPS_PROXY"] = "proxy_url"
-        os.environ["NO_PROXY"] = "no_proxy_01,no_proxy_02"
+        os.environ["NO_PROXY"] = f"no_proxy_01,no_proxy_02,{host}"
         with web_page_class(url):
             pass
         del os.environ["HTTP_PROXY"]
@@ -228,6 +231,10 @@ class TestWebPageRequests(MixinTestWebPage, MixinTestWebPageOpenClose):
 
     def test_eq_01(self, web_page_instance, url):
         assert web_page_instance == WebPageRequests(url)
+
+    def test_url_change_while_open_raises(self, web_page_instance):
+        with pytest.raises(WebPageError, match="close it first"):
+            web_page_instance.url = "https://other.example/"
 
     def test_params_01(self, url):
         assert WebPageRequests(url, params={"param1": 1}).url == url + "?param1=1"
@@ -257,9 +264,12 @@ class TestWebPageRequests(MixinTestWebPage, MixinTestWebPageOpenClose):
         )
 
     def test_dump_01(self, web_page_instance):
-        f = web_page_instance.dump()
-        assert f.exists()
-        f.unlink()
+        files = web_page_instance.dump()
+        assert isinstance(files, list)
+        assert files
+        for f in files:
+            assert f.exists()
+            f.unlink()
 
     def test_headers_close(self, web_page_class):
         assert (
@@ -591,6 +601,58 @@ class TestConfigureNoProxyForRemote:
 class TestWebPageSeleniumCapabilitiesAndProfile:
     """Unit tests for WebPageSeleniumFirefox/WebPageSeleniumChrome capabilities and profile arguments."""
 
+    def test_firefox_and_chrome_signatures_match(self):
+        import inspect
+
+        assert list(inspect.signature(WebPageSeleniumChrome).parameters) == list(
+            inspect.signature(WebPageSeleniumFirefox).parameters
+        )
+
+    def test_cookies_file_removed(self):
+        import inspect
+
+        assert "cookies_file" not in inspect.signature(WebPageSeleniumChrome).parameters
+        assert "cookies_file" not in inspect.signature(WebPageSeleniumFirefox).parameters
+        assert not hasattr(WebPageSeleniumChrome, "set_cookies_from_file")
+
+    def test_url_change_while_open_raises(self):
+        page = WebPageSeleniumChrome("https://example.com/")
+        page.driver = object()
+        with pytest.raises(WebPageError, match="close it first"):
+            page.url = "https://other.example/"
+
+    def test_chrome_remote_proxy_from_env(self, selenium_driver):
+        env = {
+            "SELENIUM_CHROME_URL": "http://chrome:9515/wd/hub",
+            "HTTP_PROXY": "http://proxy.example:3128",
+            "HTTPS_PROXY": "http://proxy.example:3128",
+        }
+        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
+            selenium_driver(WebPageSeleniumChrome, env)
+        options = mock_remote.call_args.kwargs["options"]
+        assert options.proxy.httpProxy == "proxy.example:3128"
+        assert options.proxy.sslProxy == "proxy.example:3128"
+
+    def test_local_chrome_proxy_from_env(self, selenium_env):
+        with selenium_env(
+            {"HTTP_PROXY": "http://proxy.example:3128", "HTTPS_PROXY": "http://proxy.example:3128"}
+        ):
+            with patch("pyscraper.webpage.selenium.webdriver.Chrome") as mock_chrome:
+                WebPageSeleniumChrome("http://example.com")._create_driver()
+        options = mock_chrome.call_args.kwargs["options"]
+        assert options.proxy.httpProxy == "proxy.example:3128"
+        assert options.proxy.sslProxy == "proxy.example:3128"
+
+    def test_local_firefox_proxy_from_env(self, selenium_env):
+        with selenium_env(
+            {"HTTP_PROXY": "http://proxy.example:3128", "HTTPS_PROXY": "http://proxy.example:3128"}
+        ):
+            with patch("pyscraper.webpage.selenium.webdriver.Firefox") as mock_firefox:
+                WebPageSeleniumFirefox("http://example.com")._create_driver()
+        options = mock_firefox.call_args.kwargs["options"]
+        assert options.proxy.httpProxy == "proxy.example:3128"
+        assert options.proxy.sslProxy == "proxy.example:3128"
+
     def _remote_options(self, mock_remote):
         mock_remote.assert_called_once()
         _, kwargs = mock_remote.call_args
@@ -613,7 +675,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
         assert "-profile" in options.arguments
         assert "/tmp/arg-profile" in options.arguments
 
-    def test_firefox_grid_profile_env_fallback(self, selenium_driver):
+    def test_firefox_grid_ignores_legacy_profile_env(self, selenium_driver):
         env = {
             "SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub",
             "SELENIUM_FIREFOX_PROFILE": "/tmp/env-profile",
@@ -621,8 +683,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
         with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumFirefox, env)
         options = self._remote_options(mock_remote)
-        assert "-profile" in options.arguments
-        assert "/tmp/env-profile" in options.arguments
+        assert "-profile" not in options.arguments
 
     def test_firefox_grid_profile_argument_precedence(self, selenium_driver):
         env = {
@@ -666,7 +727,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
         options = self._remote_options(mock_remote)
         assert "--user-data-dir=/tmp/arg-profile" in options.arguments
 
-    def test_chrome_grid_profile_env_fallback(self, selenium_driver):
+    def test_chrome_grid_ignores_legacy_profile_env(self, selenium_driver):
         env = {
             "SELENIUM_CHROME_URL": "http://chrome:9515/wd/hub",
             "SELENIUM_CHROME_PROFILE": "/tmp/env-profile",
@@ -674,7 +735,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
         with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumChrome, env)
         options = self._remote_options(mock_remote)
-        assert "--user-data-dir=/tmp/env-profile" in options.arguments
+        assert "--user-data-dir=/tmp/env-profile" not in options.arguments
 
     def test_chrome_grid_profile_argument_precedence(self, selenium_driver):
         env = {

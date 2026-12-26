@@ -9,6 +9,12 @@ Implementation: [`pyscraper/webfile.py`](../../pyscraper/webfile.py) and
 result to the final `filepath` only once the transfer completes. The move uses
 `shutil.move`: a rename on the same filesystem, and copy + delete across
 filesystems (a failed cross-filesystem copy can leave a partial output file).
+`download()` creates the output directory when needed and returns the final
+`filepath`, including when the file already exists.
+
+Both classes accept `headers`, `cookies`, `session`, `timeout`, `directory`,
+`filename`, `filestem`, `filesuffix`, and `exception_translator`. `HlsFile`
+passes those transport settings to playlist, segment, and key requests.
 
 ## Temporary paths
 
@@ -24,9 +30,9 @@ filesystems (a failed cross-filesystem copy can leave a partial output file).
 `temp_file=` and `temp_directory=`.
 
 - Overrides are **local to the call**: the override is not stored on the
-  instance, so `WebFile.temp_file` / `HlsFile.temp_directory` never reflect it.
-  (Other naming arguments such as `directory` / `filename` do update the
-  instance, as before.)
+  instance, so `WebFile.temp_file`, `HlsFile.temp_file`, and
+  `HlsFile.temp_directory` never reflect it. (Other naming arguments such as
+  `directory` / `filename` do update the instance, as before.)
 - Values are used literally (no `~` expansion).
 - Relative overrides resolve against the current working directory, not
   `directory`.
@@ -60,11 +66,13 @@ tests). Neither call retries automatically on failure.
 - `WebFile.download()` resumes from an existing `.part` file when the server
   supports range requests; otherwise the partial file is discarded and the
   transfer restarts.
-- `HlsFile.download()` always re-downloads its resources into the resolved
-  `temp_directory`. To retry, call `download()` again with the same arguments;
-  a stale `temp_directory` from a prior failure is reused, not duplicated.
-- Failures surface as `WebFileError` / `HlsFileError` (both under
-  `PyscraperError`), so a retry loop catches one base type. See the
+- `HlsFile.download()` uses the resolved `temp_directory` as scratch space.
+  After a failure, the scratch tree is kept for inspection; retrying with the
+  same arguments may reuse completed resources already present there. Reuse
+  of scratch files is an implementation detail, not a stability guarantee.
+  Call `unlink()` to remove scratch files when a clean retry is required.
+- Failures surface as `WebFileError` / `HlsFileError` (both under the common
+  `PyscraperError` base), so a retry loop can catch `PyscraperError`. See the
   [error specification](errors.md).
 - A malformed `Content-Length` / `Content-Range` header also surfaces as
   `WebFileError` (the original `ValueError` is chained for non-integers),
@@ -79,16 +87,17 @@ tests). Neither call retries automatically on failure.
 
 `exists()` answers reachability only (first resource, 4xx maps to
 `False`). It cannot distinguish "unreachable" from "broken playlist":
-an empty or undecodable playlist also yields `False`. Call `download()`
-to surface the real cause as `HlsFileError` / `WebFileError`:
+an empty or invalid playlist also yields `False`. Connection failures
+propagate. Call `download()` to surface the real cause as
+`HlsFileError` / `WebFileError`:
 
 ```python
 if not hls_file.exists():
-    ...  # unreachable or client error; skip quietly
+    ...  # client error or invalid/empty playlist; skip quietly
 try:
     hls_file.download()
-except HlsFileError:
-    ...  # broken playlist or merge failure; inspect scratch files
+except (WebFileError, HlsFileError):
+    ...  # playlist/segment/merge failure; inspect scratch files
 ```
 
 ## `temp_directory` safety guard
@@ -125,4 +134,10 @@ is skipped in favour of `filename`, and `filename` falls back to the URL
 basename.
 
 `HlsFile` ignores `Content-Disposition` (it uses the URL stem plus a fixed
-`.mp4` suffix).
+`.mp4` suffix; an empty URL basename falls back to `video.mp4`).
+
+## Progress callbacks
+
+- `WebFile.download()` calls `progress_callback(current_bytes, total_bytes)`.
+- `HlsFile.download()` calls
+  `progress_callback(completed_resources, total_resources)`.

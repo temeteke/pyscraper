@@ -22,10 +22,10 @@ with WebPageSeleniumFirefox(
 ```
 
 The Compose profile nodes also supply their profile path in the node
-stereotype. Pass `node="chrome-profile"` / `node="firefox-profile"` and do not
-set `SELENIUM_CHROME_PROFILE` / `SELENIUM_FIREFOX_PROFILE` for those sessions.
-A direct client that does not need a profile should pass `node="default"`;
-otherwise Grid may select either the default or a profile node.
+stereotype. Pass `node="chrome-profile"` / `node="firefox-profile"` and omit
+`profile=` for those sessions. A direct client that does not need a profile
+should pass `node="default"`; otherwise Grid may select either the default or a
+profile node.
 
 Set `language=` to request a browser language. Firefox applies it to
 `intl.accept_languages`; Chrome adds `--lang=<language>`:

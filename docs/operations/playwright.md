@@ -67,8 +67,8 @@ with WebPagePlaywrightChromium("https://example.com", storage_state="state.json"
 ```
 
 `context_options` passes generic options (locale, timezone, viewport, etc.) to
-context creation. Proxy precedence and the `profile=` warning for
-`storage_state` are specified in
+persistent and regular context creation. Proxy precedence and the `profile=`
+warning for `storage_state` are specified in
 [WebPage specification](../spec/webpages.md#playwright-persistence-and-remote-browsers).
 
 ```python

@@ -20,16 +20,19 @@ Requests-specific jar conversion and prepared-request host-only policy live in
 
 ## Construction inputs
 
-Cookies are configured at construction time. Plain `{name: value}` mappings are
-accepted at API boundaries and bound to the request URL (or an explicit domain)
-as host-only cookies; non-empty mappings without a URL/domain are rejected, and
-plain mappings are accepted only for HTTP(S) URLs. Empty mappings produce an
-empty jar. A `CookieJar` preserves full scope and attributes.
+Cookies are configured at construction time. Accepted inputs include a
+`CookieJar`, a single `Cookie`, an iterable of `Cookie` objects, and a plain
+`{name: value}` mapping. Plain mappings are bound to the request URL as
+host-only cookies; non-empty mappings without an HTTP(S) URL are rejected.
+Empty mappings produce an empty jar. A `CookieJar` preserves full scope and
+attributes. An explicit domain is accepted only by scope-aware helpers such as
+`CookieJar.from_mapping(..., domain=...)` and `apply_cookie_jar(..., domain=...)`.
 
-Plain mappings are accepted only at construction time, not for
-post-initialization mutation. Post-initialization setters, `cookie_jar`
-accessors, live dict views, `request_cookies`, and `CookieDict` are intentionally
-not part of the API.
+Page/file constructors do not accept cookie setters or live views:
+`cookie_jar` accessors, `request_cookies`, and `CookieDict` are intentionally
+not part of the API. `apply_cookie_jar(session, cookies, ...)` is the explicit
+helper for replacing an existing session's cookie store, and accepts the same
+mapping/jar inputs as constructors.
 
 ## Reading cookies
 
@@ -39,20 +42,26 @@ and multiple scopes. The copy can be passed to a later acquisition. Use
 
 ## Transport ownership and response attributes
 
-Cookie storage, expiry, insertion, deletion, and send policy stay with the
-transport (requests, curl_cffi/libcurl, browsers). PyScraper harvests cookies
-from their stores and preserves attributes such as `HttpOnly` / `SameSite` on
-cookies already stored by the transport.
+The transport owns its cookie store. The canonical `CookieJar` is a
+snapshot/conversion model: PyScraper selects applicable cookies (for example
+`CookieJar.for_url()`), seeds the transport, harvests snapshots, and
+synchronizes response metadata. Requests sessions owned or adopted by
+pyscraper additionally apply the host-only request policy. Final storage,
+expiry, deletion, and send authority remain with requests, curl_cffi/libcurl,
+or the browser.
 
 Response cookie helpers (`parse_response_cookies()`,
-`mark_cookie_attributes()`, `sync_response_cookies()`) only preserve attributes
-on cookies already stored by the transport. Cookie creation, expiry, deletion,
-and domain/path policy remain with the transport.
+`mark_cookie_attributes()`, `sync_response_cookies()`) synchronize metadata
+such as `HttpOnly` / `SameSite` for cookies already stored by the transport;
+attributes absent from the latest response are cleared from matching cookies.
+`parse_response_cookies()` validates domain/path metadata but does not store
+cookies by itself.
 
 Plain wrapper mappings cannot retain response attributes; custom wrappers pass
 an explicit `CookieStore` to `sync_response_cookies()` (never installed
-implicitly). `apply_cookie_jar(session, cookies, url=...)` is the public
-storage-only helper.
+implicitly). `apply_cookie_jar(session, cookies, url=...)` returns a detached
+snapshot and raises `UnsupportedCookieSessionError` when the session has no
+writable cookie container.
 
 Session factories, adoption, and scoped host-only policy are specified in
 [Sessions](sessions.md). Console state restoration uses Playwright

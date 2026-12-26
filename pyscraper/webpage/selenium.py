@@ -6,7 +6,6 @@ import os
 import re
 from abc import ABC
 from http.client import RemoteDisconnected
-from http.cookiejar import MozillaCookieJar
 from pathlib import Path
 from threading import RLock
 from urllib.parse import urlparse, urlsplit
@@ -97,7 +96,7 @@ def _filter_capabilities(capabilities):
 
 
 def _proxy_from_env():
-    """Build Firefox's browser proxy before adding the Grid host to no_proxy."""
+    """Build the browser proxy configuration from proxy environment variables."""
     http_proxy = _get_env_anycase("HTTP_PROXY")
     https_proxy = _get_env_anycase("HTTPS_PROXY")
     no_proxy = _get_env_anycase("NO_PROXY")
@@ -251,16 +250,16 @@ class WebPageSelenium(WebPage, ABC):
         params: dict | None = None,
         encoding=None,
         cookies: CookieInput = None,
-        cookies_file=None,
         page_load_strategy=None,
         profile=None,
+        language=None,
         capabilities: dict | None = None,
         node: str | None = None,
     ):
         self.driver = None
-        self.cookies_file = cookies_file
         self.page_load_strategy = page_load_strategy
         self.profile = profile
+        self.language = language
         self.capabilities = dict(capabilities) if capabilities else None
         self.node = node
         if not url:
@@ -282,6 +281,7 @@ class WebPageSelenium(WebPage, ABC):
     def _apply_dedicated_settings(self, options):
         if self.page_load_strategy:
             options.page_load_strategy = self.page_load_strategy
+        options.proxy = _proxy_from_env()
 
     def _init_remote_options(self, options):
         """Apply shared remote Grid settings to ``options``."""
@@ -302,11 +302,9 @@ class WebPageSelenium(WebPage, ABC):
 
     @url.setter
     def url(self, url):
-        self.request_url = url
-
         if self.driver is not None:
-            self.close()
-            self.open()
+            raise WebPageError("Cannot change url while the page is open; close it first")
+        self.request_url = url
 
     @property
     @retry(RemoteDisconnected, tries=5, delay=1, backoff=2, jitter=(1, 5), logger=logger)
@@ -392,21 +390,6 @@ class WebPageSelenium(WebPage, ABC):
             return self.driver.execute_script("return navigator.userAgent")
         except selenium.common.exceptions.WebDriverException as e:
             raise _translate_webdriver_error(e) from e
-
-    def set_cookies_from_file(self, cookies_file):
-        self._ensure_open()
-        with self._cookie_lock:
-            cookies = MozillaCookieJar(cookies_file)
-            cookies.load(ignore_discard=True)
-            file_jar = CookieJar.from_http_cookiejar(cookies, zero_expiry_is_session=True)
-            self._cookie_jar.update(file_jar)
-            try:
-                url = self._current_url_for_cookies()
-                if self._is_http_url(url):
-                    for cookie in file_jar.to_selenium_cookies(url=url):
-                        self.driver.add_cookie(cookie)
-            except selenium.common.exceptions.WebDriverException as e:
-                raise _translate_webdriver_error(e) from e
 
     def wait(self, xpath, timeout=10):
         self._ensure_open()
@@ -511,9 +494,6 @@ class WebPageSelenium(WebPage, ABC):
                     for cookie in cookie_list:
                         self.driver.add_cookie(cookie)
                     self.driver.get(self.request_url)
-                if self.cookies_file:
-                    self.set_cookies_from_file(self.cookies_file)
-                    self.driver.get(self.request_url)
                 return self
             except selenium.common.exceptions.WebDriverException as e:
                 self._abort_open()
@@ -568,9 +548,7 @@ class WebPageSeleniumFirefox(WebPageSelenium):
     keys such as ``moz:firefoxOptions`` are not supported and must not be passed.
     ``proxy`` cannot be set via ``capabilities``; configure it with the
     ``HTTP_PROXY`` / ``HTTPS_PROXY`` / ``NO_PROXY`` environment variables.
-    Unsupported capabilities are logged as warnings. The ``profile`` argument
-    takes precedence over the legacy ``SELENIUM_FIREFOX_PROFILE`` environment
-    variable. The ``node`` argument
+    Unsupported capabilities are logged as warnings. The ``node`` argument
     is forwarded as the ``pyscraper:node`` capability so a Selenium Grid can
     route the session to the node that hosts the matching persistent profile.
     The ``language`` argument sets ``intl.accept_languages``.
@@ -584,7 +562,6 @@ class WebPageSeleniumFirefox(WebPageSelenium):
         params: dict | None = None,
         encoding=None,
         cookies: CookieInput = None,
-        cookies_file=None,
         page_load_strategy=None,
         profile=None,
         language=None,
@@ -596,13 +573,12 @@ class WebPageSeleniumFirefox(WebPageSelenium):
             params=params,
             encoding=encoding,
             cookies=cookies,
-            cookies_file=cookies_file,
             page_load_strategy=page_load_strategy,
             profile=profile,
+            language=language,
             capabilities=capabilities,
             node=node,
         )
-        self.language = language
 
     def _apply_dedicated_settings(self, options):
         super()._apply_dedicated_settings(options)
@@ -612,11 +588,9 @@ class WebPageSeleniumFirefox(WebPageSelenium):
 
     def _configure_remote_options(self, options):
         self._init_remote_options(options)
-        profile = self.profile or os.environ.get("SELENIUM_FIREFOX_PROFILE")
-        if profile:
+        if self.profile:
             options.add_argument("-profile")
-            options.add_argument(profile)
-        options.proxy = _proxy_from_env()
+            options.add_argument(self.profile)
 
     def _create_local_driver(self, options):
         self._apply_dedicated_settings(options)
@@ -655,8 +629,7 @@ class WebPageSeleniumChrome(WebPageSelenium):
     supported and must not be passed. ``proxy`` cannot be set via
     ``capabilities``; configure it with the ``HTTP_PROXY`` / ``HTTPS_PROXY`` /
     ``NO_PROXY`` environment variables. Unsupported capabilities are logged as
-    warnings. The ``profile`` argument takes precedence over the legacy
-    ``SELENIUM_CHROME_PROFILE`` environment variable. The ``node`` argument is forwarded as the ``pyscraper:node``
+    warnings. The ``node`` argument is forwarded as the ``pyscraper:node``
     capability for Grid node routing. The ``language`` argument adds
     ``--lang=<language>`` to the Chrome launch options.
     """
@@ -669,25 +642,23 @@ class WebPageSeleniumChrome(WebPageSelenium):
         params: dict | None = None,
         encoding=None,
         cookies: CookieInput = None,
-        cookies_file=None,
         page_load_strategy=None,
         profile=None,
+        language=None,
         capabilities: dict | None = None,
         node: str | None = None,
-        language=None,
     ):
         super().__init__(
             url,
             params=params,
             encoding=encoding,
             cookies=cookies,
-            cookies_file=cookies_file,
             page_load_strategy=page_load_strategy,
             profile=profile,
+            language=language,
             capabilities=capabilities,
             node=node,
         )
-        self.language = language
 
     def _apply_dedicated_settings(self, options):
         super()._apply_dedicated_settings(options)
@@ -701,17 +672,15 @@ class WebPageSeleniumChrome(WebPageSelenium):
             self._init_remote_options(options)
 
             options.add_argument("--start-maximized")
-            profile = self.profile or os.environ.get("SELENIUM_CHROME_PROFILE")
-            if profile:
+            if self.profile:
                 if self.node:
                     logger.warning(
-                        "profile= / SELENIUM_CHROME_PROFILE sends "
-                        "a client-side --user-data-dir; with node %r this may "
-                        "override the node-owned profile (if any); omit it for "
-                        "profile nodes",
+                        "profile= sends a client-side --user-data-dir; with node %r "
+                        "this may override the node-owned profile (if any); omit it "
+                        "for profile nodes",
                         self.node,
                     )
-                options.add_argument(f"--user-data-dir={profile}")
+                options.add_argument(f"--user-data-dir={self.profile}")
 
             self._configure_no_proxy_for_remote(url)
 
