@@ -27,8 +27,9 @@ adapts to its runtime environment (see
   (`auto`) or a fixed column count.
 - `/view/<id>` -- full-size view (`<id>` is the target id, e.g.
   `selenium-chrome` or `playwright-chromium`).
-- `/vnc/<id>/` -- raw noVNC page for that target. The default registry maps
-  the seven compose browsers (`playwright-chromium`, `playwright-firefox`,
+- `/vnc/<id>/` -- raw noVNC page for that target. The default
+  `console/config.yaml` registry maps the compose browsers
+  (`playwright-chromium`, `playwright-firefox`,
   `playwright-webkit`, `selenium-chrome`, `selenium-chrome-profile`,
   `selenium-firefox`, `selenium-firefox-profile`). The
   Selenium desktop is always visible; the browser appears once a Grid
@@ -414,6 +415,13 @@ Environment variables:
 | `CONSOLE_SESSION_PORT` | `8000` | session-manager upstream port (the Helm chart exposes the Services on `80`) |
 | `CONSOLE_PW_SESSION` | `playwright-session-manager` | `/api/playwright/*` (incl. `states`) |
 | `CONSOLE_SE_SESSION` | `selenium-session-manager` | `/api/selenium/*` |
+
+Session-manager and Hub containers use their own runtime environment:
+`PLAYWRIGHT_HUB_WS` (Playwright manager Hub websocket URL),
+`SELENIUM_HUB_URL` (Selenium manager Grid URL), `SESSION_STATE_DIR` (shared
+state directory), `PLAYWRIGHT_OPEN_TIMEOUT` / `PLAYWRIGHT_WORKER_TIMEOUT`,
+and `SELENIUM_REQUEST_TIMEOUT`; see [Selenium Grid](selenium.md),
+[Playwright Hub](playwright.md), and the timeout notes above.
 
 Advanced/test-only overrides (all paths stay inside the container):
 `CONSOLE_GENERATE_JQ` (`/usr/share/console/generate.jq`, from

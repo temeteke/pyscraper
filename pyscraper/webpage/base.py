@@ -12,6 +12,7 @@ import lxml.html
 from retry import retry
 
 from pyscraper.errors import PyscraperError
+from pyscraper.utils import URLComparisonMixin
 
 logger = logging.getLogger(__name__)
 
@@ -65,12 +66,19 @@ def merge_url_params(url, params: dict | None = None, encoding=None):
 
 def configure_no_proxy_for_remote(remote_url):
     """Add a remote browser URL's host to ``no_proxy``/``NO_PROXY``."""
-    netloc = urlparse(remote_url).netloc
+    parsed = urlparse(remote_url)
+    host = parsed.hostname
+    if not host:
+        return
+    netloc = f"[{host}]" if ":" in host else host
+    if parsed.port is not None:
+        netloc = f"{netloc}:{parsed.port}"
 
     for key in ("no_proxy", "NO_PROXY"):
         if current := os.environ.get(key):
-            if netloc not in current.split(","):
-                os.environ[key] = current + "," + netloc
+            tokens = [token.strip() for token in current.split(",")]
+            if netloc not in tokens:
+                os.environ[key] = current.rstrip() + "," + netloc
         else:
             os.environ[key] = netloc
 
@@ -81,7 +89,7 @@ def dump_html(html, file_stem=None):
         file_stem = datetime.now().strftime("%Y%m%d_%H%M%S")
 
     file_path = Path(file_stem + ".html")
-    with file_path.open("w") as f:
+    with file_path.open("w", encoding="utf-8") as f:
         f.write(html)
 
     return file_path
@@ -160,7 +168,7 @@ def iter_scroll_positions(scroll_height, viewport_height):
     A non-positive viewport falls back to a single capture at offset 0
     so callers never loop forever when the viewport size is unavailable.
     """
-    if scroll_height <= 0:
+    if scroll_height is None or scroll_height <= 0:
         return
     step = viewport_height if viewport_height and viewport_height > 0 else scroll_height
     scroll = 0
@@ -301,7 +309,7 @@ class WebPageParserMixin(ABC):
         return [dump_html(self.html, file_stem)]
 
 
-class WebPage(WebPageParserMixin):
+class WebPage(URLComparisonMixin, WebPageParserMixin):
     def __init__(self, url, params: dict | None = None, encoding=None):
         self.encoding = encoding
         if not params:
@@ -309,17 +317,6 @@ class WebPage(WebPageParserMixin):
             return
 
         self.request_url = merge_url_params(url, params, encoding=encoding)
-
-    def __str__(self):
-        return self.url
-
-    __hash__ = None  # unhashable by design: url changes after open()
-
-    def __eq__(self, other):
-        """Compare by URL. Instances are intentionally unhashable (see __hash__)."""
-        if not isinstance(other, self.__class__):
-            return NotImplemented
-        return self.url == other.url
 
     @property
     def url(self):

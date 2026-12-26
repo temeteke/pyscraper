@@ -432,6 +432,24 @@ class TestWebFileSizeHeader:
         assert exc.value.status_code is None
         assert exc.value.__cause__ is None
 
+    @pytest.mark.parametrize(
+        "content_range",
+        [
+            "garbage/123",
+            "bytes 0-9/100/200",
+            "bytes 5-4/10",
+            "bytes 0-10/10",
+        ],
+    )
+    def test_structurally_malformed_content_range_raises(self, mock_http_response, content_range):
+        response = mock_http_response(206, b"x", {"Content-Range": content_range})
+        wf = WebFile("https://example.com/file")
+        wf.response = response
+        with pytest.raises(WebFileError) as exc:
+            _ = wf.size
+        assert type(exc.value) is WebFileError
+        assert exc.value.status_code is None
+
     def test_content_range_takes_priority(self, mock_http_response):
         response = mock_http_response(
             206,

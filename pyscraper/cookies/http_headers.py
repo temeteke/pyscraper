@@ -91,13 +91,7 @@ def _parse_set_cookie_header(header):
 
 
 def _cookie_values_equal(left, right):
-    def normalize(value):
-        value = str(value).strip()
-        if len(value) >= 2 and value[0] == value[-1] == '"':
-            value = value[1:-1]
-        return value
-
-    return normalize(left) == normalize(right)
+    return _strip_quotes(left) == _strip_quotes(right)
 
 
 def _response_list(response):

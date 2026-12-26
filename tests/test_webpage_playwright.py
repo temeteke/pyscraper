@@ -517,6 +517,13 @@ class TestWebPagePlaywrightChromium:
             assert f.exists()
             f.unlink()
 
+    def test_dump_without_body_does_not_fail(self, wp, mock_pw):
+        page_mock = mock_pw[0]
+        page_mock.evaluate.return_value = None
+        files = wp.dump(file_stem="no_body_dump")
+        assert [f.name for f in files] == ["no_body_dump.html"]
+        files[0].unlink()
+
     def test_dump_with_file_stem(self, wp, mock_pw):
         page_mock = mock_pw[0]
         page_mock.evaluate.return_value = 0
@@ -1471,6 +1478,26 @@ class TestConfigureNoProxyForRemote:
             pass
         assert "playwright:4444" in os.environ["no_proxy"]
         assert "playwright:4444" in os.environ["NO_PROXY"]
+
+    def test_userinfo_is_not_added_to_no_proxy(self, playwright_env, mock_pw):
+        playwright_env.setenv("PLAYWRIGHT_CHROMIUM_URL", "ws://user:secret@playwright:4444/ws")
+        playwright_env.delenv("no_proxy", raising=False)
+        playwright_env.delenv("NO_PROXY", raising=False)
+        with WebPagePlaywrightChromium("https://example.com"):
+            pass
+        for key in ("no_proxy", "NO_PROXY"):
+            assert os.environ[key] == "playwright:4444"
+            assert "user" not in os.environ[key]
+            assert "secret" not in os.environ[key]
+
+    def test_whitespace_duplicate_not_added(self, playwright_env, mock_pw):
+        playwright_env.setenv("PLAYWRIGHT_CHROMIUM_URL", "ws://playwright:4444/ws")
+        playwright_env.setenv("no_proxy", "localhost, playwright:4444 ")
+        playwright_env.setenv("NO_PROXY", "localhost, playwright:4444 ")
+        with WebPagePlaywrightChromium("https://example.com"):
+            pass
+        assert os.environ["no_proxy"] == "localhost, playwright:4444 "
+        assert os.environ["NO_PROXY"] == "localhost, playwright:4444 "
 
     def test_http_url_rejected(self, playwright_env, mock_pw):
         playwright_env.setenv("PLAYWRIGHT_CHROMIUM_URL", "http://playwright:9222")

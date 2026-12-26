@@ -2,8 +2,8 @@
 # temeteke/pyscraper-selenium-session-manager + GHCR).
 # FastAPI + uvicorn (Grid access itself is plain urllib).
 # Keep FASTAPI_VERSION / UVICORN_VERSION in sync with setup.cfg
-# (console extra) and Dockerfile.playwright-session-manager
-# (no pin test exists).
+# (console extra) and Dockerfile.playwright-session-manager;
+# tests/test_optional_extras.py verifies the pins.
 ARG FASTAPI_VERSION=0.162.2
 ARG UVICORN_VERSION=0.54.0
 FROM python:3.12-slim

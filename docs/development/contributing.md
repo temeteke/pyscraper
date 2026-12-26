@@ -34,7 +34,7 @@ infrastructure, and execution strategy, see [Testing](testing.md).
 ```python
 # Follow PEP 8
 # Indentation: 4 spaces
-# Line length: 99 characters max (see [tool.ruff] in pyproject.toml)
+# Line length: 99 characters max (see tool.ruff in pyproject.toml)
 
 # Class names: PascalCase
 class WebPageRequests:

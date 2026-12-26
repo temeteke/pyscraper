@@ -12,7 +12,7 @@ class WebPageCurl(WebPage):
     def html(self):
         try:
             return subprocess.run(
-                ["curl", self.url],
+                ["curl", "--", self.url],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 check=True,

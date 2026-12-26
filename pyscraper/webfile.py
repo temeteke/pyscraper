@@ -15,12 +15,29 @@ from pyscraper.cookies.http_headers import mark_cookie_attributes
 from pyscraper.cookies.model import CookieInput
 from pyscraper.errors import PyscraperError
 from pyscraper.requests import RequestsMixin
-from pyscraper.utils import get_file_name_from_url
+from pyscraper.utils import URLComparisonMixin, get_file_name_from_url
 
 logger = logging.getLogger(__name__)
 
 
 _READ_CHUNK_SIZE = 8192
+
+
+def _parse_content_range(value):
+    match = re.fullmatch(r"bytes\s+(\d+)-(\d+)/(\d+|\*)", value.strip(), re.IGNORECASE)
+    if not match:
+        raise ValueError(f"Invalid Content-Range: {value!r}")
+    start = int(match.group(1))
+    end = int(match.group(2))
+    total_text = match.group(3)
+    if end < start:
+        raise ValueError(f"Invalid Content-Range range: {value!r}")
+    if total_text == "*":
+        return start, end, None
+    total = int(total_text)
+    if end >= total:
+        raise ValueError(f"Invalid Content-Range total: {value!r}")
+    return start, end, total
 
 
 def _is_encoded_response(response):
@@ -234,20 +251,15 @@ class WebFileSeekError(WebFileError):
     """A range-request seek was refused or is out of range."""
 
 
-class WebFileMixin:
-    def __str__(self):
-        return self.url
-
-    __hash__ = None  # unhashable by design: url changes after open()
-
-    def __eq__(self, other):
-        """Compare by URL. Instances are intentionally unhashable (see __hash__)."""
-        if not isinstance(other, self.__class__):
-            return NotImplemented
-        return self.url == other.url
-
+class WebFileMixin(URLComparisonMixin):
     def get_file_name(self):
         return get_file_name_from_url(self.url)
+
+    def _apply_naming(self, directory, file_name, file_stem, file_suffix):
+        self.directory = directory
+        self.file_name = file_name
+        self.file_stem = file_stem
+        self.file_suffix = file_suffix
 
     @property
     def directory(self):
@@ -399,9 +411,16 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
 
         if content_range:
             header_name = "Content-Range"
-            value = content_range.split("/")[-1].strip()
-            if value == "*":
-                return None
+            try:
+                _, _, total = _parse_content_range(content_range)
+            except ValueError:
+                tail = content_range.split("/")[-1].strip()
+                try:
+                    int(tail)
+                except ValueError as e:
+                    raise WebFileError(f"Invalid {header_name} header: {tail!r}") from e
+                raise WebFileError(f"Invalid {header_name} header: {content_range!r}") from None
+            return total
         elif raw_range is not None or self.response.status_code == 206:
             return None
         elif content_length:
@@ -454,7 +473,8 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
 
     @file_suffix.setter
     def file_suffix(self, file_suffix):
-        self._file_suffix = file_suffix
+        if file_suffix:
+            self._file_suffix = file_suffix
 
     @property
     def temp_file(self):
@@ -633,24 +653,15 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
                 f"(status {response.status_code})."
             )
         content_range = (response.headers.get("Content-Range") or "").strip()
-        match = re.fullmatch(r"bytes\s+(\d+)-(\d+)/(\d+|\*)", content_range, re.IGNORECASE)
-        valid = False
-        if match:
-            start = int(match.group(1))
-            end = int(match.group(2))
-            total = match.group(3)
-            valid = start == offset and end >= start and (total == "*" or end < int(total))
-        if not valid:
+        try:
+            start, _, _ = _parse_content_range(content_range)
+        except ValueError:
+            start = None
+        if start != offset:
             raise WebFileSeekError(
                 f"Server returned an unexpected Content-Range for offset {offset}: "
                 f"{content_range!r}"
             )
-
-    def _apply_download_naming(self, directory, file_name, file_stem, file_suffix):
-        self.directory = directory
-        self.file_name = file_name
-        self.file_stem = file_stem
-        self.file_suffix = file_suffix
 
     def _has_explicit_download_name(self):
         return bool(getattr(self, "_file_name", None)) or (
@@ -715,6 +726,8 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
                     current_size += len(chunk)
                     if progress_callback:
                         progress_callback(current_size, expected_size)
+                if expected_size == 0 and progress_callback:
+                    progress_callback(0, 0)
 
         self._verify_size(wf, resolved_temp_file, expected_size)
 
@@ -771,7 +784,7 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
                 ``unlink(temp_file=...)`` to clean it up.
         """
 
-        self._apply_download_naming(directory, file_name, file_stem, file_suffix)
+        self._apply_naming(directory, file_name, file_stem, file_suffix)
         if self._has_explicit_download_name():
             self._resolved_file_name = self.file_path.name
             if self.file_path.exists():
@@ -794,7 +807,7 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
                 raise WebFileError("Cannot determine the total size of a partial response.")
             if wf.response.status_code == 206 and _is_encoded_response(wf.response):
                 raise WebFileError("Cannot download a partial response with Content-Encoding.")
-            if size:
+            if size is not None:
                 self._download_known_size(wf, resolved_temp_file, progress_callback)
             else:
                 self._download_unknown_size(wf, resolved_temp_file, progress_callback)
@@ -818,14 +831,23 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
     def exists(self):
         """Check reachability with a GET request.
 
-        Returns False for 4xx client errors; other failures propagate.
-        This is a reachability check only, not a validity check.
+        Returns False for 4xx client errors; other failures propagate,
+        including 5xx server errors carrying ``status_code``. This is a
+        reachability check only, not a validity check.
         """
         if self.response is None:
             try:
                 with self as wf:
-                    return wf.response.ok
+                    return self._exists_response_status(wf.response)
             except WebFileClientError:
                 return False
-        else:
-            return self.response.ok
+        return self._exists_response_status(self.response)
+
+    @staticmethod
+    def _exists_response_status(response):
+        status_code = response.status_code
+        if status_code < 400:
+            return True
+        if status_code < 500:
+            return False
+        raise WebFileServerError(f"HTTP {status_code}", status_code=status_code)

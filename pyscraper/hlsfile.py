@@ -425,8 +425,15 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
 
     @property
     def temp_directory(self):
-        """Scratch directory for segments and the playlist (default ``directory / file_stem``)."""
-        return self.directory / self.file_stem
+        """Scratch directory for the playlist and segments.
+
+        Defaults to ``directory / file_stem``, with an ``_hls`` suffix when that
+        would collide with an extensionless output ``file_path``.
+        """
+        temp_directory = self.directory / self.file_stem
+        if temp_directory == self.file_path:
+            return self.directory / (self.file_stem + "_hls")
+        return temp_directory
 
     @property
     def temp_file(self):
@@ -523,10 +530,7 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         self, directory, file_name, file_stem, file_suffix, temp_file, temp_directory
     ):
         """Apply naming overrides and validate call-local scratch paths."""
-        self.directory = directory
-        self.file_name = file_name
-        self.file_stem = file_stem
-        self.file_suffix = file_suffix
+        self._apply_naming(directory, file_name, file_stem, file_suffix)
         resolved_temp_file = Path(temp_file) if temp_file is not None else self.temp_file
         resolved_temp_directory = _validate_temp_directory(
             temp_directory if temp_directory is not None else self.temp_directory,
@@ -536,7 +540,7 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
 
     def _write_local_playlist(self, temp_directory):
         m3u8_file = temp_directory / Path(self.file_stem + ".m3u8")
-        with m3u8_file.open("w") as f:
+        with m3u8_file.open("w", encoding="utf-8") as f:
             f.write(self.m3u8_content_file_name)
         return m3u8_file
 

@@ -108,6 +108,10 @@ jobs:
         if: contains(matrix.extras, 'selenium')
         run: pytest tests/test_cookies_backends.py -q
 
+      - name: Run Selenium backend tests
+        if: contains(matrix.extras, 'selenium')
+        run: pytest tests/test_webpage.py -q -k "Selenium or ConfigureNoProxyForRemote"
+
       - name: Run curl_cffi backend tests
         if: contains(matrix.extras, 'curl-cffi')
         run: pytest tests/test_webpage_curl_cffi.py -q -m "not integration"

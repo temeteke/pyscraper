@@ -6,7 +6,7 @@ host.
 
 The entrypoint tests execute the real shell script with stubbed binaries,
 and ``subprocess.run`` is mocked by an autouse conftest fixture, so the
-module opts out with ``no_mock_ffmpeg``.
+module opts out with ``no_mock_subprocess``.
 """
 
 import importlib.util
@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-pytestmark = pytest.mark.no_mock_ffmpeg
+pytestmark = pytest.mark.no_mock_subprocess
 
 SERVER_PATH = Path(__file__).resolve().parent.parent / "servers" / "playwright_node.py"
 

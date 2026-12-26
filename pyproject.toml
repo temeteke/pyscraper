@@ -16,7 +16,7 @@ markers = [
     "integration: Integration tests that use real external dependencies (HTTP, FFmpeg, Browser)",
     "no_mock: Skip all automatic mocking for this test",
     "no_mock_http: Skip HTTP mocking only",
-    "no_mock_ffmpeg: Skip FFmpeg mocking only",
+    "no_mock_subprocess: Skip subprocess.run mocking (curl/FFmpeg) only",
 ]
 
 # Run unit (mocked) tests by default; exclude integration tests

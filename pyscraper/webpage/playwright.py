@@ -385,7 +385,7 @@ class WebPagePlaywright(WebPage, ABC):
     @_wrap_playwright_errors
     def dump(self, file_stem=None):
         html = self.html
-        scroll_height = self._page.evaluate("document.body.scrollHeight")
+        scroll_height = self._page.evaluate("document.body ? document.body.scrollHeight : 0")
         root_page = self._page_for_navigation()
         viewport = root_page.viewport_size
         inner_height = viewport["height"] if viewport else 0

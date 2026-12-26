@@ -29,7 +29,7 @@ passes those transport settings to playlist, segment, and key requests.
 | --- | --- | --- |
 | `WebFile.temp_file` | Partial download | `<file_path>.part` |
 | `HlsFile.temp_file` | ffmpeg merge output | `.<file_name>` (same directory as the output) |
-| `HlsFile.temp_directory` | Segment/playlist scratch directory | `<directory>/<file_stem>` |
+| `HlsFile.temp_directory` | Segment/playlist scratch directory | `<directory>/<file_stem>` (or `<directory>/<file_stem>_hls` if that equals the output path) |
 
 ## Overriding temporary paths
 

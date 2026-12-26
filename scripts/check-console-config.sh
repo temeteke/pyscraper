@@ -39,7 +39,7 @@ base_path="${base_path%/}"
 resolver="${CONSOLE_RESOLVER:-$(console_env CONSOLE_RESOLVER)}"
 suffix="${CONSOLE_UPSTREAM_SUFFIX:-$(console_env CONSOLE_UPSTREAM_SUFFIX)}"
 smport="${CONSOLE_SESSION_PORT:-$(console_env CONSOLE_SESSION_PORT)}"
-: "${resolver:=127.0.0.53}"
+: "${resolver:=127.0.0.1}"
 : "${suffix:=}"
 : "${smport:=8000}"
 

@@ -797,7 +797,7 @@ class TestWebPageSeleniumChrome(
 class TestWebPageCurl(MixinTestWebPage):
     """Integration tests for WebPageCurl using actual curl command.
 
-    WebPageCurl is a thin wrapper around subprocess.run(['curl', url]).
+    WebPageCurl is a thin wrapper around subprocess.run(['curl', '--', url]).
     These tests execute real curl commands and may fail in environments
     where test URLs are inaccessible (e.g., firewall restrictions).
 
@@ -821,6 +821,7 @@ class TestWebPageCurlCommand:
         with patch("pyscraper.webpage.curl.subprocess.run") as run:
             run.return_value.stdout = b"<html></html>"
             assert WebPageCurl("https://example.com").html == "<html></html>"
+        assert run.call_args.args[0] == ["curl", "--", "https://example.com"]
         kwargs = run.call_args.kwargs
         assert kwargs["check"] is True
         assert kwargs["stderr"] == subprocess.PIPE
@@ -1029,6 +1030,23 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
         files = page.dump(file_stem="sel_dump")
         assert [f.name for f in files] == ["sel_dump.html"]
         assert files[0].exists()
+
+    def test_element_scroll_passes_parameters_as_arguments(self, mocker):
+        element = mocker.Mock()
+        wrapped = SeleniumWebPageElement(element)
+        block = "center'); window.evil = 1; //"
+        wrapped.scroll(block=block, inline="end")
+        element.parent.execute_script.assert_called_once_with(
+            "arguments[0].scrollIntoView({block: arguments[1], inline: arguments[2]});",
+            element,
+            block,
+            "end",
+        )
+
+    def test_iter_scroll_positions_handles_missing_height(self):
+        from pyscraper.webpage.base import iter_scroll_positions
+
+        assert list(iter_scroll_positions(None, 768)) == []
 
     def test_open_twice_closes_previous_driver(self, mocker):
         page = WebPageSeleniumFirefox("https://example.com/")

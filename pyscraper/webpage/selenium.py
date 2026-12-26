@@ -226,8 +226,10 @@ class SeleniumWebPageElement(WebPageElement):
     def scroll(self, block="start", inline="nearest"):
         try:
             self.element.parent.execute_script(
-                f"arguments[0].scrollIntoView({{block: '{block}', inline: '{inline}'}});",
+                "arguments[0].scrollIntoView({block: arguments[1], inline: arguments[2]});",
                 self.element,
+                block,
+                inline,
             )
         except selenium.common.exceptions.WebDriverException as e:
             raise _translate_webdriver_error(e) from e
@@ -499,7 +501,9 @@ class WebPageSelenium(WebPage, ABC):
     @_wrap_webdriver_errors
     def dump(self, file_stem=None):
         html = self.html
-        scroll_height = self.driver.execute_script("return document.body.scrollHeight")
+        scroll_height = self.driver.execute_script(
+            "return document.body ? document.body.scrollHeight : 0"
+        )
         inner_height = self.driver.execute_script("return window.innerHeight")
         return dump_with_scroll_screenshots(
             html,

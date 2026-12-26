@@ -65,12 +65,12 @@ and migration notes) up to date before cutting a release.
   Chart-only fixes use the next patch tag, not a separate chart release. Do
   not move a tag after a failed validation; cut a new patch tag.
 - After the run, check the `Move latest and X.Y channels` job log: it prints
-  one `moved ... -> X.Y.Z` line per image and registry. A release that moves
-  both channels prints 36 lines (9 images x 2 registries x 2 channels); a
-  patch release that is the newest in its minor but not overall moves only
-  `X.Y` (18 lines), and a tag that is neither the newest overall nor the
-  newest in its minor moves nothing (a notice is printed instead). A missing
-  line means the image list in that job drifted from the build matrix.
+  one `moved ... -> X.Y.Z` line per image, registry, and moved channel. A
+  release that moves both channels prints enough lines for every image and
+  registry to move twice; a patch release that is newest in its minor but not
+  overall moves only `X.Y`, and a tag that is neither moves nothing (a notice
+  is printed instead). A missing line means the image list in that job drifted
+  from the build matrix.
   Confirm that `Publish Helm chart to GHCR` also succeeded; if only that job
   failed, use **Re-run failed jobs** to avoid rebuilding the images.
 - Protect `v*` tags with a repository ruleset: no updates, no deletions, and

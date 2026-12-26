@@ -10,6 +10,7 @@ from pyscraper.webfile import (
     WebFileConnectionError,
     WebFileError,
     WebFileSeekError,
+    WebFileServerError,
 )
 
 
@@ -618,6 +619,22 @@ class TestWebFile:
         with WebFile("https://httpbin.org/status/200") as wf:
             assert wf.exists() is True
 
+    @pytest.mark.parametrize(
+        ("status", "expected"),
+        [(200, True), (404, False)],
+    )
+    def test_exists_open_response_status(self, status, expected, mock_http_response):
+        wf = WebFile("https://example.com/file")
+        wf.response = mock_http_response(status, b"", {}, "https://example.com/file")
+        assert wf.exists() is expected
+
+    def test_exists_open_server_error_raises(self, mock_http_response):
+        wf = WebFile("https://example.com/file")
+        wf.response = mock_http_response(503, b"", {}, "https://example.com/file")
+        with pytest.raises(WebFileServerError) as exc:
+            wf.exists()
+        assert exc.value.status_code == 503
+
     def test_not_exists_close(self):
         assert WebFile("https://httpbin.org/status/404").exists() is False
 
@@ -845,6 +862,57 @@ class TestWebFile:
         assert wf.file_path == result
         wf.unlink()
         assert not result.exists()
+
+    def test_download_zero_length_known_size(self, tmp_path, mock_session, mock_http_response):
+        mock_session.get.return_value = mock_http_response(
+            200,
+            b"",
+            {"Content-Length": "0"},
+            "https://example.com/empty.bin",
+        )
+        wf = WebFile(
+            "https://example.com/empty.bin",
+            directory=tmp_path,
+            session=mock_session,
+        )
+        progress = []
+
+        result = wf.download(
+            progress_callback=lambda current, total: progress.append((current, total))
+        )
+
+        assert result == tmp_path / "empty.bin"
+        assert result.read_bytes() == b""
+        assert progress == [(0, 0)]
+
+    def test_download_zero_length_rejects_extra_body(
+        self, tmp_path, mock_session, mock_http_response
+    ):
+        mock_session.get.return_value = mock_http_response(
+            200,
+            b"unexpected",
+            {"Content-Length": "0"},
+            "https://example.com/empty.bin",
+        )
+        wf = WebFile(
+            "https://example.com/empty.bin",
+            directory=tmp_path,
+            session=mock_session,
+        )
+        with pytest.raises(WebFileError, match="larger"):
+            wf.download()
+        assert not (tmp_path / "empty.bin").exists()
+
+    def test_file_suffix_none_keeps_existing_override(self, tmp_path, mock_session):
+        mock_session.get.return_value = None
+        wf = WebFile(
+            "https://example.com/file",
+            directory=tmp_path,
+            file_suffix=".dat",
+            session=mock_session,
+        )
+        wf.file_suffix = None
+        assert wf.file_suffix == ".dat"
 
     def test_download_uses_content_type_extension_name(
         self, tmp_path, mock_session, mock_http_response

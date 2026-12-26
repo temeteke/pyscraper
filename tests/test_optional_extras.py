@@ -142,6 +142,21 @@ def test_playwright_pin_and_dockerfile_extras_are_in_sync():
     for name in ("Dockerfile", "Dockerfile.standalone"):
         assert ".[selenium,playwright,curl-cffi,hls]" in (ROOT / name).read_text(), name
 
+    console_extra = config["options.extras_require"]["console"]
+    fastapi_version = re.search(r"fastapi==([0-9.]+)", console_extra).group(1)
+    uvicorn_version = re.search(r"uvicorn==([0-9.]+)", console_extra).group(1)
+    websockets_requirement = re.search(r"websockets[^\n]+", console_extra).group(0).strip()
+
+    for name in (
+        "Dockerfile.playwright-session-manager",
+        "Dockerfile.selenium-session-manager",
+    ):
+        text = (ROOT / name).read_text()
+        assert f"ARG FASTAPI_VERSION={fastapi_version}" in text, name
+        assert f"ARG UVICORN_VERSION={uvicorn_version}" in text, name
+
+    assert websockets_requirement in (ROOT / "Dockerfile.playwright-hub").read_text()
+
 
 def test_app_and_standalone_images_install_curl():
     import re
@@ -151,6 +166,40 @@ def test_app_and_standalone_images_install_curl():
         install_blocks = re.findall(r"apt-get install(?:[^\n]*\\\n)*[^\n]*", text)
         assert install_blocks, name
         assert any(re.search(r"\bcurl\b", block) for block in install_blocks), name
+
+
+def test_selenium_image_tags_match_between_compose_and_chart():
+    import re
+
+    compose = (ROOT / "compose.yaml").read_text()
+    values = (ROOT / "charts/pyscraper/values.yaml").read_text()
+    for repository in (
+        "selenium/hub",
+        "selenium/node-chrome",
+        "selenium/node-firefox",
+    ):
+        compose_tags = re.findall(rf"image:\s*{re.escape(repository)}:([^\s#]+)", compose)
+        assert compose_tags, repository
+        chart_match = re.search(
+            rf"repository:\s*{re.escape(repository)}\s*\n\s*tag:\s*\"([^\"]+)\"",
+            values,
+        )
+        assert chart_match, repository
+        assert set(compose_tags) == {chart_match.group(1)}, repository
+
+
+def test_workflow_yq_pins_are_consistent():
+    import re
+
+    pins = set()
+    for name in (".github/workflows/tests.yml", ".github/workflows/release.yml"):
+        text = (ROOT / name).read_text()
+        pairs = re.findall(r"YQ_VERSION=(\S+)\s*\n\s*YQ_SHA256=([0-9a-f]{64})", text)
+        assert pairs, name
+        assert len(pairs) == len(re.findall(r"YQ_VERSION=", text)), name
+        assert len(pairs) == len(re.findall(r"YQ_SHA256=", text)), name
+        pins.update(pairs)
+    assert len(pins) == 1
 
 
 def test_missing_selenium_reports_extra_hint():

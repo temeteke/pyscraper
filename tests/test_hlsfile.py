@@ -479,6 +479,15 @@ video002.ts
         assert temp_file.exists() is False
         assert temp_directory.exists() is False
 
+    def test_extensionless_file_name_avoids_temp_directory_collision(self, tmp_path):
+        hls = HlsFile(
+            "https://example.com/video.m3u8",
+            directory=tmp_path,
+            file_name="video",
+        )
+        assert hls.temp_directory != hls.file_path
+        assert hls.temp_directory == tmp_path / "video_hls"
+
     def test_get_file_name_ignores_content_disposition(self, url):
         from unittest.mock import Mock
 

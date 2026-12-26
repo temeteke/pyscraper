@@ -1,9 +1,24 @@
 """Pytest configuration and fixtures for mocking external dependencies."""
 
+import os
 from unittest.mock import MagicMock, Mock
 
 import pytest
 from requests.exceptions import HTTPError
+
+
+def pytest_configure(config):
+    if os.getenv("INTEGRATION_TEST") == "1" and config.option.markexpr == "not integration":
+        config.option.markexpr = "integration"
+
+
+def _skip_mock(request, *extra_markers):
+    return (
+        "integration" in request.keywords
+        or "no_mock" in request.keywords
+        or any(marker in request.keywords for marker in extra_markers)
+        or os.getenv("INTEGRATION_TEST") == "1"
+    )
 
 
 @pytest.fixture
@@ -143,14 +158,7 @@ def mock_useragent(request, mocker):
 
     Skip mocking for integration tests or when explicitly disabled.
     """
-    import os
-
-    # Skip mocking for integration tests or when explicitly disabled
-    if (
-        "integration" in request.keywords
-        or "no_mock" in request.keywords
-        or os.getenv("INTEGRATION_TEST") == "1"
-    ):
+    if _skip_mock(request):
         yield
         return
 
@@ -164,21 +172,14 @@ def mock_useragent(request, mocker):
 
 
 @pytest.fixture(autouse=True)
-def mock_ffmpeg(request, mocker):
-    """Automatically mock FFmpeg subprocess calls for HLS testing.
+def mock_subprocess(request, mocker):
+    """Mock subprocess.run for curl and FFmpeg calls.
 
     Skip mocking for integration tests or when explicitly disabled.
-    Tests can opt-out with @pytest.mark.no_mock_ffmpeg or @pytest.mark.integration
+    Tests can opt out with @pytest.mark.no_mock_subprocess or
+    @pytest.mark.integration.
     """
-    import os
-
-    # Skip mocking for integration tests or when explicitly disabled
-    if (
-        "integration" in request.keywords
-        or "no_mock" in request.keywords
-        or "no_mock_ffmpeg" in request.keywords
-        or os.getenv("INTEGRATION_TEST") == "1"
-    ):
+    if _skip_mock(request, "no_mock_subprocess"):
         yield
         return
 
@@ -191,8 +192,10 @@ def mock_ffmpeg(request, mocker):
 
         # Handle curl commands for WebPageCurl
         if cmd and len(cmd) > 0 and "curl" in cmd[0]:
-            # Extract URL from curl command
-            url = cmd[1] if len(cmd) > 1 else ""
+            args = list(cmd[1:])
+            if args and args[0] == "--":
+                args = args[1:]
+            url = args[0] if args else ""
 
             # Return appropriate HTML based on URL
             if "test2.html" in url:
@@ -277,14 +280,6 @@ video001.ts
 video002.ts
 #EXT-X-ENDLIST
 """
-
-
-# Override content fixture from test_webfile.py to use mocked data
-@pytest.fixture(scope="session")
-def content():
-    """Mocked content fixture for WebFile tests."""
-    # Return same content that would come from https://httpbin.org/range/1024
-    return b"x" * 1024
 
 
 @pytest.fixture
@@ -558,15 +553,7 @@ def mock_external_http(
 
     Skip mocking for integration tests or when explicitly disabled.
     """
-    import os
-
-    # Skip mocking for integration tests or when explicitly disabled
-    if (
-        "integration" in request.keywords
-        or "no_mock" in request.keywords
-        or "no_mock_http" in request.keywords
-        or os.getenv("INTEGRATION_TEST") == "1"
-    ):
+    if _skip_mock(request, "no_mock_http"):
         yield
         return
 
@@ -593,9 +580,7 @@ def mock_external_http(
 
             raise requests.exceptions.ConnectionError(f"DNS lookup failed for {url}")
 
-        # If we get here, it's an unmocked URL - let it fail or pass through
-        # For testing, we'll return a generic response
-        return mock_http_response(200, b"generic response", {}, url)
+        raise AssertionError(f"Unmocked external URL in unit test: {url}")
 
     # Import requests module to patch the Session class
     import requests as requests_module

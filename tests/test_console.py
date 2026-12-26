@@ -9,7 +9,7 @@ Dockerfile/CI wiring, and the UI wiring.
 
 The rendering tests execute the real tools (yq/jq/nginx) and are skipped
 when one is missing. ``subprocess.run`` is mocked by an autouse conftest
-fixture, so the module opts out with ``no_mock_ffmpeg``.
+fixture, so the module opts out with ``no_mock_subprocess``.
 """
 
 import ast
@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-pytestmark = pytest.mark.no_mock_ffmpeg
+pytestmark = pytest.mark.no_mock_subprocess
 
 ROOT = Path(__file__).resolve().parent.parent
 CONSOLE = ROOT / "console"
