@@ -953,6 +953,109 @@ seg3.m4s
             "seg3.m4s",
         ]
 
+    def test_read_handles_short_reads_within_and_across_resources(self, mocker):
+        import contextlib
+
+        import m3u8
+
+        hls = HlsFile("https://example.com/list.m3u8")
+        hls.__dict__["m3u8_obj"] = m3u8.loads(
+            """#EXTM3U
+#EXT-X-TARGETDURATION:4
+#EXTINF:4,
+seg1.m4s
+#EXTINF:4,
+seg2.m4s
+#EXT-X-ENDLIST
+""",
+            uri="https://example.com/list.m3u8",
+        )
+        content = {
+            "https://example.com/seg1.m4s": b"abcde",
+            "https://example.com/seg2.m4s": b"fghij",
+        }
+
+        class ShortReader:
+            def __init__(self, data):
+                self.data = data
+                self.pos = 0
+                self.size = len(data)
+
+            def read(self, size=None):
+                if self.pos >= len(self.data):
+                    return b""
+                limit = 2 if size is None else min(size, 2)
+                chunk = self.data[self.pos : self.pos + limit]
+                self.pos += len(chunk)
+                return chunk
+
+        @contextlib.contextmanager
+        def fake_open(web_file):
+            yield ShortReader(content[web_file.url])
+
+        mocker.patch.object(hls, "_open_resource", fake_open)
+        assert hls.read(5) == b"abcde"
+        assert hls.read(5) == b"fghij"
+        assert hls.read(1) == b""
+        hls.seek(0)
+        assert hls.read() == b"abcdefghij"
+        hls.seek(0)
+        assert hls.read(-1) == b"abcdefghij"
+        hls.seek(0)
+        assert list(hls.read_files()) == [b"abcde", b"fghij"]
+
+    def test_resource_download_reuses_scratch_without_request(self, tmp_path, mock_session):
+        import m3u8
+
+        hls = HlsFile("https://example.com/list.m3u8", session=mock_session)
+        hls.__dict__["m3u8_obj"] = m3u8.loads(
+            "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nseg.m4s\n#EXT-X-ENDLIST\n",
+            uri="https://example.com/list.m3u8",
+        )
+        scratch = tmp_path / "scratch"
+        scratch.mkdir()
+        (scratch / "seg.m4s").write_bytes(b"cached")
+        resource = hls._make_resource_file("https://example.com/seg.m4s", scratch)
+
+        resource.download()
+
+        assert (scratch / "seg.m4s").read_bytes() == b"cached"
+        mock_session.get.assert_not_called()
+
+    def test_cache_invalidates_on_headers_and_name_changes(self, tmp_path):
+        import m3u8
+
+        hls = HlsFile("https://example.com/list.m3u8")
+        hls.__dict__["m3u8_obj"] = m3u8.loads(
+            "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nseg.ts\n#EXT-X-ENDLIST\n",
+            uri="https://example.com/list.m3u8",
+        )
+        _ = hls.web_files
+        assert "web_files" in hls.__dict__
+        hls.headers = {"X-Test": "1"}
+        assert "m3u8_obj" not in hls.__dict__
+        assert "web_files" not in hls.__dict__
+
+        hls.__dict__["m3u8_obj"] = m3u8.loads(
+            "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nseg.ts\n#EXT-X-ENDLIST\n",
+            uri="https://example.com/list.m3u8",
+        )
+        _ = hls.web_files
+        hls.directory = tmp_path
+        assert "web_files" not in hls.__dict__
+        _ = hls.web_files
+        hls.file_stem = "custom"
+        assert "web_files" not in hls.__dict__
+        _ = hls.web_files
+        hls.file_name = "custom.mp4"
+        assert "web_files" not in hls.__dict__
+
+    def test_url_change_resets_position(self):
+        hls = HlsFile("https://example.com/a.m3u8")
+        hls.position = 100
+        hls.url = "https://example.com/b.m3u8"
+        assert hls.position == 0
+
     def test_unreferenced_segment_map_is_not_downloaded(self):
         import m3u8
 
@@ -975,7 +1078,6 @@ seg1.m4s
 
     def test_read_preserves_repeated_init_bytes_in_stream_order(self, mocker):
         import contextlib
-        from types import SimpleNamespace
 
         import m3u8
 
@@ -1005,9 +1107,21 @@ seg3.m4s
             "https://example.com/seg3.m4s": b"3",
         }
 
+        class Reader:
+            def __init__(self, data):
+                self.data = data
+                self.done = False
+                self.size = len(data)
+
+            def read(self, size=None):
+                if self.done:
+                    return b""
+                self.done = True
+                return self.data
+
         @contextlib.contextmanager
         def fake_open(web_file):
-            yield SimpleNamespace(size=None, read=lambda size=None: content[web_file.url])
+            yield Reader(content[web_file.url])
 
         mocker.patch.object(hls, "_open_resource", fake_open)
         assert hls.read() == b"A1B2A3"

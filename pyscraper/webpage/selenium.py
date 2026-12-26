@@ -514,6 +514,8 @@ class WebPageSelenium(WebPage, ABC):
         logger.debug("Getting {}".format(self.request_url))
         with self._cookie_lock:
             try:
+                if self.driver is not None:
+                    self._close(harvest=True)
                 self.driver = self._create_driver()
                 self.driver.get(self.request_url)
                 url = self._current_url_for_cookies()

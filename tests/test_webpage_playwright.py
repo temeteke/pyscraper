@@ -1298,6 +1298,16 @@ class TestWebPagePlaywrightStorageState:
         context.storage_state.assert_called_once_with(path=state_file)
         assert result == expected
 
+    def test_open_twice_closes_previous_context(self, mock_pw):
+        page_mock, browser, context, pw_instance = mock_pw
+        wp = WebPagePlaywrightChromium("https://example.com")
+        wp.open()
+        wp.open()
+        assert context.close.call_count == 1
+        assert browser.close.call_count == 1
+        wp.close()
+        assert context.close.call_count == 2
+
     def test_save_storage_state_before_open_raises(self):
         wp = WebPagePlaywrightChromium("https://example.com")
         with pytest.raises(WebPageError, match="Page is not opened yet"):

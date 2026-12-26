@@ -14,7 +14,10 @@ result to the final `file_path` only once the transfer completes. The move uses
 `shutil.move`: a rename on the same filesystem, and copy + delete across
 filesystems (a failed cross-filesystem copy can leave a partial output file).
 `download()` creates the output directory when needed and returns the final
-`file_path`, including when the file already exists.
+`file_path`, including when the file already exists. Response-derived names
+(`Content-Disposition` and `Content-Type` suffix fallback) are resolved after
+opening the response and retained as the instance's resolved file name so
+returned paths, repeated downloads, and `unlink()` stay consistent.
 
 Both classes accept `headers`, `cookies`, `session`, `timeout`, `directory`,
 `file_name`, `file_stem`, `file_suffix`, and `exception_translator`. `HlsFile`
@@ -68,9 +71,14 @@ reopens with a request-scoped `Range: bytes=<offset>-`; offset 0 clears any
 previous seek range and reopens. The seek range is applied per request and is
 not written into the configured or session headers. If reopening or closing
 the previous response fails, the previous seek range state is restored and the
-response is cleared. A fresh `open()` closes any existing response, and
-`open()` / changing `url` reset the position and seek range so a new request
-starts from offset 0 without a `Range` header.
+response is cleared. A positive-offset reopen must return HTTP 206 with a
+matching `Content-Range` start; otherwise the new response is closed and
+`WebFileSeekError` is raised. Positive-offset seeks on non-identity
+`Content-Encoding` responses (either before or after the Range reopen) raise
+`WebFileSeekError`. A fresh `open()` closes
+any existing response,
+and `open()` / changing `url` reset the position and seek range so a new
+request starts from offset 0 without a `Range` header.
 
 ## HLS resource ordering
 
@@ -80,7 +88,12 @@ when the playlist switches back to a previously used init section), then
 segments, then encryption keys. `EXT-X-MAP` entries not referenced by any
 segment are not fetched or included in `read()` / `exists()` / `download()`.
 `read()` reproduces repeated init sections in stream order, while `download()`
-fetches each resource file once.
+fetches each resource file once. `read()`, `read(size)`, and `read_files()`
+handle short reads within a resource before advancing to the next one; a
+negative `size` reads like `None`.
+Changing `headers`, `directory`, `file_stem`,
+or `file_name` invalidates affected cached resource views; changing `url` also
+resets the stream position.
 
 ## Failures and retrying
 
@@ -91,8 +104,10 @@ when the downloaded size exceeds the expected size, in which case
 segment/playlist tree. Neither call retries automatically on failure.
 
 - `WebFile.download()` resumes from an existing `.part` file when the server
-  supports range requests; otherwise the partial file is discarded and the
-  transfer restarts.
+  supports range requests and returns the requested range; otherwise (including
+  HTTP 416 responses) the partial file is discarded and the transfer restarts.
+  A `.part` file already
+  at the expected complete size is verified and moved without re-downloading.
 - `HlsFile.download()` uses the resolved `temp_directory` as scratch space.
   After a failure, the scratch tree is kept for inspection; retrying with the
   same arguments may reuse completed resources already present there. Reuse
@@ -107,8 +122,9 @@ segment/playlist tree. Neither call retries automatically on failure.
   values are malformed too. A missing or blank header, a 206 response
   without `Content-Range`, or an unknown complete-length (`*`) means the
   size is unknown; a 206 `Content-Length` is not treated as the total size.
-  An initial 206 response with an unknown total size is rejected instead
-  of saving a partial body as the complete file.
+  An initial 206 response with an unknown total size, or with a non-identity
+  `Content-Encoding`, is rejected instead of saving a partial body as the
+  complete file.
 
 ## Recommended pattern
 
@@ -150,7 +166,9 @@ filesystems (e.g. default macOS APFS) are not distinguished.
    declared charset (UTF-8 when the charset is omitted).
 2. `filename` (quoted or unquoted; `;`-separated trailing parameters are not
    consumed).
-3. The URL basename.
+3. A previously resolved download name retained on the instance (when no
+   response is open; an open response uses its own headers/URL first).
+4. The URL basename.
 
 Directory components (both `/` and `\`) are stripped, so
 `filename="C:\dir\a.mp4"` yields `a.mp4`. Empty, whitespace-only, `.`, `..`, or

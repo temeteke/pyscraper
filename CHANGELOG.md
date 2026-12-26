@@ -135,22 +135,35 @@ tag.
   handled safely. `merge_url_params()` now preserves existing bare/blank query
   values.
 - Fixed `WebFile.seek()` to use a request-scoped `Range` header instead of
-  mutating configured/session headers, reset seek state on fresh opens and URL
-  changes, close an existing response on repeated `open()`, restored the
-  previous seek range on failure, and cleared the response handle even if
-  closing it fails; ignored parameters when inferring a suffix from
-  `Content-Type`.
+  mutating configured/session headers, validate 206/`Content-Range` responses,
+  reject positive-offset seeks on non-identity `Content-Encoding` (including
+  encoded Range responses), reset seek
+  state on fresh opens and URL changes, close an existing response on repeated
+  `open()`, restore the previous seek range on failure, and clear the response
+  handle even if closing it fails; ignored parameters when inferring a suffix
+  from `Content-Type`.
+- Fixed `WebFile.download()` to resolve response-derived filenames before
+  existence/temp-path checks and retain the resolved path across later
+  `open()` / `exists()` calls for repeat calls and `unlink()`, reuse a
+  complete-size `.part` file, treat
+  `Content-Encoding: identity` as unencoded, avoid resuming encoded responses,
+  reject partial encoded responses, and restart cleanly when a resume range is
+  ignored or rejected with HTTP 416.
 - Fixed HLS resource requests to inherit explicit request headers consistently
   with playlist requests; unified resource ordering so repeated init sections
   are emitted before their segments during reads, unreferenced `EXT-X-MAP`
-  entries are ignored, repeated resources are downloaded once, and borrowed
-  session cookie deletions propagate on re-reads.
+  entries are ignored, repeated resources are downloaded once, short reads
+  (including negative sizes) are handled within each resource, cache invalidation follows header/name
+  changes, URL changes reset stream position, and borrowed session cookie
+  deletions propagate on re-reads.
 - Aligned Playwright `wait()` with Selenium's presence/attached semantics and
   stopped `timeout=0` from disabling Playwright's action wait; Selenium `html`
   and `dump()` now follow the active frame, preserve doctype, and guard missing
   document roots.
-- Fixed the base parser's `inner_text` to include nested descendants and
-  excluded trailing tail text from outer `html` / `get_html` serialization.
+- Fixed the base parser's `inner_text` to include nested descendants,
+  escaped text in `inner_html` / `get_innerhtml`, avoided double `lxml_html`
+  evaluation, and excluded trailing tail text from outer `html` /
+  `get_html` serialization.
 - Centralized cookie expiry validation (`Cookie` rejects malformed,
   non-finite, or overflowing values) and made Playwright/Selenium loaders skip
   invalid entries (including negative infinity) instead of failing the whole
@@ -158,8 +171,9 @@ tag.
 - Centralized Selenium/Playwright dump helpers and HLS cookie scope handling,
   removed duplicate Selenium browser constructors, and removed the private
   `_get_env_anycase` re-export from `pyscraper.webpage`.
-- Added the `curl-cffi` extra to the App and Standalone Docker images, updated
-  development/testing docs, and aligned Helm validation commands with CI.
+- Added the `curl-cffi` extra to the App and Standalone Docker images and the
+  `curl` executable to the App image, updated development/testing docs, and
+  aligned Helm validation commands with CI.
 
 ## [4.2.0]
 

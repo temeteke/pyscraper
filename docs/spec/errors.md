@@ -45,8 +45,11 @@ remain available through `__cause__`.
 `WebFileError` for other request or read failures. Timeout causes remain
 available through `__cause__`.
 `WebFileSeekError` is raised when range requests are unsupported, the total
-size is unknown, or the offset is negative or out of range. Calling `seek()`
-before the response is open raises `WebFileError`.
+size is unknown, the offset is negative or out of range, a positive-offset
+reopen does not return HTTP 206 with a matching `Content-Range`, or the
+response uses a non-identity `Content-Encoding`. Calling `seek()` before the
+response is open raises `WebFileError`. `download()` rejects an initial 206
+response with non-identity `Content-Encoding` as `WebFileError`.
 
 `WebFile.size` uses the `Content-Range` complete-length when present, otherwise
 `Content-Length`. Malformed non-integer or negative headers raise

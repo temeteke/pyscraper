@@ -1,5 +1,6 @@
 import logging
 import mimetypes
+import re
 import shutil
 import sys
 from functools import partial
@@ -20,6 +21,18 @@ logger = logging.getLogger(__name__)
 
 
 _READ_CHUNK_SIZE = 8192
+
+
+def _is_encoded_response(response):
+    headers = getattr(response, "headers", None)
+    if not headers:
+        return False
+    value = headers.get("Content-Encoding", "")
+    if not isinstance(value, str):
+        return bool(value)
+    encodings = [part.strip().lower() for part in value.split(",") if part.strip()]
+    return any(encoding != "identity" for encoding in encodings)
+
 
 _HEXDIGITS = set("0123456789abcdefABCDEF")
 
@@ -326,6 +339,7 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         self._init_cookies(cookies)
         self.session = session
         self._seek_range = None
+        self._resolved_file_name = None
         self.timeout = timeout
         self.directory = directory
         self.file_name = file_name
@@ -350,6 +364,7 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
     def url(self, url):
         self.request_url = url
         self._seek_range = None
+        self._resolved_file_name = None
         self.position = 0
 
         # Reopen response if it was already opened
@@ -407,12 +422,17 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         """Resolve the output filename.
 
         Prefers the ``Content-Disposition`` ``filename*`` parameter (RFC 5987),
-        then ``filename``, then the URL basename.
+        then ``filename``. While a response is open, the URL basename/headers
+        are used for remaining fallbacks; after close, a previously resolved
+        download name is retained before falling back to the URL basename.
         """
         if self.response is not None:
             if content_disposition := self.response.headers.get("Content-Disposition"):
                 if file_name := _file_name_from_content_disposition(content_disposition):
                     return file_name
+            return super().get_file_name()
+        if file_name := getattr(self, "_resolved_file_name", None):
+            return file_name
         return super().get_file_name()
 
     @property
@@ -474,11 +494,11 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
                 raise
             raise translated from e
 
-        self.logger.debug("Response Headers: " + str(self.response.headers))
-        mark_cookie_attributes(self.response, self.session.cookies)
-
         try:
+            self.logger.debug("Response Headers: " + str(self.response.headers))
+            mark_cookie_attributes(self.response, self.session.cookies)
             self.response.raise_for_status()
+            self.response.raw.decode_content = True
         except requests.exceptions.HTTPError as e:
             self.close()
             status_code = e.response.status_code if e.response is not None else None
@@ -489,8 +509,12 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
             else:
                 translated = WebFileError(e, status_code=status_code)
             raise self._translate_exception(e, translated) from e
-
-        self.response.raw.decode_content = True
+        except BaseException:
+            try:
+                self.close_response()
+            except Exception:
+                self.logger.debug("Failed to close response after open failure", exc_info=True)
+            raise
 
     def close_response(self):
         if self.response is not None:
@@ -552,6 +576,8 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         except urllib3.exceptions.HTTPError as e:
             # DecodeError, PoolError, LocationValueError, generic HTTPError...
             raise self._translate_exception(e, WebFileError(e)) from e
+        if chunk:
+            self.position += len(chunk)
         return chunk
 
     def seek(self, offset: int):
@@ -571,6 +597,8 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
 
         if offset == self.position:
             return self.position
+        if offset > 0 and _is_encoded_response(self.response):
+            raise WebFileSeekError("Cannot seek within a compressed response.")
 
         self._ensure_cookie_state()
         with self._cookie_lock:
@@ -580,30 +608,60 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
                 # Reopen response with the seek Range override
                 self.close_response()
                 self.open_response()
+                if offset:
+                    self._validate_seek_response(self.response, offset)
             except Exception:
                 self._seek_range = previous_range
+                if self.response is not None:
+                    try:
+                        self.close_response()
+                    except Exception:
+                        self.logger.debug(
+                            "Failed to close response after seek failure", exc_info=True
+                        )
                 raise
 
         return super().seek(offset)
 
-    def _prepare_download(
-        self,
-        directory,
-        file_name,
-        file_stem,
-        file_suffix,
-        temp_file,
-    ):
-        """Apply naming overrides and resolve the temporary download path."""
+    @staticmethod
+    def _validate_seek_response(response, offset):
+        if _is_encoded_response(response):
+            raise WebFileSeekError("Cannot seek within a compressed response.")
+        if response.status_code != 206:
+            raise WebFileSeekError(
+                f"Server ignored Range request for offset {offset} "
+                f"(status {response.status_code})."
+            )
+        content_range = (response.headers.get("Content-Range") or "").strip()
+        match = re.fullmatch(r"bytes\s+(\d+)-(\d+)/(\d+|\*)", content_range, re.IGNORECASE)
+        valid = False
+        if match:
+            start = int(match.group(1))
+            end = int(match.group(2))
+            total = match.group(3)
+            valid = start == offset and end >= start and (total == "*" or end < int(total))
+        if not valid:
+            raise WebFileSeekError(
+                f"Server returned an unexpected Content-Range for offset {offset}: "
+                f"{content_range!r}"
+            )
+
+    def _apply_download_naming(self, directory, file_name, file_stem, file_suffix):
         self.directory = directory
         self.file_name = file_name
         self.file_stem = file_stem
         self.file_suffix = file_suffix
 
-        return Path(temp_file) if temp_file is not None else self.temp_file
+    def _has_explicit_download_name(self):
+        return bool(getattr(self, "_file_name", None)) or (
+            bool(getattr(self, "_file_stem", None)) and bool(getattr(self, "_file_suffix", None))
+        )
 
     def _resume_offset(self, wf, resolved_temp_file):
         """Return the resume offset for a partial download (0 when unresumable)."""
+        if _is_encoded_response(wf.response):
+            resolved_temp_file.unlink(missing_ok=True)
+            return 0
         if not resolved_temp_file.exists():
             return 0
         downloaded_file_size = resolved_temp_file.stat().st_size
@@ -611,13 +669,35 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
             wf.seek(downloaded_file_size)
         except WebFileSeekError:
             resolved_temp_file.unlink()
+            self._reopen_after_resume_failure(wf)
+            return 0
+        except WebFileClientError as e:
+            if e.status_code != 416:
+                raise
+            resolved_temp_file.unlink()
+            self._reopen_after_resume_failure(wf)
             return 0
         return downloaded_file_size
+
+    @staticmethod
+    def _reopen_after_resume_failure(wf):
+        if wf.response is None:
+            wf.open()
 
     def _download_known_size(self, wf, resolved_temp_file, progress_callback):
         # Capture the total before seeking: the ranged response may not
         # report it (e.g. "Content-Range: bytes N-M/*").
         expected_size = wf.size
+        if (
+            not _is_encoded_response(wf.response)
+            and expected_size is not None
+            and resolved_temp_file.exists()
+            and resolved_temp_file.stat().st_size == expected_size
+        ):
+            if progress_callback:
+                progress_callback(expected_size, expected_size)
+            self._verify_size(wf, resolved_temp_file, expected_size)
+            return
         downloaded_file_size = self._resume_offset(wf, resolved_temp_file)
 
         with MyTqdm(
@@ -640,7 +720,7 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
 
     def _verify_size(self, wf, resolved_temp_file, expected_size):
         """Check the downloaded size against the pre-seek expected size."""
-        if wf.response.headers.get("Content-Encoding"):
+        if _is_encoded_response(wf.response):
             return
         if expected_size is None:
             return
@@ -691,35 +771,38 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
                 ``unlink(temp_file=...)`` to clean it up.
         """
 
-        resolved_temp_file = self._prepare_download(
-            directory,
-            file_name,
-            file_stem,
-            file_suffix,
-            temp_file,
-        )
-
-        if self.file_path.exists():
-            self.logger.warning(f"{self.file_path} is already downloaded.")
-            return self.file_path
-
-        self.logger.info(f"Downloading {self.url} to {self.file_path}")
-
+        self._apply_download_naming(directory, file_name, file_stem, file_suffix)
+        if self._has_explicit_download_name():
+            self._resolved_file_name = self.file_path.name
+            if self.file_path.exists():
+                self.logger.warning(f"{self.file_path} is already downloaded.")
+                return self.file_path
         self.directory.mkdir(parents=True, exist_ok=True)
 
         with self as wf:
+            final_path = wf.file_path
+            self._resolved_file_name = final_path.name
+            if final_path.exists():
+                self.logger.warning(f"{final_path} is already downloaded.")
+                return final_path
+
+            resolved_temp_file = Path(temp_file) if temp_file is not None else wf.temp_file
+            self.logger.info(f"Downloading {self.url} to {final_path}")
+
             size = wf.size
             if wf.response.status_code == 206 and size is None:
                 raise WebFileError("Cannot determine the total size of a partial response.")
+            if wf.response.status_code == 206 and _is_encoded_response(wf.response):
+                raise WebFileError("Cannot download a partial response with Content-Encoding.")
             if size:
                 self._download_known_size(wf, resolved_temp_file, progress_callback)
             else:
                 self._download_unknown_size(wf, resolved_temp_file, progress_callback)
 
             wf.logger.debug("Removing temporary file")
-            shutil.move(resolved_temp_file, wf.file_path)
+            shutil.move(resolved_temp_file, final_path)
 
-        return self.file_path
+        return final_path
 
     def unlink(self, temp_file=None):
         """Remove the downloaded file and its temporary file.

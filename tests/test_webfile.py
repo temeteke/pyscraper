@@ -71,6 +71,32 @@ class TestWebFile:
             wf.seek(0)
             assert wf.read(128) == content[:128]
 
+    def test_read_updates_position_and_seek_resets(self, mock_session, mock_http_response):
+        first = mock_http_response(
+            200,
+            b"0123456789",
+            {"Accept-Ranges": "bytes", "Content-Length": "10"},
+            "https://example.com/file",
+        )
+        reset = mock_http_response(
+            200,
+            b"0123456789",
+            {"Accept-Ranges": "bytes", "Content-Length": "10"},
+            "https://example.com/file",
+        )
+        mock_session.get.side_effect = [first, reset]
+        wf = WebFile("https://example.com/file", session=mock_session)
+        wf.open()
+        assert wf.read(4) == b"0123"
+        assert wf.tell() == 4
+        assert wf.read(4) == b"4567"
+        assert wf.tell() == 8
+        wf.seek(0)
+        assert mock_session.get.call_count == 2
+        assert wf.read(4) == b"0123"
+        assert wf.tell() == 4
+        wf.close()
+
     def test_read_512(self, webfile, content):
         with webfile as wf:
             wf.seek(512)
@@ -144,6 +170,118 @@ class TestWebFile:
         assert "Range" not in wf.headers
         assert "Range" not in mock_session.headers
         assert wf.headers["Authorization"] == "Bearer secret"
+        wf.close()
+
+    def test_open_response_failure_clears_response(self, mocker, mock_session, mock_http_response):
+        response = mock_http_response(200, b"data", {"Content-Length": "4"})
+        mock_session.get.return_value = response
+        mocker.patch(
+            "pyscraper.webfile.mark_cookie_attributes",
+            side_effect=RuntimeError("cookie marking failed"),
+        )
+        wf = WebFile("https://example.com/file", session=mock_session)
+        with pytest.raises(RuntimeError, match="cookie marking failed"):
+            wf.open()
+        response.close.assert_called_once()
+        assert wf.response is None
+
+    def test_seek_server_ignoring_range_raises(self, mock_session, mock_http_response):
+        first = mock_http_response(
+            200,
+            b"x" * 1024,
+            {"Accept-Ranges": "bytes", "Content-Length": "1024"},
+            "https://example.com/file",
+        )
+        ignored = mock_http_response(
+            200,
+            b"x" * 1024,
+            {"Accept-Ranges": "bytes", "Content-Length": "1024"},
+            "https://example.com/file",
+        )
+        mock_session.get.side_effect = [first, ignored]
+        wf = WebFile("https://example.com/file", session=mock_session)
+        wf.open()
+        with pytest.raises(WebFileSeekError, match="ignored Range"):
+            wf.seek(512)
+        ignored.close.assert_called_once()
+        assert wf.response is None
+        assert wf._seek_range is None
+        wf.close()
+
+    def test_seek_positive_offset_on_encoded_response_raises(
+        self, mock_session, mock_http_response
+    ):
+        encoded = mock_http_response(
+            200,
+            b"compressed data",
+            {
+                "Accept-Ranges": "bytes",
+                "Content-Length": "15",
+                "Content-Encoding": "gzip",
+            },
+            "https://example.com/file",
+        )
+        mock_session.get.return_value = encoded
+        wf = WebFile("https://example.com/file", session=mock_session)
+        wf.open()
+        with pytest.raises(WebFileSeekError, match="compressed response"):
+            wf.seek(5)
+        assert mock_session.get.call_count == 1
+        assert wf.response is encoded
+        wf.close()
+
+    def test_seek_rejects_encoded_range_response(self, mock_session, mock_http_response):
+        first = mock_http_response(
+            200,
+            b"x" * 1024,
+            {"Accept-Ranges": "bytes", "Content-Length": "1024"},
+            "https://example.com/file",
+        )
+        encoded_range = mock_http_response(
+            206,
+            b"compressed",
+            {
+                "Accept-Ranges": "bytes",
+                "Content-Range": "bytes 512-1023/1024",
+                "Content-Length": "10",
+                "Content-Encoding": "gzip",
+            },
+            "https://example.com/file",
+        )
+        mock_session.get.side_effect = [first, encoded_range]
+        wf = WebFile("https://example.com/file", session=mock_session)
+        wf.open()
+        with pytest.raises(WebFileSeekError, match="compressed response"):
+            wf.seek(512)
+        encoded_range.close.assert_called_once()
+        assert wf.response is None
+        assert wf._seek_range is None
+        wf.close()
+
+    def test_seek_mismatched_content_range_raises(self, mock_session, mock_http_response):
+        first = mock_http_response(
+            200,
+            b"x" * 1024,
+            {"Accept-Ranges": "bytes", "Content-Length": "1024"},
+            "https://example.com/file",
+        )
+        wrong = mock_http_response(
+            206,
+            b"x" * 512,
+            {
+                "Accept-Ranges": "bytes",
+                "Content-Range": "bytes 0-511/1024",
+                "Content-Length": "512",
+            },
+            "https://example.com/file",
+        )
+        mock_session.get.side_effect = [first, wrong]
+        wf = WebFile("https://example.com/file", session=mock_session)
+        wf.open()
+        with pytest.raises(WebFileSeekError, match="unexpected Content-Range"):
+            wf.seek(512)
+        wrong.close.assert_called_once()
+        assert wf.response is None
         wf.close()
 
     def test_open_twice_closes_previous_response(self, mock_session, mock_http_response):
@@ -656,6 +794,290 @@ class TestWebFile:
         wf.unlink(temp_file=temp_file)
 
         assert temp_file.exists() is False
+
+    def test_download_uses_content_disposition_name(
+        self, tmp_path, mock_session, mock_http_response
+    ):
+        mock_session.get.return_value = mock_http_response(
+            200,
+            b"payload",
+            {"Content-Length": "7", "Content-Disposition": 'attachment; filename="real.mp4"'},
+            "https://example.com/fallback.bin",
+        )
+        wf = WebFile(
+            "https://example.com/fallback.bin",
+            directory=tmp_path,
+            session=mock_session,
+        )
+
+        result = wf.download()
+
+        assert result == tmp_path / "real.mp4"
+        assert result.read_bytes() == b"payload"
+        assert wf.file_path == result
+        wf.unlink()
+        assert not result.exists()
+
+    def test_download_resolved_name_survives_exists_and_unlink(
+        self, tmp_path, mock_session, mock_http_response
+    ):
+        def response():
+            return mock_http_response(
+                200,
+                b"payload",
+                {
+                    "Content-Length": "7",
+                    "Content-Disposition": 'attachment; filename="real.mp4"',
+                },
+                "https://example.com/fallback.bin",
+            )
+
+        mock_session.get.side_effect = [response(), response()]
+        wf = WebFile(
+            "https://example.com/fallback.bin",
+            directory=tmp_path,
+            session=mock_session,
+        )
+
+        result = wf.download()
+        assert result == tmp_path / "real.mp4"
+        assert wf.exists() is True
+        assert wf.file_path == result
+        wf.unlink()
+        assert not result.exists()
+
+    def test_download_uses_content_type_extension_name(
+        self, tmp_path, mock_session, mock_http_response
+    ):
+        mock_session.get.return_value = mock_http_response(
+            200,
+            b"payload",
+            {"Content-Length": "7", "Content-Type": "image/png"},
+            "https://example.com/image",
+        )
+        wf = WebFile(
+            "https://example.com/image",
+            directory=tmp_path,
+            session=mock_session,
+        )
+
+        result = wf.download()
+
+        assert result == tmp_path / "image.png"
+        assert result.read_bytes() == b"payload"
+        assert wf.file_path == result
+        wf.unlink()
+        assert not result.exists()
+
+    def test_download_reuses_complete_part_file(self, tmp_path, mock_session, mock_http_response):
+        mock_session.get.return_value = mock_http_response(
+            200,
+            b"should not be read",
+            {"Content-Length": "5", "Accept-Ranges": "bytes"},
+            "https://example.com/file.bin",
+        )
+        wf = WebFile(
+            "https://example.com/file.bin",
+            file_name="file.bin",
+            directory=tmp_path,
+            session=mock_session,
+        )
+        wf.temp_file.write_bytes(b"12345")
+        progress = []
+
+        result = wf.download(
+            progress_callback=lambda current, total: progress.append((current, total))
+        )
+
+        assert result.read_bytes() == b"12345"
+        assert not wf.temp_file.exists()
+        assert progress == [(5, 5)]
+
+    def test_download_content_encoding_ignores_part_and_range(
+        self, tmp_path, mock_session, mock_http_response
+    ):
+        mock_session.get.return_value = mock_http_response(
+            200,
+            b"decoded",
+            {
+                "Content-Encoding": "gzip",
+                "Content-Length": "5",
+                "Accept-Ranges": "bytes",
+            },
+            "https://example.com/file.bin",
+        )
+        wf = WebFile(
+            "https://example.com/file.bin",
+            file_name="file.bin",
+            directory=tmp_path,
+            session=mock_session,
+        )
+        wf.temp_file.write_bytes(b"stale")
+
+        result = wf.download()
+
+        assert result.read_bytes() == b"decoded"
+        assert mock_session.get.call_count == 1
+        assert "headers" not in mock_session.get.call_args.kwargs
+
+    def test_download_identity_encoding_allows_complete_part_reuse(
+        self, tmp_path, mock_session, mock_http_response
+    ):
+        mock_session.get.return_value = mock_http_response(
+            200,
+            b"should not be read",
+            {
+                "Content-Encoding": "identity",
+                "Content-Length": "5",
+                "Accept-Ranges": "bytes",
+            },
+            "https://example.com/file.bin",
+        )
+        wf = WebFile(
+            "https://example.com/file.bin",
+            file_name="file.bin",
+            directory=tmp_path,
+            session=mock_session,
+        )
+        wf.temp_file.write_bytes(b"12345")
+        progress = []
+
+        result = wf.download(
+            progress_callback=lambda current, total: progress.append((current, total))
+        )
+
+        assert result.read_bytes() == b"12345"
+        assert progress == [(5, 5)]
+
+    def test_new_response_content_type_is_not_masked_by_retained_name(
+        self, tmp_path, mock_session, mock_http_response
+    ):
+        png = mock_http_response(
+            200,
+            b"payload",
+            {"Content-Length": "7", "Content-Type": "image/png"},
+            "https://example.com/image",
+        )
+        jpeg = mock_http_response(
+            200,
+            b"payload",
+            {"Content-Length": "7", "Content-Type": "image/jpeg"},
+            "https://example.com/image",
+        )
+        mock_session.get.side_effect = [png, jpeg]
+        wf = WebFile(
+            "https://example.com/image",
+            directory=tmp_path,
+            session=mock_session,
+        )
+        assert wf.download() == tmp_path / "image.png"
+
+        wf.open()
+        assert wf.file_path == tmp_path / "image.jpg"
+        wf.close()
+        assert wf.file_path == tmp_path / "image.png"
+
+    def test_download_resume_restarts_on_http_416(
+        self, tmp_path, mock_session, mock_http_response
+    ):
+        def full_response():
+            return mock_http_response(
+                200,
+                b"x" * 1024,
+                {
+                    "Accept-Ranges": "bytes",
+                    "Content-Length": "1024",
+                    "Content-Disposition": 'attachment; filename="real.mp4"',
+                },
+                "https://example.com/fallback.bin",
+            )
+
+        unsatisfiable = mock_http_response(
+            416,
+            b"",
+            {},
+            "https://example.com/fallback.bin",
+        )
+        mock_session.get.side_effect = [full_response(), unsatisfiable, full_response()]
+        wf = WebFile(
+            "https://example.com/fallback.bin",
+            directory=tmp_path,
+            session=mock_session,
+        )
+        (tmp_path / "real.mp4.part").write_bytes(b"x" * 128)
+
+        result = wf.download()
+
+        assert result == tmp_path / "real.mp4"
+        assert result.read_bytes() == b"x" * 1024
+        assert mock_session.get.call_count == 3
+        assert wf.file_path == result
+        assert not (tmp_path / "real.mp4.part").exists()
+
+    def test_download_rejects_partial_encoded_response(
+        self, tmp_path, mock_session, mock_http_response
+    ):
+        mock_session.get.return_value = mock_http_response(
+            206,
+            b"partial",
+            {
+                "Content-Encoding": "gzip",
+                "Content-Range": "bytes 0-6/7",
+                "Content-Length": "7",
+            },
+            "https://example.com/file.bin",
+        )
+        wf = WebFile(
+            "https://example.com/file.bin",
+            file_name="file.bin",
+            directory=tmp_path,
+            session=mock_session,
+        )
+        with pytest.raises(WebFileError, match="Content-Encoding"):
+            wf.download()
+        assert not (tmp_path / "file.bin").exists()
+
+    def test_download_existing_explicit_name_skips_request(self, tmp_path, mock_session):
+        wf = WebFile(
+            "https://example.com/file.bin",
+            file_name="file.bin",
+            directory=tmp_path,
+            session=mock_session,
+        )
+        existing = tmp_path / "file.bin"
+        existing.write_bytes(b"already here")
+
+        result = wf.download()
+
+        assert result == existing
+        assert result.read_bytes() == b"already here"
+        mock_session.get.assert_not_called()
+
+    def test_download_resume_restarts_when_server_ignores_range(
+        self, tmp_path, mock_session, mock_http_response
+    ):
+        def full_response():
+            return mock_http_response(
+                200,
+                b"x" * 1024,
+                {"Accept-Ranges": "bytes", "Content-Length": "1024"},
+                "https://example.com/file.bin",
+            )
+
+        mock_session.get.side_effect = [full_response(), full_response(), full_response()]
+        wf = WebFile(
+            "https://example.com/file.bin",
+            file_name="file.bin",
+            directory=tmp_path,
+            session=mock_session,
+        )
+        wf.temp_file.write_bytes(b"x" * 128)
+
+        result = wf.download()
+
+        assert result.read_bytes() == b"x" * 1024
+        assert mock_session.get.call_count == 3
+        assert not wf.temp_file.exists()
 
     @pytest.mark.parametrize(
         "override", [pytest.param(False, id="default"), pytest.param(True, id="override")]

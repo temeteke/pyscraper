@@ -230,6 +230,33 @@ class TestWebPageRequests(MixinTestWebPage, MixinTestWebPageOpenClose):
         with web_page_class(url) as wp:
             yield wp
 
+    def test_open_twice_closes_previous_response(self, mocker, mock_http_response):
+        first = mock_http_response(200, b"<html></html>", url="https://example.com/")
+        second = mock_http_response(200, b"<html></html>", url="https://example.com/")
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.side_effect = [first, second]
+        page = WebPageRequests("https://example.com/", session=session)
+        page.open()
+        page.open()
+        first.close.assert_called_once()
+        assert page.response is second
+        page.close()
+
+    def test_open_response_failure_closes_response(self, mocker, mock_http_response):
+        response = mock_http_response(200, b"<html></html>", url="https://example.com/")
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.return_value = response
+        page = WebPageRequests("https://example.com/", session=session)
+        mocker.patch.object(page, "_after_response", side_effect=RuntimeError("boom"))
+        with pytest.raises(RuntimeError, match="boom"):
+            page.open()
+        response.close.assert_called_once()
+        assert page.response is None
+
     def test_encoding_01(self, web_page_instance):
         assert web_page_instance.encoding == "utf-8"
 
@@ -1003,6 +1030,31 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
         assert [f.name for f in files] == ["sel_dump.html"]
         assert files[0].exists()
 
+    def test_open_twice_closes_previous_driver(self, mocker):
+        page = WebPageSeleniumFirefox("https://example.com/")
+        first = mocker.Mock()
+        second = mocker.Mock()
+        page._create_driver = mocker.Mock(side_effect=[first, second])
+        page.open()
+        page.open()
+        first.quit.assert_called_once()
+        assert page.driver is second
+        page.close()
+
+    def test_open_closing_previous_driver_error_translates(self, mocker):
+        from selenium.common.exceptions import WebDriverException
+
+        page = WebPageSeleniumFirefox("https://example.com/")
+        old = mocker.Mock()
+        old.quit.side_effect = WebDriverException("close failed")
+        page.driver = old
+        page._create_driver = mocker.Mock()
+        with pytest.raises(WebPageBrowserError) as exc:
+            page.open()
+        assert isinstance(exc.value.__cause__, WebDriverException)
+        assert page.driver is None
+        page._create_driver.assert_not_called()
+
     def test_html_uses_current_document_outer_html(self):
         from unittest.mock import MagicMock
 
@@ -1632,6 +1684,46 @@ class TestWebPageElementInnerText:
         element = lxml.html.fromstring(html)
         wp_element = WebPageElement(element)
         assert "and more" in wp_element.inner_html
+
+    def test_inner_html_escapes_text_nodes(self):
+        import lxml.html
+
+        from pyscraper.webpage import WebPageElement
+        from pyscraper.webpage.base import WebPageParserMixin
+
+        html = "<html><body><div>x &lt; y &amp; z &gt; w <b>a &amp; b</b></div></body></html>"
+        element = lxml.html.fromstring(html).xpath("//div")[0]
+        expected = "x &lt; y &amp; z &gt; w <b>a &amp; b</b>"
+        assert WebPageElement(element).inner_html == expected
+
+        Page = type("Page", (WebPageParserMixin,), {"html": html})
+        page = Page()
+        assert page.get_innerhtml("//div") == [expected]
+
+    @pytest.mark.parametrize(
+        ("method_name", "expected"),
+        [
+            ("get_html", ["<p>ok</p>"]),
+            ("get_innerhtml", ["ok"]),
+            ("xpath", ["ok"]),
+        ],
+    )
+    def test_parser_evaluates_lxml_html_once(self, method_name, expected):
+        from pyscraper.webpage.base import WebPageParserMixin
+
+        class CountingPage(WebPageParserMixin):
+            html = "<html><body><p>ok</p></body></html>"
+            calls = 0
+
+            @property
+            def lxml_html(self):
+                type(self).calls += 1
+                return super().lxml_html
+
+        page = CountingPage()
+        xpath = "//p/text()" if method_name == "xpath" else "//p"
+        assert getattr(page, method_name)(xpath) == expected
+        assert CountingPage.calls == 1
 
     def test_unicode_output_encoding_falls_back_to_utf8(self):
         import lxml.html

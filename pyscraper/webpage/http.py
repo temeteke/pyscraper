@@ -314,12 +314,19 @@ class WebPageHTTPMixin:
                 raise
             raise translated from exc
 
-        logger.debug("Response Headers: " + str(self.response.headers))
-        self._after_response(self.response)
-        self._resolved_encoding_cache = None
+        try:
+            logger.debug("Response Headers: " + str(self.response.headers))
+            self._after_response(self.response)
+            self._resolved_encoding_cache = None
 
-        if encoding := getattr(self, "request_encoding", None):
-            self.response.encoding = encoding
+            if encoding := getattr(self, "request_encoding", None):
+                self.response.encoding = encoding
+        except BaseException:
+            try:
+                self.close_response()
+            except Exception:
+                logger.debug("Failed to close response after open failure", exc_info=True)
+            raise
 
     def close_response(self):
         if self.response is not None:
@@ -330,6 +337,8 @@ class WebPageHTTPMixin:
                 self.response = None
 
     def open(self):
+        if self.response is not None:
+            self.close_response()
         try:
             self.open_session()
             self.open_response()

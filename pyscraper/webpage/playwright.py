@@ -439,6 +439,17 @@ class WebPagePlaywright(WebPage, ABC):
         logger.debug("Getting {}".format(self.request_url))
 
         try:
+            if any(
+                handle is not None
+                for handle in (
+                    self._playwright,
+                    self._browser,
+                    self._context,
+                    self._page,
+                    self._root_page,
+                )
+            ):
+                self._close(harvest=True)
             with self._cookie_lock:
                 self._playwright = sync_playwright().start()
                 self._start_browser()

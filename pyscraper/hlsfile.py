@@ -138,7 +138,44 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
     @url.setter
     def url(self, value):
         self.request_url = value
+        self.position = 0
         self.clear_cache()
+
+    @property
+    def headers(self):
+        return RequestsMixin.headers.fget(self)
+
+    @headers.setter
+    def headers(self, headers):
+        RequestsMixin.headers.fset(self, headers)
+        self.clear_cache()
+
+    @property
+    def directory(self):
+        return WebFileMixin.directory.fget(self)
+
+    @directory.setter
+    def directory(self, directory):
+        WebFileMixin.directory.fset(self, directory)
+        self.__dict__.pop("web_files", None)
+
+    @property
+    def file_stem(self):
+        return WebFileMixin.file_stem.fget(self)
+
+    @file_stem.setter
+    def file_stem(self, file_stem):
+        WebFileMixin.file_stem.fset(self, file_stem)
+        self.__dict__.pop("web_files", None)
+
+    @property
+    def file_name(self):
+        return WebFileMixin.file_name.fget(self)
+
+    @file_name.setter
+    def file_name(self, file_name):
+        WebFileMixin.file_name.fset(self, file_name)
+        self.__dict__.pop("web_files", None)
 
     #: File class used to retrieve playlist documents. Subclasses can replace
     #: this without changing playlist resolution or cookie collection. ``None``
@@ -412,6 +449,13 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         if self._has_encryption:
             raise HlsFileError(f"Cannot {method}() encrypted HLS stream.")
 
+    @staticmethod
+    def _read_to_eof(wf):
+        chunks = []
+        while chunk := wf.read():
+            chunks.append(chunk)
+        return b"".join(chunks)
+
     def read(self, size=None):
         """
         Read the concatenated content of all playlist resources in order.
@@ -428,8 +472,11 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         self._require_unencrypted("read")
         if size == 0:
             return b""
+        if size is not None and size < 0:
+            size = None
         chunks = []
         web_file_position = self.position
+        remaining = size
         for web_file in self.web_files:
             with self._open_resource(web_file) as wf:
                 file_size = wf.size
@@ -442,11 +489,16 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
                 if web_file_position:
                     wf.seek(web_file_position)
                     web_file_position = 0
-                chunk = wf.read(size)
-                chunks.append(chunk)
-                if size is not None:
-                    size -= len(chunk)
-                    if size == 0:
+                if remaining is None:
+                    chunks.append(self._read_to_eof(wf))
+                else:
+                    while remaining > 0:
+                        chunk = wf.read(remaining)
+                        if not chunk:
+                            break
+                        chunks.append(chunk)
+                        remaining -= len(chunk)
+                    if remaining == 0:
                         break
         total_chunk = b"".join(chunks)
         self.position += len(total_chunk)
@@ -465,7 +517,7 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         self._require_unencrypted("read_files")
         for web_file in self.web_files:
             with self._open_resource(web_file) as wf:
-                yield wf.read()
+                yield self._read_to_eof(wf)
 
     def _prepare_download(
         self, directory, file_name, file_stem, file_suffix, temp_file, temp_directory

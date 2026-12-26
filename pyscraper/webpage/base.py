@@ -4,6 +4,7 @@ import re
 from abc import ABC, abstractmethod
 from datetime import datetime
 from functools import lru_cache
+from html import escape as _escape_html
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
@@ -145,7 +146,7 @@ def _serialize_inner_html(element, encoding):
     output_encoding = _lxml_output_encoding(encoding)
     parts = []
     if element.text:
-        parts.append(element.text)
+        parts.append(_escape_html(element.text, quote=False))
     for child in element:
         parts.append(
             lxml.html.tostring(child, encoding=output_encoding).decode(encoding=output_encoding)
@@ -267,16 +268,18 @@ class WebPageParserMixin(ABC):
         return [WebPageElement(element, encoding=self.encoding) for element in self.xpath(xpath)]
 
     def get_html(self, xpath):
-        if self.lxml_html is None:
+        root = self.lxml_html
+        if root is None:
             return []
 
-        return [_serialize_outer_html(x, self.encoding) for x in self.lxml_html.xpath(xpath)]
+        return [_serialize_outer_html(x, self.encoding) for x in root.xpath(xpath)]
 
     def get_innerhtml(self, xpath):
-        if self.lxml_html is None:
+        root = self.lxml_html
+        if root is None:
             return []
 
-        return [_serialize_inner_html(x, self.encoding) for x in self.lxml_html.xpath(xpath)]
+        return [_serialize_inner_html(x, self.encoding) for x in root.xpath(xpath)]
 
     @retry(WebPageNoSuchElementError, tries=10, delay=1, logger=logger)
     def get_with_retry(self, xpath):
@@ -287,10 +290,11 @@ class WebPageParserMixin(ABC):
             raise WebPageNoSuchElementError
 
     def xpath(self, xpath):
-        if self.lxml_html is None:
+        root = self.lxml_html
+        if root is None:
             return []
 
-        return self.lxml_html.xpath(xpath)
+        return root.xpath(xpath)
 
     def dump(self, file_stem=None):
         """Write HTML to disk and return ``[html_path]``."""

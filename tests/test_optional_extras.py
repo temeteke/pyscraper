@@ -143,6 +143,16 @@ def test_playwright_pin_and_dockerfile_extras_are_in_sync():
         assert ".[selenium,playwright,curl-cffi,hls]" in (ROOT / name).read_text(), name
 
 
+def test_app_and_standalone_images_install_curl():
+    import re
+
+    for name in ("Dockerfile", "Dockerfile.standalone"):
+        text = (ROOT / name).read_text()
+        install_blocks = re.findall(r"apt-get install(?:[^\n]*\\\n)*[^\n]*", text)
+        assert install_blocks, name
+        assert any(re.search(r"\bcurl\b", block) for block in install_blocks), name
+
+
 def test_missing_selenium_reports_extra_hint():
     _run(
         _BLOCKER
