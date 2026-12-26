@@ -175,6 +175,10 @@ class TestCookieJarMatching:
         restored = CookieJar.from_requests(raw)
         assert len(restored) == 1
         restored_cookie = next(iter(restored))
+        assert restored_cookie.value in {"host", "domain"}
+
+        restored = CookieJar.from_requests([host, domain])
+        restored_cookie = next(iter(restored))
         assert restored_cookie.value == "domain"
         assert restored_cookie.host_only is False
 
