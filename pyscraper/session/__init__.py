@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import importlib
 import warnings
-from importlib.util import find_spec
 
 from .cookies import (
     SessionCookieMixin,
@@ -39,7 +38,6 @@ _DEPRECATED_EXPORTS = {
 }
 
 __all__ = [
-    "PyscraperRequestsSession",
     "SessionCookieMixin",
     "adopt_cookie_policy",
     "adopt_exception_translator",
@@ -48,13 +46,6 @@ __all__ = [
     "read_session_cookie_jar",
     "transform_session_cookie_jar",
 ]
-
-try:
-    _curl_cffi_available = find_spec("curl_cffi") is not None
-except (ImportError, AttributeError, ValueError):
-    _curl_cffi_available = False
-if _curl_cffi_available:
-    __all__.append("PyscraperCurlCffiSession")
 
 
 def __getattr__(name):

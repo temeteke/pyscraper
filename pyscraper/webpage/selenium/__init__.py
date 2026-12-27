@@ -1,12 +1,14 @@
 """Selenium backend with browser-specific variant submodules.
 
 Each variant submodule exposes its canonical class as ``WebPage``. The
-``WebPageSelenium*`` names re-exported here preserve the legacy module API.
+``WebPageSelenium*`` names remain deprecated compatibility aliases.
 """
 
+import importlib
+
+from pyscraper._deprecation import warn_deprecated
+
 from . import base as _base
-from .chrome import WebPage as WebPageSeleniumChrome
-from .firefox import WebPage as WebPageSeleniumFirefox
 
 _HTML_SERIALIZE_SCRIPT = _base._HTML_SERIALIZE_SCRIPT
 _RESERVED_CAPABILITY_KEYS = _base._RESERVED_CAPABILITY_KEYS
@@ -20,7 +22,6 @@ _wrap_webdriver_errors = _base._wrap_webdriver_errors
 SeleniumWebPage = _base.SeleniumWebPage
 SeleniumWebPageElement = _base.SeleniumWebPageElement
 WebDriverWait = _base.WebDriverWait
-WebPageSelenium = SeleniumWebPage
 logger = _base.logger
 webdriver = _base.webdriver
 
@@ -28,9 +29,35 @@ __all__ = [
     "SeleniumWebPage",
     "SeleniumWebPageElement",
     "WebDriverWait",
-    "WebPageSelenium",
-    "WebPageSeleniumChrome",
-    "WebPageSeleniumFirefox",
     "logger",
     "webdriver",
 ]
+
+_DEPRECATED_EXPORTS = {
+    "WebPageSelenium": (
+        ".base",
+        "SeleniumWebPage",
+        "pyscraper.webpage.selenium.base.SeleniumWebPage",
+    ),
+    "WebPageSeleniumChrome": (
+        ".chrome",
+        "WebPage",
+        "pyscraper.webpage.selenium.chrome.WebPage",
+    ),
+    "WebPageSeleniumFirefox": (
+        ".firefox",
+        "WebPage",
+        "pyscraper.webpage.selenium.firefox.WebPage",
+    ),
+}
+
+
+def __getattr__(name):
+    target = _DEPRECATED_EXPORTS.get(name)
+    if target is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module_name, attr_name, replacement = target
+    module = importlib.import_module(module_name, __name__)
+    value = getattr(module, attr_name)
+    warn_deprecated(f"{__name__}.{name}", replacement)
+    return value

@@ -39,7 +39,8 @@ def test_core_and_http_work_without_optional_extras():
         + """
 sys.meta_path.insert(0, _Block(["selenium", "playwright", "curl_cffi", "m3u8", "ffmpy"]))
 import pyscraper
-from pyscraper import Cookie, CookieJar, WebFile, WebPageRequests
+from pyscraper import Cookie, CookieJar, WebFile
+from pyscraper.webpage.requests import WebPage
 
 assert "selenium" not in sys.modules
 assert "playwright" not in sys.modules
@@ -56,14 +57,14 @@ assert "HlsFileError" not in pyscraper.__all__
 
 namespace = {}
 exec("from pyscraper import *", namespace)
-assert namespace["WebPageRequests"] is WebPageRequests
+assert "WebPageRequests" not in namespace
 assert "WebPageSeleniumChrome" not in namespace
 assert "WebPagePlaywrightChromium" not in namespace
 assert "WebPageCurlCffi" not in namespace
 assert "HlsFile" not in namespace
 assert "HlsFileError" not in namespace
 
-page = WebPageRequests("https://example.com/")
+page = WebPage("https://example.com/")
 assert page.cookies.get_dict() == {}
 assert WebFile("https://example.com/file").cookies.get_dict() == {}
 assert Cookie("a", "1", domain="example.com")
@@ -283,7 +284,7 @@ import pyscraper
 from pyscraper import WebPageCurlCffi
 
 assert pyscraper.WebPageCurlCffi is WebPageCurlCffi
-assert "WebPageCurlCffi" in pyscraper.__all__
+assert "WebPageCurlCffi" not in pyscraper.__all__
 """
     )
 

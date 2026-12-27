@@ -53,7 +53,7 @@ def _host_matches(domain: str, host: str | None, host_only: bool) -> bool:
     return normalized_host == domain or normalized_host.endswith("." + domain)
 
 
-def _is_http_domain_cookie(cookie: HttpCookie) -> bool:
+def is_http_domain_cookie(cookie: HttpCookie) -> bool:
     """Return whether a stdlib/requests cookie is domain-scoped."""
     return bool(
         getattr(cookie, "domain_specified", False)
@@ -87,12 +87,12 @@ class HostOnlyCookiePolicy(DefaultCookiePolicy):
         host = self._request_host(request)
         if not host:
             return False
-        host_only = not _is_http_domain_cookie(cookie)
+        host_only = not is_http_domain_cookie(cookie)
         normalized_domain = normalize_host(domain.lstrip("."))
         return _host_matches(normalized_domain, host, host_only)
 
 
-def _normalize_same_site(value: Any) -> SameSite | None:
+def normalize_same_site(value: Any) -> SameSite | None:
     if value is None:
         return None
     normalized = str(value).strip().lower()
@@ -165,7 +165,7 @@ class Cookie:
         object.__setattr__(self, "path", _normalize_path(self.path))
         object.__setattr__(self, "secure", bool(self.secure))
         object.__setattr__(self, "http_only", bool(self.http_only))
-        object.__setattr__(self, "same_site", _normalize_same_site(self.same_site))
+        object.__setattr__(self, "same_site", normalize_same_site(self.same_site))
         object.__setattr__(self, "expires", _normalize_expires(self.expires))
         object.__setattr__(self, "host_only", host_only)
 
@@ -206,7 +206,7 @@ def _cookie_from_http_cookie(
         else:
             raise ValueError("Cookie domain is required")
     else:
-        host_only = not _is_http_domain_cookie(cookie)
+        host_only = not is_http_domain_cookie(cookie)
         domain = raw_domain
     expires = cookie.expires
     if zero_expiry_is_session and expires == 0:

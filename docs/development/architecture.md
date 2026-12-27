@@ -27,22 +27,34 @@ pyscraper/
     curl_cffi.py           Optional owned curl_cffi session subclass
   requests.py              Deprecated compatibility shim for session.requests
   sessions.py              Deprecated compatibility shim for session
-  webfile.py               File downloads (range, progress, file I/O)
-  hlsfile.py               HLS playlists, segments, FFmpeg merging (optional hls extra)
+  webfile/
+    __init__.py            Public WebFile exports and compatibility re-exports
+    errors.py              WebFile* exception hierarchy
+    base.py                FileIOBase, WebFileMixin, MyTqdm
+    naming.py              Content-Disposition and filename resolution helpers
+    range.py               Content-Range / Content-Length / encoding helpers
+    core.py                WebFile
+  hlsfile/
+    __init__.py            Public HlsFile exports and compatibility re-exports (hls extra)
+    _deps.py               Optional ffmpy/m3u8 import guards
+    errors.py              HlsFileError
+    paths.py               Temporary directory and URL path helpers
+    core.py                HlsFile
   webpage/
     __init__.py            WebPage base API re-exports
     base.py                Abstract WebPage base, parser mixin, element class
     http.py                Shared HTTP page lifecycle mixin and reachability
+    helpers.py             Generic URL, proxy, dump, and scroll helpers
     requests.py            requests-based backend (WebPage; legacy alias WebPageRequests)
     curl.py                curl subprocess backend (WebPage; legacy alias WebPageCurl)
     curl_cffi.py           Optional curl_cffi backend (guarded import; WebPage; legacy alias WebPageCurlCffi)
     selenium/
-      __init__.py          Legacy Selenium export aliases
+      __init__.py          Selenium package exports and deprecated legacy aliases
       base.py              Shared Selenium helpers, element, SeleniumWebPage base
       firefox.py           Selenium Firefox variant (WebPage)
       chrome.py            Selenium Chrome variant (WebPage)
     playwright/
-      __init__.py          Legacy Playwright export aliases
+      __init__.py          Playwright package exports and deprecated legacy aliases
       base.py              Shared Playwright helpers, element, PlaywrightWebPage base, CaptureSession
       chromium.py          Playwright Chromium variant (WebPage)
       firefox.py           Playwright Firefox variant (WebPage)
@@ -51,19 +63,46 @@ pyscraper/
     __init__.py            Cookie public API exports
     model.py               Canonical model and stdlib conversion
     http_headers.py        Set-Cookie parsing and cookie attribute marking
+    store.py               CookieStore, apply_cookie_jar, and jar/lock helpers
+    session_store.py       Compatibility re-exports for cookie store helpers
+    legacy_containers.py   Legacy structural cookie container adapters
     selenium.py            Selenium cookie conversion
     playwright.py          Playwright cookie conversion
-    session_store.py       Legacy storage helpers, CookieStore, apply_cookie_jar
     requests_adapter.py    requests jar and prepared-request host-only policy
 ```
+
+### Public API and compatibility layers
+
+Public imports are the names documented in the
+[specifications](../spec/README.md) and exported by public package
+namespaces: `pyscraper`, `pyscraper.cookies`, `pyscraper.session`,
+`pyscraper.webpage` (base API and canonical backend modules), `pyscraper.webfile`,
+and `pyscraper.hlsfile`. Internal submodules such as
+`pyscraper.cookies.store`, `pyscraper.cookies.legacy_containers`,
+`pyscraper.webpage.helpers`, and the `base`/`core` modules under backend
+packages are implementation details without an import-compatibility guarantee.
+
+Deprecated compatibility layers are retained temporarily and emit
+`DeprecationWarning` when accessed from their legacy namespace:
+
+- old backend class names and their package/top-level exports (`WebPage*`)
+- `PyscraperRequestsSession` / `PyscraperCurlCffiSession` and the
+  `pyscraper.requests` / `pyscraper.sessions` shims
+- package-level helper re-exports in `pyscraper.webfile`, `pyscraper.hlsfile`,
+  `pyscraper.webpage.base`, and `pyscraper.webpage`
+- the `pyscraper.cookies.session_store` compatibility module
+
+Deprecated names are excluded from public `__all__` / star-import surfaces
+and will be removed in a future major release. New code should use the
+canonical names documented in the specifications.
 
 ### Implementation entry points
 
 - Public API: [`pyscraper/__init__.py`](../../pyscraper/__init__.py)
 - Shared sessions and file handling:
   [`pyscraper/session/`](../../pyscraper/session),
-  [`pyscraper/webfile.py`](../../pyscraper/webfile.py),
-  [`pyscraper/hlsfile.py`](../../pyscraper/hlsfile.py)
+  [`pyscraper/webfile/`](../../pyscraper/webfile),
+  [`pyscraper/hlsfile/`](../../pyscraper/hlsfile)
 - Services: [`servers/playwright_hub.py`](../../servers/playwright_hub.py),
   [`servers/playwright_node.py`](../../servers/playwright_node.py),
   [`servers/playwright_session_manager.py`](../../servers/playwright_session_manager.py),
@@ -101,8 +140,9 @@ pyscraper/
   request headers, and default User-Agent handling. Canonical cookie and
   bound-session state is owned by `SessionCookieState` and accessed through
   lifecycle methods. `RequestsMixin` subclasses the lifecycle mixin to supply a
-  requests session factory. `WebPageRequests`, `WebFile`, and `HlsFile` use
-  `RequestsMixin`; `WebPageCurlCffi` uses `HTTPSessionLifecycleMixin` directly.
+  requests session factory. The requests backend, `WebFile`, and `HlsFile` use
+  `RequestsMixin`; the curl_cffi backend uses `HTTPSessionLifecycleMixin`
+  directly.
   The full contract is in [Sessions](../spec/sessions.md).
 - `WebFile` (`WebFileMixin`, `RequestsMixin`, `FileIOBase`) handles downloads
   with range requests, progress callbacks, and seek support.

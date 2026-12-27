@@ -23,6 +23,8 @@ from pyscraper.webpage.base import (
     WebPageElement,
     WebPageError,
     WebPageTimeoutError,
+)
+from pyscraper.webpage.helpers import (
     _get_env_anycase,
     configure_no_proxy_for_remote,
     dump_with_scroll_screenshots,

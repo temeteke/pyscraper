@@ -7,13 +7,14 @@ import requests
 from requests.adapters import BaseAdapter
 from requests.cookies import MockRequest, RequestsCookieJar, create_cookie
 
-from pyscraper import Cookie, CookieJar, WebFile, WebFileConnectionError, WebPageRequests
+from pyscraper import Cookie, CookieJar, WebFile, WebFileConnectionError
 from pyscraper.cookies import CookieJar as PublicCookieJar
 from pyscraper.cookies import (
     coerce_cookie_jar,
     mark_cookie_attributes,
     parse_response_cookies,
 )
+from pyscraper.webpage.requests import WebPage as WebPageRequests
 
 
 def _cookie(name, value="v", **kwargs):
@@ -1943,3 +1944,29 @@ class TestCurlCffiCookiesConversion:
             True,
         )
         assert wrapper.mapping_calls == 0
+
+
+def test_cookie_store_modules_are_documented_and_compatible():
+    import importlib
+    import sys
+    from pathlib import Path
+
+    import pyscraper.cookies
+    from pyscraper.cookies import legacy_containers, store
+
+    sys.modules.pop("pyscraper.cookies.session_store", None)
+    with pytest.warns(DeprecationWarning, match="session_store is deprecated"):
+        session_store = importlib.import_module("pyscraper.cookies.session_store")
+
+    assert session_store.CookieStore is store.CookieStore
+    assert session_store.apply_cookie_jar is store.apply_cookie_jar
+    assert session_store._read_session_cookie_jar is legacy_containers.read_legacy_cookie_jar
+    assert (
+        session_store._transform_session_cookie_jar
+        is legacy_containers.transform_legacy_cookie_jar
+    )
+
+    architecture = Path("docs/development/architecture.md").read_text()
+    package_dir = Path(pyscraper.cookies.__file__).parent
+    for module in package_dir.glob("*.py"):
+        assert module.name in architecture

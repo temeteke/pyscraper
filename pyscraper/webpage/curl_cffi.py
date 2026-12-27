@@ -1,5 +1,6 @@
 import logging
 
+from pyscraper._deprecation import warn_deprecated
 from pyscraper.cookies.http_headers import sync_response_cookies
 from pyscraper.errors import ExceptionTranslator
 from pyscraper.session.curl_cffi import Session as CurlCffiSession
@@ -108,4 +109,13 @@ class WebPage(WebPageHTTPMixin, HTTPSessionLifecycleMixin, BaseWebPage):
         self._refresh_cookie_jar()
 
 
-WebPageCurlCffi = WebPage
+def __getattr__(name):
+    if name == "WebPageCurlCffi":
+        warn_deprecated(
+            "pyscraper.webpage.curl_cffi.WebPageCurlCffi", "pyscraper.webpage.curl_cffi.WebPage"
+        )
+        return WebPage
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+__all__ = ["WebPage"]

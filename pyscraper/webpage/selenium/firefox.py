@@ -1,6 +1,6 @@
 import os
 
-from pyscraper.webpage.base import configure_no_proxy_for_remote
+from pyscraper.webpage.helpers import configure_no_proxy_for_remote
 from pyscraper.webpage.selenium.base import SeleniumWebPage, webdriver
 
 

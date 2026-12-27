@@ -1,5 +1,6 @@
 import requests
 
+from pyscraper._deprecation import warn_deprecated
 from pyscraper.cookies.http_headers import mark_cookie_attributes
 from pyscraper.session.requests import RequestsMixin
 from pyscraper.webpage.base import (
@@ -27,4 +28,13 @@ class WebPage(WebPageHTTPMixin, RequestsMixin, BaseWebPage):
         mark_cookie_attributes(response, self.session.cookies)
 
 
-WebPageRequests = WebPage
+def __getattr__(name):
+    if name == "WebPageRequests":
+        warn_deprecated(
+            "pyscraper.webpage.requests.WebPageRequests", "pyscraper.webpage.requests.WebPage"
+        )
+        return WebPage
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+__all__ = ["WebPage"]

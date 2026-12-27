@@ -25,10 +25,10 @@ from .cookies import (
 from .cookies import (
     sync_response_cookies as sync_response_cookies,
 )
-from .cookies.session_store import (
+from .cookies.store import (
     UnsupportedCookieSessionError as UnsupportedCookieSessionError,
 )
-from .cookies.session_store import (
+from .cookies.store import (
     apply_cookie_jar as apply_cookie_jar,
 )
 from .errors import ExceptionTranslator as ExceptionTranslator
@@ -67,8 +67,6 @@ from .webpage import WebPageError as WebPageError
 from .webpage import WebPageNoSuchElementError as WebPageNoSuchElementError
 from .webpage import WebPageStaleElementReferenceError as WebPageStaleElementReferenceError
 from .webpage import WebPageTimeoutError as WebPageTimeoutError
-from .webpage.curl import WebPageCurl as WebPageCurl
-from .webpage.requests import WebPageRequests as WebPageRequests
 
 _DEPRECATED_EXPORTS = {
     "PyscraperRequestsSession": (
@@ -81,6 +79,51 @@ _DEPRECATED_EXPORTS = {
         "Session",
         "PyscraperCurlCffiSession is deprecated; use pyscraper.session.curl_cffi.Session instead",
     ),
+    "WebPageRequests": (
+        ".webpage.requests",
+        "WebPage",
+        "WebPageRequests is deprecated; use pyscraper.webpage.requests.WebPage instead",
+    ),
+    "WebPageCurl": (
+        ".webpage.curl",
+        "WebPage",
+        "WebPageCurl is deprecated; use pyscraper.webpage.curl.WebPage instead",
+    ),
+    "WebPageCurlCffi": (
+        ".webpage.curl_cffi",
+        "WebPage",
+        "WebPageCurlCffi is deprecated; use pyscraper.webpage.curl_cffi.WebPage instead",
+    ),
+    "WebPageSeleniumChrome": (
+        ".webpage.selenium.chrome",
+        "WebPage",
+        "WebPageSeleniumChrome is deprecated; use "
+        "pyscraper.webpage.selenium.chrome.WebPage instead",
+    ),
+    "WebPageSeleniumFirefox": (
+        ".webpage.selenium.firefox",
+        "WebPage",
+        "WebPageSeleniumFirefox is deprecated; use "
+        "pyscraper.webpage.selenium.firefox.WebPage instead",
+    ),
+    "WebPagePlaywrightChromium": (
+        ".webpage.playwright.chromium",
+        "WebPage",
+        "WebPagePlaywrightChromium is deprecated; use "
+        "pyscraper.webpage.playwright.chromium.WebPage instead",
+    ),
+    "WebPagePlaywrightFirefox": (
+        ".webpage.playwright.firefox",
+        "WebPage",
+        "WebPagePlaywrightFirefox is deprecated; use "
+        "pyscraper.webpage.playwright.firefox.WebPage instead",
+    ),
+    "WebPagePlaywrightWebKit": (
+        ".webpage.playwright.webkit",
+        "WebPage",
+        "WebPagePlaywrightWebKit is deprecated; use "
+        "pyscraper.webpage.playwright.webkit.WebPage instead",
+    ),
 }
 
 _LAZY_EXPORTS = {
@@ -88,12 +131,6 @@ _LAZY_EXPORTS = {
     "HlsFile": (".hlsfile", "HlsFile"),
     "HlsFileError": (".hlsfile", "HlsFileError"),
     "RequestEntry": (".webpage.playwright", "RequestEntry"),
-    "WebPageCurlCffi": (".webpage.curl_cffi", "WebPageCurlCffi"),
-    "WebPagePlaywrightChromium": (".webpage.playwright", "WebPagePlaywrightChromium"),
-    "WebPagePlaywrightFirefox": (".webpage.playwright", "WebPagePlaywrightFirefox"),
-    "WebPagePlaywrightWebKit": (".webpage.playwright", "WebPagePlaywrightWebKit"),
-    "WebPageSeleniumChrome": (".webpage.selenium", "WebPageSeleniumChrome"),
-    "WebPageSeleniumFirefox": (".webpage.selenium", "WebPageSeleniumFirefox"),
 }
 
 
@@ -137,14 +174,11 @@ _CORE_EXPORTS = [
     "transform_session_cookie_jar",
     "mark_cookie_attributes",
     "parse_response_cookies",
-    "PyscraperRequestsSession",
     "SessionCookieMixin",
     "adopt_cookie_policy",
     "sync_response_cookies",
     "create_requests_session",
     "create_curl_cffi_session",
-    "WebPageRequests",
-    "WebPageCurl",
     "WebPageError",
     "WebPageTimeoutError",
     "WebPageNoSuchElementError",
@@ -164,19 +198,11 @@ _CORE_EXPORTS = [
 ]
 
 _OPTIONAL_EXPORTS = (
-    ("selenium", ("selenium",), ("WebPageSeleniumFirefox", "WebPageSeleniumChrome")),
     (
         "playwright",
         ("playwright",),
-        (
-            "CaptureSession",
-            "RequestEntry",
-            "WebPagePlaywrightChromium",
-            "WebPagePlaywrightFirefox",
-            "WebPagePlaywrightWebKit",
-        ),
+        ("CaptureSession", "RequestEntry"),
     ),
-    ("curl-cffi", ("curl_cffi",), ("PyscraperCurlCffiSession", "WebPageCurlCffi")),
     ("hls", ("m3u8", "ffmpy"), ("HlsFile", "HlsFileError")),
 )
 

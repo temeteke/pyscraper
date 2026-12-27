@@ -256,7 +256,7 @@ def mock_subprocess(request, mocker):
 
     try:
         mocker.patch("ffmpy.FFmpeg", MockFFmpeg)
-        mocker.patch("pyscraper.hlsfile.ffmpy.FFmpeg", MockFFmpeg)
+        mocker.patch("pyscraper.hlsfile.core.ffmpy.FFmpeg", MockFFmpeg)
     except Exception:
         pass
     yield mock_run

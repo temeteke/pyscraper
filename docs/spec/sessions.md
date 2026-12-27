@@ -84,7 +84,8 @@ options are needed. The old `PyscraperRequestsSession` and
 `PyscraperCurlCffiSession` names remain deprecated aliases that return the
 same canonical classes. Accessing them from canonical namespaces emits
 `DeprecationWarning`; importing a legacy shim module emits the module warning,
-and legacy class attributes on those shims add no second warning.
+and legacy class attributes on those shims add no second warning. These
+deprecated names and shims will be removed in a future major release.
 
 `CookieStore` remains the separate explicit hook for custom wrappers that only
 need response-cookie attribute synchronization via

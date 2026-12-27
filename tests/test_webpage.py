@@ -17,14 +17,12 @@ from pyscraper.webpage import (
     WebPageNoSuchElementError,
     WebPageTimeoutError,
 )
-from pyscraper.webpage.curl import WebPageCurl
-from pyscraper.webpage.requests import WebPageRequests
-from pyscraper.webpage.selenium import (
-    SeleniumWebPageElement,
-    WebPageSelenium,
-    WebPageSeleniumChrome,
-    WebPageSeleniumFirefox,
-)
+from pyscraper.webpage.curl import WebPage as WebPageCurl
+from pyscraper.webpage.requests import WebPage as WebPageRequests
+from pyscraper.webpage.selenium import SeleniumWebPageElement
+from pyscraper.webpage.selenium.base import SeleniumWebPage as WebPageSelenium
+from pyscraper.webpage.selenium.chrome import WebPage as WebPageSeleniumChrome
+from pyscraper.webpage.selenium.firefox import WebPage as WebPageSeleniumFirefox
 
 
 def test_selenium_public_names():
@@ -36,12 +34,15 @@ def test_selenium_public_names():
         (firefox, "WebPageSeleniumFirefox"),
         (chrome, "WebPageSeleniumChrome"),
     ):
+        with pytest.warns(DeprecationWarning, match=name):
+            page_class = getattr(webpage_selenium, name)
         assert module.WebPage.__name__ == "WebPage"
-        page_class = getattr(webpage_selenium, name)
         assert page_class is module.WebPage
-        assert getattr(pyscraper, name) is page_class
-        assert name in pyscraper.__all__
-    assert webpage_selenium.WebPageSelenium is webpage_selenium.SeleniumWebPage
+        with pytest.warns(DeprecationWarning, match=name):
+            assert getattr(pyscraper, name) is page_class
+        assert name not in pyscraper.__all__
+    with pytest.warns(DeprecationWarning, match="WebPageSelenium"):
+        assert webpage_selenium.WebPageSelenium is webpage_selenium.SeleniumWebPage
     assert not hasattr(pyscraper, "WebPageChrome")
     assert not hasattr(pyscraper, "WebPageFirefox")
     assert not hasattr(webpage_selenium, "WebPageChrome")
@@ -61,10 +62,12 @@ def test_http_backend_canonical_webpage_and_legacy_aliases():
     assert issubclass(requests.WebPage, BaseWebPage)
     assert issubclass(curl.WebPage, BaseWebPage)
     for module, alias in ((requests, "WebPageRequests"), (curl, "WebPageCurl")):
-        page_class = getattr(module, alias)
+        with pytest.warns(DeprecationWarning, match=alias):
+            page_class = getattr(module, alias)
         assert page_class is module.WebPage
-        assert getattr(pyscraper, alias) is page_class
-        assert alias in pyscraper.__all__
+        with pytest.warns(DeprecationWarning, match=alias):
+            assert getattr(pyscraper, alias) is page_class
+        assert alias not in pyscraper.__all__
 
     spec = Path("docs/spec/webpages.md").read_text()
     assert "pyscraper.webpage.requests.WebPage" in spec
@@ -78,9 +81,12 @@ def test_selenium_variant_submodules_and_documentation():
     from pyscraper.webpage import selenium as webpage_selenium
     from pyscraper.webpage.selenium import base, chrome, firefox
 
-    assert webpage_selenium.WebPageSelenium is base.SeleniumWebPage
-    assert webpage_selenium.WebPageSeleniumChrome is chrome.WebPage
-    assert webpage_selenium.WebPageSeleniumFirefox is firefox.WebPage
+    with pytest.warns(DeprecationWarning, match="WebPageSelenium"):
+        assert webpage_selenium.WebPageSelenium is base.SeleniumWebPage
+    with pytest.warns(DeprecationWarning, match="WebPageSeleniumChrome"):
+        assert webpage_selenium.WebPageSeleniumChrome is chrome.WebPage
+    with pytest.warns(DeprecationWarning, match="WebPageSeleniumFirefox"):
+        assert webpage_selenium.WebPageSeleniumFirefox is firefox.WebPage
     assert issubclass(chrome.WebPage, base.SeleniumWebPage)
     assert issubclass(firefox.WebPage, base.SeleniumWebPage)
     assert chrome.WebPage.__name__ == firefox.WebPage.__name__ == "WebPage"
@@ -724,7 +730,7 @@ class TestWebPageRequests(MixinTestWebPage, MixinTestWebPageOpenClose):
             f.unlink()
 
     def test_dump_html_with_file_stem(self, tmp_path, monkeypatch):
-        from pyscraper.webpage.base import dump_html
+        from pyscraper.webpage.helpers import dump_html
 
         monkeypatch.chdir(tmp_path)
         path = dump_html("<html></html>", file_stem="page_dump")
@@ -1097,7 +1103,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
         )
 
     def test_iter_scroll_positions_handles_missing_height(self):
-        from pyscraper.webpage.base import iter_scroll_positions
+        from pyscraper.webpage.helpers import iter_scroll_positions
 
         assert list(iter_scroll_positions(None, 768)) == []
 

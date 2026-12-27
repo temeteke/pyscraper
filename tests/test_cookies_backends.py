@@ -12,7 +12,7 @@ if find_spec("m3u8") is not None and find_spec("ffmpy") is not None:
 else:
     HlsFile = None
 from pyscraper.cookies import coerce_cookie_jar
-from pyscraper.webpage.selenium import WebPageSeleniumChrome
+from pyscraper.webpage.selenium.chrome import WebPage as WebPageSeleniumChrome
 
 
 def _cookie(name, value="v", **kwargs):
@@ -536,7 +536,7 @@ class TestHlsCookies:
             def read(self, size=None):
                 return content
 
-        mocker.patch("pyscraper.hlsfile.WebFile", PlaylistFake)
+        mocker.patch("pyscraper.hlsfile.core.WebFile", PlaylistFake)
         jar = CookieJar([_cookie("initial", domain="origin.example")])
         hls = HlsFile("https://origin.example/playlist.m3u8", cookies=jar)
         assert hls.m3u8_obj is not None

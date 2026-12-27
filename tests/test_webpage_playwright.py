@@ -16,14 +16,11 @@ from pyscraper.webpage import (
     WebPageBrowserError,
     WebPageError,
 )
-from pyscraper.webpage.playwright import (
-    CaptureSession,
-    PlaywrightWebPageElement,
-    WebPagePlaywright,
-    WebPagePlaywrightChromium,
-    WebPagePlaywrightFirefox,
-    WebPagePlaywrightWebKit,
-)
+from pyscraper.webpage.playwright import CaptureSession, PlaywrightWebPageElement
+from pyscraper.webpage.playwright.base import PlaywrightWebPage as WebPagePlaywright
+from pyscraper.webpage.playwright.chromium import WebPage as WebPagePlaywrightChromium
+from pyscraper.webpage.playwright.firefox import WebPage as WebPagePlaywrightFirefox
+from pyscraper.webpage.playwright.webkit import WebPage as WebPagePlaywrightWebKit
 
 
 def test_playwright_variant_submodules_and_documentation():
@@ -32,10 +29,14 @@ def test_playwright_variant_submodules_and_documentation():
     from pyscraper.webpage import playwright as webpage_playwright
     from pyscraper.webpage.playwright import base, chromium, firefox, webkit
 
-    assert webpage_playwright.WebPagePlaywright is base.PlaywrightWebPage
-    assert webpage_playwright.WebPagePlaywrightChromium is chromium.WebPage
-    assert webpage_playwright.WebPagePlaywrightFirefox is firefox.WebPage
-    assert webpage_playwright.WebPagePlaywrightWebKit is webkit.WebPage
+    with pytest.warns(DeprecationWarning, match="WebPagePlaywright"):
+        assert webpage_playwright.WebPagePlaywright is base.PlaywrightWebPage
+    with pytest.warns(DeprecationWarning, match="WebPagePlaywrightChromium"):
+        assert webpage_playwright.WebPagePlaywrightChromium is chromium.WebPage
+    with pytest.warns(DeprecationWarning, match="WebPagePlaywrightFirefox"):
+        assert webpage_playwright.WebPagePlaywrightFirefox is firefox.WebPage
+    with pytest.warns(DeprecationWarning, match="WebPagePlaywrightWebKit"):
+        assert webpage_playwright.WebPagePlaywrightWebKit is webkit.WebPage
     assert issubclass(chromium.WebPage, base.PlaywrightWebPage)
     assert issubclass(firefox.WebPage, base.PlaywrightWebPage)
     assert issubclass(webkit.WebPage, base.PlaywrightWebPage)

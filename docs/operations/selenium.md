@@ -5,15 +5,16 @@ WebPage contract, see [WebPage specification](../spec/webpages.md).
 
 Requires the optional Selenium extra: `pip install "pyscraper[selenium]"`.
 
-`WebPageSeleniumFirefox` and `WebPageSeleniumChrome` connect to a Selenium Grid when
+`pyscraper.webpage.selenium.firefox.WebPage` and
+`pyscraper.webpage.selenium.chrome.WebPage` connect to a Selenium Grid when
 `SELENIUM_FIREFOX_URL` / `SELENIUM_CHROME_URL` is set. Use the `node=`
 argument to route a session to the Grid node that hosts a persistent
 profile (the recommended way for fixed profiles):
 
 ```python
-from pyscraper import WebPageSeleniumFirefox
+from pyscraper.webpage.selenium.firefox import WebPage
 
-with WebPageSeleniumFirefox(
+with WebPage(
     "https://example.com",
     node="firefox-profile",
 ) as web_page:
@@ -31,15 +32,16 @@ Set `language=` to request a browser language. Firefox applies it to
 `intl.accept_languages`; Chrome adds `--lang=<language>`:
 
 ```python
-from pyscraper import WebPageSeleniumChrome, WebPageSeleniumFirefox
+from pyscraper.webpage.selenium.chrome import WebPage as ChromeWebPage
+from pyscraper.webpage.selenium.firefox import WebPage as FirefoxWebPage
 
-with WebPageSeleniumFirefox(
+with FirefoxWebPage(
     "https://example.com",
     language="en-US",
 ) as web_page:
     ...
 
-with WebPageSeleniumChrome(
+with ChromeWebPage(
     "https://example.com",
     language="en-US",
 ) as web_page:
@@ -50,7 +52,7 @@ Any additional extension capability can also be passed via the
 `capabilities` argument for custom Grid stereotypes:
 
 ```python
-with WebPageSeleniumFirefox(
+with WebPage(
     "https://example.com",
     capabilities={"profile:name": "fixed-profile"},
 ) as web_page:

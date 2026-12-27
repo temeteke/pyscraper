@@ -51,13 +51,15 @@ fetching/parsing contract, XPath selectors). Each backend subclasses it:
   `PlaywrightWebPage` provides `save_storage_state()` for client-owned
   persistence.
 
-Legacy class names remain compatibility aliases to the same canonical classes:
-`WebPageRequests`, `WebPageCurlCffi`, and `WebPageCurl` are also available as
-top-level `pyscraper` exports. For browser backends, package-level base aliases
+Legacy class names remain deprecated compatibility aliases to the same
+canonical classes and emit `DeprecationWarning` when accessed. `WebPageRequests`,
+`WebPageCurlCffi`, and `WebPageCurl` are also available as top-level
+`pyscraper` exports. For browser backends, package-level base aliases
 `WebPageSelenium` / `WebPagePlaywright` and variant aliases
 (`WebPageSeleniumFirefox`, `WebPagePlaywrightChromium`, etc.) remain on their
 browser packages; the variant aliases also remain top-level `pyscraper`
-exports.
+exports. Deprecated aliases and legacy shims will be removed in a future major
+release.
 
 ## Lifecycle and state
 
@@ -67,9 +69,10 @@ browser.
 
 - `url` can be changed only while the page is closed; assigning it while
   open raises `WebPageError`. Reopen explicitly after changing it.
-  `WebPageCurl` is the exception: it has no open state (`open()` / `close()`
-  are no-ops), fetches `html` lazily on first access, caches it, and invalidates
-  the cache when `url` is assigned.
+  The curl subprocess backend (`pyscraper.webpage.curl.WebPage`) is the
+  exception: it has no open state (`open()` / `close()` are no-ops), fetches
+  `html` lazily on first access, caches it, and invalidates the cache when
+  `url` is assigned.
 - `encoding` may be changed while open without refetching. HTTP backends
   resolve decoding from explicit `encoding`, BOM, the `Content-Type` charset,
   the document's XML declaration or meta charset, apparent/backend encoding,
@@ -79,11 +82,11 @@ browser.
   codec is not supported by lxml. Browser
   backends apply it to `get_html()` / `get_innerhtml()` serialization, while
   element `html` / `inner_html` return the browser-reported markup unchanged
-  and DOM retrieval itself is unchanged. For `WebPageCurl`, set `encoding`
-  before the first `html` access.
+  and DOM retrieval itself is unchanged. For the curl subprocess backend, set
+  `encoding` before the first `html` access.
 - `dump()` returns a `list[Path]`: HTTP/Curl return `[html_path]`, while
   Selenium/Playwright return the HTML path followed by screenshot paths.
-- `WebPageRequests`, `WebPageCurlCffi`, `WebFile`, and `HlsFile` expose
+- The HTTP page backends, `WebFile`, and `HlsFile` expose
   `headers` as a detached copy. Before a borrowed session is opened, configured
   `request_headers` are merged over its headers; assigning a mapping replaces
   the configured headers and updates an active session. Mutating the returned
@@ -123,8 +126,8 @@ HTTP page backends do not call `raise_for_status()`: non-2xx responses remain
 successful fetches, and callers inspect status codes where available. Fetch
 failures are translated as described in [Errors](errors.md).
 
-`WebPageCurlCffi` converts the canonical `CookieJar` into curl_cffi's cookie
-container, preserving host-only and domain flags. curl_cffi/libcurl handles
+The curl_cffi backend converts the canonical `CookieJar` into curl_cffi's
+cookie container, preserving host-only and domain flags. curl_cffi/libcurl handles
 request and redirect cookie matching, redirect limits, redirect safety modes,
 and credential handling; pyscraper only preserves response cookie attributes on
 cookies already stored by curl_cffi/libcurl. Because libcurl treats loopback
@@ -199,15 +202,15 @@ documented in [Playwright Hub operations](../operations/playwright.md).
 
 ## Reachability checks
 
-`WebPageRequests.exists()` and `WebPageCurlCffi.exists()` are page-family
-reachability checks. They use a GET when the page is not open (and close it
+The requests and curl_cffi page backends expose page-family reachability
+checks via `exists()`. They use a GET when the page is not open (and close it
 again), leave an already-open response intact, return `True` for 2xx/3xx and
 `False` for 4xx, raise `WebPageError` with `status_code` for 5xx, and let
 connection/timeout failures propagate. They are reachability checks, not
 validity checks.
 
-Selenium and Playwright page backends, and `WebPageCurl`, do not expose an
-HTTP status, so they intentionally have no `exists()`; inspect the expected
+Selenium and Playwright page backends, and the curl subprocess backend, do not
+expose an HTTP status, so they intentionally have no `exists()`; inspect the expected
 content instead. `WebFile.exists()` / `HlsFile.exists()` keep their own
 contract (first resource only, 4xx maps to `False`); see
 [Downloads](downloads.md) and [Errors](errors.md).

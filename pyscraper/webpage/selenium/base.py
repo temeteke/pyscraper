@@ -26,6 +26,8 @@ from pyscraper.webpage.base import (
     WebPageNoSuchElementError,
     WebPageStaleElementReferenceError,
     WebPageTimeoutError,
+)
+from pyscraper.webpage.helpers import (
     _get_env_anycase,
     dump_with_scroll_screenshots,
     merge_url_params,

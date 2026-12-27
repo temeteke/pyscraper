@@ -49,7 +49,7 @@ Covered areas (see `tests/` for the current files):
 - `WebFile` (HTTP downloads, range, `Content-Disposition`, errors, progress,
   file I/O) and `HlsFile` (stream parsing, segment ordering, FFmpeg, cache,
   scratch preservation after failures)
-- `WebPage`, `WebPageRequests`, `WebPageCurlCffi` (fake curl_cffi module),
+- `WebPage`, requests and curl_cffi backends (fake curl_cffi module),
   Selenium, and Playwright backends (HTML, XPath, encoding, frame
   scope, profiles, `storage_state`, proxy, routing)
 - Cookies, sessions/factories/adoption, error translation, and optional-extra
@@ -126,10 +126,10 @@ Coverage highlights:
 
 - `WebFile` HTTP (httpbin, range, redirect, timeout, Content-Type) -
   `tests/test_webfile.py::TestWebFileIntegration`
-- `WebPageCurlCffi` (local server for cookie policy, redirects, attribute
+- curl_cffi backend (local server for cookie policy, redirects, attribute
   capture, impersonation) - `tests/test_webpage_curl_cffi.py` (module skipped
   when `curl_cffi` is not installed)
-- `WebPageCurl` (real curl execution, HTML/XPath) -
+- curl subprocess backend (real curl execution, HTML/XPath) -
   `tests/test_webpage.py::TestWebPageCurl` (may fail in restricted networks)
 - Selenium (Firefox/Chrome, WebDriver, JS, DOM) -
   `tests/test_webpage.py::TestWebPageSeleniumFirefox`,

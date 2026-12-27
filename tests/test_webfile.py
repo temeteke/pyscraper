@@ -201,7 +201,7 @@ class TestWebFile:
         response = mock_http_response(200, b"data", {"Content-Length": "4"})
         mock_session.get.return_value = response
         mocker.patch(
-            "pyscraper.webfile.mark_cookie_attributes",
+            "pyscraper.webfile.core.mark_cookie_attributes",
             side_effect=RuntimeError("cookie marking failed"),
         )
         wf = WebFile("https://example.com/file", session=mock_session)
@@ -1619,3 +1619,12 @@ class TestWebFileIntegrationEdgeCases:
 
             data = json.loads(content.decode())
             assert isinstance(data, dict)
+
+
+def test_file_package_modules_are_documented():
+    from pathlib import Path
+
+    architecture = Path("docs/development/architecture.md").read_text()
+    for package in ("webfile", "hlsfile"):
+        for module in (Path("pyscraper") / package).glob("*.py"):
+            assert module.name in architecture

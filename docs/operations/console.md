@@ -74,7 +74,9 @@ If no URL is given, the session opens on a blank page (Chrome shows
   in the API or `storage_state=` in client code. Client-side equivalent:
 
   ```python
-  with WebPagePlaywrightChromium("https://example.com", node="chromium") as wp:
+  from pyscraper.webpage.playwright.chromium import WebPage
+
+  with WebPage("https://example.com", node="chromium") as wp:
       ...  # resolve the challenge in the console meanwhile
       wp.save_storage_state("state.json")
   ```

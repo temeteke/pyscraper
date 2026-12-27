@@ -2,8 +2,8 @@
 
 Behavior of `WebFile` (HTTP) and `HlsFile` (HLS).
 
-Implementation: [`pyscraper/webfile.py`](../../pyscraper/webfile.py) and
-[`pyscraper/hlsfile.py`](../../pyscraper/hlsfile.py).
+Implementation: [`pyscraper/webfile/`](../../pyscraper/webfile) and
+[`pyscraper/hlsfile/`](../../pyscraper/hlsfile).
 
 `WebFile` is available in the core install. `HlsFile` and `HlsFileError`
 require the optional `hls` extra (`pip install "pyscraper[hls]"`); `HlsFile`

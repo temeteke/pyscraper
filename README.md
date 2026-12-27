@@ -93,8 +93,10 @@ Each backend module exposes its canonical class as `WebPage`:
   `pyscraper.webpage.playwright.webkit.WebPage`
 
 Legacy top-level exports such as `WebPageRequests`, `WebPageCurlCffi`, and
-`WebPageSeleniumFirefox`, along with old import paths, remain compatibility
-aliases. See the [WebPage specification](docs/spec/webpages.md) for details.
+`WebPageSeleniumFirefox`, along with old import paths, remain deprecated
+compatibility aliases that emit `DeprecationWarning`. They will be removed in a
+future major release. See the [WebPage specification](docs/spec/webpages.md)
+for details.
 
 For Grid/Hub routing (`node=`), profiles vs `storage_state`, and the browser
 console, see [Operations](docs/operations/README.md) and the

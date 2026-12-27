@@ -35,6 +35,18 @@ tag.
 
 ### Deprecated
 
+- The legacy backend class names and top-level/package exports
+  (`WebPageRequests`, `WebPageCurl`, `WebPageCurlCffi`, `WebPageSelenium*`,
+  `WebPagePlaywright*`) are deprecated compatibility aliases that emit
+  `DeprecationWarning`; use the canonical `WebPage` class from each backend
+  module. Deprecated class aliases and shims will be removed in a future major
+  release.
+- Package-level compatibility re-exports in `pyscraper.webfile`,
+  `pyscraper.hlsfile`, `pyscraper.webpage.base`, and `pyscraper.webpage`, plus
+  the `pyscraper.cookies.session_store` module, are deprecated and emit
+  `DeprecationWarning` when accessed. Use the canonical public names or the
+  internal submodule paths documented in the architecture guide; these
+  compatibility layers will be removed in a future major release.
 - `PyscraperRequestsSession` and `PyscraperCurlCffiSession` are deprecated
   aliases for `pyscraper.session.requests.Session` and
   `pyscraper.session.curl_cffi.Session`. Accessing the old names from the

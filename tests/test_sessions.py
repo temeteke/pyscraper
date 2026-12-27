@@ -11,7 +11,6 @@ from pyscraper import (
     Cookie,
     CookieJar,
     WebFile,
-    WebPageRequests,
     adopt_cookie_policy,
     create_curl_cffi_session,
     create_requests_session,
@@ -19,6 +18,7 @@ from pyscraper import (
     parse_response_cookies,
     sync_response_cookies,
 )
+from pyscraper.webpage.requests import WebPage as WebPageRequests
 
 pytestmark = pytest.mark.no_mock_http
 
@@ -802,7 +802,7 @@ def test_default_user_agent_detection_is_case_insensitive():
 
 def test_external_curl_cffi_session_headers_normalized_with_identity():
     curl_requests = pytest.importorskip("curl_cffi.requests")
-    from pyscraper.webpage.curl_cffi import WebPageCurlCffi
+    from pyscraper.webpage.curl_cffi import WebPage as WebPageCurlCffi
 
     session = curl_requests.Session()
     original = session.headers
@@ -1339,15 +1339,13 @@ def test_adopt_exception_translator_removal_restores_class_method():
 
 
 def test_session_package_exports_optional_deprecated_alias_consistently():
-    import importlib.util
 
     import pyscraper
     import pyscraper.session
 
-    assert "PyscraperRequestsSession" in pyscraper.session.__all__
-    curl_available = importlib.util.find_spec("curl_cffi") is not None
-    assert ("PyscraperCurlCffiSession" in pyscraper.session.__all__) is curl_available
-    assert ("PyscraperCurlCffiSession" in pyscraper.__all__) is curl_available
+    for name in ("PyscraperRequestsSession", "PyscraperCurlCffiSession"):
+        assert name not in pyscraper.session.__all__
+        assert name not in pyscraper.__all__
 
 
 def test_session_package_modules_are_documented():
