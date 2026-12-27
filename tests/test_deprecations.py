@@ -226,3 +226,31 @@ def test_http_session_compatibility_shim_is_deprecated():
         module = importlib.import_module("pyscraper.http_session")
 
     assert module.HTTPSessionMixin is HTTPSessionLifecycleMixin
+
+
+def test_exception_translator_apis_are_removed():
+    import importlib.util
+
+    import pyscraper
+    import pyscraper.errors
+    import pyscraper.session
+
+    removed = (
+        "ExceptionTranslator",
+        "ExceptionTranslatedSession",
+        "adopt_exception_translator",
+        "compose_exception_translators",
+    )
+    for name in removed:
+        assert name not in pyscraper.__all__
+        assert not hasattr(pyscraper, name)
+        assert name not in pyscraper.session.__all__
+        assert not hasattr(pyscraper.session, name)
+        assert not hasattr(pyscraper.errors, name)
+    assert importlib.util.find_spec("pyscraper.session.translation") is None
+    for cls in (
+        pyscraper.WebPageRequests,
+        pyscraper.WebPageCurl,
+        pyscraper.WebFile,
+    ):
+        assert "exception_translator" not in cls.__init__.__code__.co_varnames

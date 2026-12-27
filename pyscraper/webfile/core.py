@@ -9,7 +9,6 @@ import urllib3.exceptions
 
 from pyscraper.cookies.http_headers import mark_cookie_attributes
 from pyscraper.cookies.model import CookieInput
-from pyscraper.errors import ExceptionTranslator
 from pyscraper.session.requests import RequestsMixin
 
 from .base import FileIOBase, MyTqdm, WebFileMixin
@@ -122,7 +121,6 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         file_name: str = None,
         file_stem: str = None,
         file_suffix: str = None,
-        exception_translator: ExceptionTranslator | None = None,
         raise_for_status: bool = True,
     ):
         self.response = None
@@ -142,7 +140,6 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         self.file_name = file_name
         self.file_stem = file_stem
         self.file_suffix = file_suffix
-        self.exception_translator = exception_translator
         self._raise_for_status = raise_for_status
 
     def __enter__(self):
@@ -267,19 +264,6 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         """Temporary path used while downloading (default ``<file_path>.part``)."""
         return self.file_path.with_name(self.file_path.name + ".part")
 
-    def _translate_exception(self, exc, default):
-        if self.exception_translator is not None:
-            custom = self.exception_translator(exc, default)
-            if custom is not None:
-                return custom
-        return default
-
-    def _raise_translated(self, exc, default):
-        translated = self._translate_exception(exc, default)
-        if translated is None or translated is exc:
-            raise
-        raise translated from exc
-
     def raise_for_status(self):
         """Raise a response-status exception for 4xx/5xx responses.
 
@@ -306,7 +290,10 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         try:
             self.response = self.session.get(self.request_url, **self._open_request_kwargs())
         except Exception as e:
-            self._raise_translated(e, _translate_request_exception(e))
+            translated = _translate_request_exception(e)
+            if translated is None:
+                raise
+            raise translated from e
 
         try:
             self.logger.debug("Response Headers: " + str(self.response.headers))
@@ -320,10 +307,10 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
                 self.response.raise_for_status()
             except requests.exceptions.HTTPError as e:
                 self.close()
-                self._raise_translated(e, self._status_error_default(e))
-            except Exception as e:
+                raise self._status_error_default(e) from e
+            except Exception:
                 self._close_response_after_open_failure()
-                self._raise_translated(e, None)
+                raise
             except BaseException:
                 self._close_response_after_open_failure()
                 raise
@@ -395,7 +382,7 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         try:
             chunk = self.response.raw.read(size)
         except urllib3.exceptions.HTTPError as e:
-            self._raise_translated(e, _translate_urllib3_exception(e))
+            raise _translate_urllib3_exception(e) from e
         if chunk:
             self.position += len(chunk)
         return chunk
@@ -636,9 +623,8 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
 
         Returns True for 2xx/3xx and False for 4xx/5xx responses; transport
         failures propagate. An already-open response is inspected without
-        refetching and is left open. Automatic status checking and status
-        translator mapping are bypassed for this check. This is a reachability
-        check only, not a validity check.
+        refetching and is left open. Automatic status checking is bypassed for
+        this check. This is a reachability check only, not a validity check.
         """
         if self.response is None:
             token = _SUPPRESS_AUTO_RAISE_FOR_STATUS.set(True)

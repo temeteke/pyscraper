@@ -4,12 +4,7 @@ import requests
 
 from pyscraper.cookies.http_headers import sync_response_cookies
 from pyscraper.cookies.requests_adapter import _apply_host_only_cookie_policy
-from pyscraper.errors import ExceptionTranslator
 from pyscraper.session.lifecycle import HTTPSessionLifecycleMixin
-from pyscraper.session.translation import (
-    _adopt_exception_translator,
-    _warn_deprecated_exception_translator_option,
-)
 
 from .cookies import SessionCookieMixin
 
@@ -37,12 +32,6 @@ class Session(SessionCookieMixin, requests.Session):
     """requests.Session owned by pyscraper with host-only cookie preparation."""
 
     _pyscraper_cookie_policy_adopted = True
-
-    def __init__(self, *args, exception_translator: ExceptionTranslator | None = None, **kwargs):
-        super().__init__(*args, **kwargs)
-        if exception_translator is not None:
-            _warn_deprecated_exception_translator_option()
-            _adopt_exception_translator(self, exception_translator)
 
     def prepare_request(self, request):
         return apply_requests_cookie_policy(self, request, super().prepare_request)

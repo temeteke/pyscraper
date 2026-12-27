@@ -31,19 +31,9 @@ from .cookies.store import (
 from .cookies.store import (
     apply_cookie_jar as apply_cookie_jar,
 )
-from .errors import ExceptionTranslator as ExceptionTranslator
 from .errors import PyscraperError as PyscraperError
 from .session import (
-    ExceptionTranslatedSession as ExceptionTranslatedSession,
-)
-from .session import (
     adopt_cookie_policy as adopt_cookie_policy,
-)
-from .session import (
-    adopt_exception_translator as adopt_exception_translator,
-)
-from .session import (
-    compose_exception_translators as compose_exception_translators,
 )
 from .session import (
     create_curl_cffi_session as create_curl_cffi_session,
@@ -159,10 +149,6 @@ _CORE_EXPORTS = [
     "CookieStore",
     "ResponseCookie",
     "UnsupportedCookieSessionError",
-    "ExceptionTranslator",
-    "ExceptionTranslatedSession",
-    "adopt_exception_translator",
-    "compose_exception_translators",
     "apply_cookie_jar",
     "read_session_cookie_jar",
     "transform_session_cookie_jar",

@@ -11,35 +11,8 @@ in [`pyscraper/webfile/errors.py`](../../pyscraper/webfile/errors.py), and
 cross-cutting with a single `except PyscraperError`.
 `WebPageBrowserError` is the unified generic browser automation failure.
 
-## Translator callbacks
-
-`pyscraper.ExceptionTranslator` (also in `pyscraper.errors`) is
-`Callable[[Exception, Exception | None], Exception | None]`. A translator
-receives the original exception and the layer's built-in default translation
-(which may be `None`).
-
-- Returning an `Exception` raises that exception with the original preserved
-  as `__cause__`.
-- Returning `None` keeps the layer's default: the built-in translation when
-  one exists, otherwise the original exception propagates.
-- Exceptions raised by a translator propagate without re-entering that same
-  translator; if the translated call occurs inside an outer page/file layer
-  that also has a translator, the outer translator may receive it.
-
 Built-in translation classifies transport failures into the typed exception
-hierarchies below. A configured translator receives that typed exception as
-its `default` and is intended for mapping to application-specific errors or
-adding context; it does not need to inspect raw causes for timeout, TLS, or
-proxy classification.
-
-Session translators run for calls through a translated session boundary and
-receive `default=None`; page/file translators run after exceptions escape the
-transport call. If a concrete session has a compatibility in-place session
-translator and is used by a page or file with its own translator, the session
-translator runs first and the page/file translator receives the resulting
-exception. An `ExceptionTranslatedSession` does not proxy session state and
-is not passed to page or file session arguments. See
-[Sessions](sessions.md#exception-translators).
+hierarchies below.
 
 ## Exception hierarchies
 
@@ -128,11 +101,8 @@ constructor, or calling `WebPage.raise_for_status()` explicitly, raises
 `WebPageClientError` for 4xx and `WebPageServerError` for 5xx with
 `status_code` and `url`; 2xx/3xx do nothing. Calling the method before the
 response is open raises `WebPageError`. The method does not close the
-response. Automatic checking on a failed open passes the generated
-`WebPageResponseError` to the configured translator (which can replace it),
-then closes the response and an owned session before propagating (borrowed
-sessions remain open). The manual `raise_for_status()` method does not invoke
-the translator.
+response. Automatic checking on a failed open closes the response and an owned
+session before propagating (borrowed sessions remain open).
 
 ## WebFile
 
@@ -154,16 +124,13 @@ available through `__cause__`.
 disables the automatic check. `WebFile.raise_for_status()` performs the same
 2xx/3xx no-op, 4xx `WebFileClientError`, 5xx `WebFileServerError` inspection
 manually and raises `WebFileError` when the response is not open; it does not
-close the response or invoke the translator. Automatic status checking still
-calls `response.raise_for_status()`: exceptions it raises are passed to the
-configured translator. Standard `requests.HTTPError` keeps the status-code
-default mapping; a custom Response status exception has `default=None` and
-propagates unchanged unless the translator returns a replacement. Returning
-the original exception re-raises it without creating a self-referential
-`__cause__`. `exists()` is a simple reachability check independent of automatic
-status checking and status translator mapping: 2xx/3xx return `True` and
-4xx/5xx return `False`. Use `open()` and `raise_for_status()` when status-code
-details or exceptions are needed.
+close the response. Automatic status checking calls
+`response.raise_for_status()`: standard `requests.HTTPError` maps to the
+status-code exception, while another exception raised by a custom Response
+status implementation closes the response and propagates unchanged.
+`exists()` is a simple reachability check independent of automatic status
+checking: 2xx/3xx return `True` and 4xx/5xx return `False`. Use `open()` and
+`raise_for_status()` when status-code details or exceptions are needed.
 `WebFileSeekError` is raised for seek-range/offset failures as specified in
 [Downloads](downloads.md#seeking). Calling `seek()` before the response is open
 raises `WebFileError`.

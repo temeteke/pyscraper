@@ -22,7 +22,6 @@ pyscraper/
     cookies.py             Known-session cookie adapters and SessionCookieMixin
     lifecycle.py           Consumer-side HTTP session lifecycle/headers/UA mixin
     state.py               Consumer-side canonical cookie and bound-session state
-    translation.py         Session exception translation view and deprecated in-place adoption
     requests.py            Owned requests Session and cookie-policy helpers
     curl_cffi.py           Optional owned curl_cffi session subclass
   http_session.py          Deprecated compatibility shim for session.lifecycle
@@ -172,9 +171,9 @@ pyscraper/
   `_web_file_class` / `_make_playlist_file()` or the lower-level
   `_fetch_playlist()` hook without duplicating variant selection or cookie
   merging. Custom `_web_file_class` implementations must accept `url` as the
-  first positional argument and `session`, `headers`, `cookies`, `timeout`,
-  and `exception_translator` as keyword arguments (or `**kwargs`). Custom
-  fetch hooks own cookie collection when they raise.
+  first positional argument and `session`, `headers`, `cookies`, and `timeout`
+  as keyword arguments (or `**kwargs`). Custom fetch hooks own cookie
+  collection when they raise.
   `clear_cache()` clears cached properties defined anywhere in the MRO.
 - Temporary paths are canonical `temp_file` / `temp_directory` properties with
   call-local (non-mutating) overrides. `HlsFile` builds segment `WebFile`s from
@@ -344,8 +343,7 @@ check (controlled by `raise_for_status=True` by default). Standard
 `requests.HTTPError` calls `WebFile.close()` as before. A custom Response
 status exception is handled at `open_response()` with response-only cleanup;
 the normal `open()` wrapper then runs the existing open-failure cleanup for an
-owned session. `WebFile.raise_for_status()` is a direct status-code check that
-does not invoke the translator.
+owned session. `WebFile.raise_for_status()` is a direct status-code check.
 
 ### Version from Git tags
 

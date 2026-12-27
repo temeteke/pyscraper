@@ -603,61 +603,6 @@ class TestStatusCode:
         response.close.assert_called_once()
         session.close.assert_not_called()
 
-    def test_webpage_auto_raise_for_status_uses_translator(self, mocker, mock_http_response):
-        class CustomError(Exception):
-            pass
-
-        response = mock_http_response(404, b"", {}, "https://example.com/missing")
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = response
-        seen = []
-
-        def translator(exc, default):
-            seen.append((exc, default))
-            return CustomError("custom")
-
-        page = WebPageRequests(
-            "https://example.com/missing",
-            session=session,
-            raise_for_status=True,
-            exception_translator=translator,
-        )
-
-        with pytest.raises(CustomError) as exc:
-            page.open()
-
-        assert page.response is None
-        response.close.assert_called_once()
-        assert len(seen) == 1
-        assert isinstance(seen[0][0], WebPageClientError)
-        assert seen[0][0] is seen[0][1]
-        assert exc.value.__cause__ is seen[0][0]
-
-    @pytest.mark.parametrize("translator", [lambda exc, default: None, lambda exc, default: exc])
-    def test_webpage_auto_raise_for_status_preserves_default_translation(
-        self, mocker, mock_http_response, translator
-    ):
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = mock_http_response(404, b"", {}, "https://example.com/missing")
-        page = WebPageRequests(
-            "https://example.com/missing",
-            session=session,
-            raise_for_status=True,
-            exception_translator=translator,
-        )
-
-        with pytest.raises(WebPageClientError) as exc:
-            page.open()
-
-        assert exc.value.status_code == 404
-        assert exc.value.url == "https://example.com/missing"
-        assert exc.value.__cause__ is None
-        assert page.response is None
-
     def test_webpage_auto_raise_for_status_closes_owned_session(self, mocker, mock_http_response):
         response = mock_http_response(404, b"", {}, "https://example.com/missing")
         owned_session = mocker.Mock()
@@ -687,12 +632,9 @@ class TestStatusCode:
         assert page.response is not None
         page.close()
 
-    def test_webpage_exists_ignores_auto_raise_for_status_and_translator(
+    def test_webpage_exists_ignores_auto_raise_for_status_and_preserves_overrides(
         self, mocker, mock_http_response
     ):
-        class CustomError(Exception):
-            pass
-
         class RecordingPage(WebPageRequests):
             def __init__(self, *args, **kwargs):
                 self.open_calls = 0
@@ -711,24 +653,16 @@ class TestStatusCode:
         session.headers = {}
         session.cookies = {}
         session.get.return_value = mock_http_response(404, b"", {}, "https://example.com/missing")
-        seen = []
-
-        def translator(exc, default):
-            seen.append((exc, default))
-            return CustomError("custom")
-
         page = RecordingPage(
             "https://example.com/missing",
             session=session,
             raise_for_status=True,
-            exception_translator=translator,
         )
         assert page.exists() is False
         assert page.response is None
         assert page._raise_for_status is True
         assert page.open_calls == 1
         assert page.response_calls == 1
-        assert seen == []
 
     def test_webpage_exists_server_error_returns_false(self, mocker, mock_http_response):
         session = mocker.Mock()
@@ -834,42 +768,28 @@ class TestStatusCode:
         wf.response = response
         assert wf.raise_for_status() is None
 
-    def test_webfile_exists_ignores_auto_raise_for_status_and_translator(
-        self, mocker, mock_http_response
-    ):
-        class CustomError(Exception):
-            pass
-
+    def test_webfile_exists_ignores_auto_raise_for_status(self, mocker, mock_http_response):
         session = mocker.Mock()
         session.headers = {}
         session.cookies = {}
         session.get.return_value = mock_http_response(
             404, b"not found", {}, "https://example.com/missing"
         )
-        seen = []
-
-        def translator(exc, default):
-            seen.append((exc, default))
-            return CustomError("custom")
-
         wf = WebFile(
             "https://example.com/missing",
             session=session,
             raise_for_status=True,
-            exception_translator=translator,
         )
 
         assert wf.exists() is False
         assert wf.response is None
         assert wf._raise_for_status is True
-        assert seen == []
 
         session.get.return_value = mock_http_response(
             503, b"unavailable", {}, "https://example.com/missing"
         )
         assert wf.exists() is False
         assert wf.response is None
-        assert seen == []
 
 
 class _ChunkLengthStub:
@@ -1459,6 +1379,41 @@ class TestRequestsCurlTranslation:
 
 
 class TestHlsTranslation:
+    def test_playlist_connection_failure_propagates_webfile_error(self, mocker):
+        failure = requests.exceptions.ConnectionError("boom")
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.side_effect = failure
+        hls = HlsFile("https://example.com/v.m3u8", session=session)
+        with pytest.raises(WebFileConnectionError) as exc:
+            _ = hls.m3u8_obj
+        assert exc.value.__cause__ is failure
+        session.close.assert_not_called()
+
+    def test_playlist_custom_status_exception_propagates(self, mocker, mock_http_response):
+        class CustomStatusError(Exception):
+            pass
+
+        failure = CustomStatusError("custom status")
+        response = mock_http_response(
+            200,
+            b"#EXTM3U\n#EXTINF:1,\nhttps://example.com/seg.ts\n#EXT-X-ENDLIST\n",
+            {"Content-Type": "application/vnd.apple.mpegurl"},
+            "https://example.com/list.m3u8",
+        )
+        response.raise_for_status = mocker.Mock(side_effect=failure)
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.return_value = response
+        hls = HlsFile("https://example.com/list.m3u8", session=session)
+        with pytest.raises(CustomStatusError, match="custom status") as exc:
+            _ = hls.m3u8_obj
+        assert exc.value is failure
+        response.close.assert_called_once()
+        session.close.assert_not_called()
+
     def test_playlist_decode_failure(self, mocker, mock_http_response):
         response = mock_http_response(200, b"\xff\xfe invalid", {}, "https://x/v.m3u8")
 
@@ -1492,34 +1447,6 @@ class TestHlsTranslation:
         with pytest.raises(HlsFileError) as exc:
             _ = hls.m3u8_obj
         assert isinstance(exc.value.__cause__, ValueError)
-
-    def test_resource_request_uses_exception_translator(
-        self, mocker, mock_http_response, tmp_path
-    ):
-        import requests
-
-        from pyscraper import WebFileError
-
-        playlist_response = mock_http_response(
-            200,
-            b"#EXTM3U\n#EXTINF:1,\nhttps://example.com/seg.ts\n#EXT-X-ENDLIST\n",
-            {"Content-Type": "application/vnd.apple.mpegurl"},
-            "https://example.com/list.m3u8",
-        )
-        failure = requests.exceptions.ConnectionError("boom")
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.side_effect = [playlist_response, failure]
-        hls = HlsFile(
-            "https://example.com/list.m3u8",
-            session=session,
-            timeout=3,
-            exception_translator=lambda exc, default: WebFileError("translated"),
-        )
-        with pytest.raises(WebFileError, match="translated") as exc:
-            hls.download(directory=tmp_path)
-        assert isinstance(exc.value.__cause__, requests.exceptions.ConnectionError)
 
     def test_merge_failure(self, mocker, tmp_path):
         import ffmpy

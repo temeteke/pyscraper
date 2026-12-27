@@ -7,11 +7,9 @@ from functools import lru_cache
 from html.parser import HTMLParser
 
 from pyscraper.cookies.model import CookieInput
-from pyscraper.errors import ExceptionTranslator
 from pyscraper.webpage.errors import (
     WebPageClientError,
     WebPageError,
-    WebPageResponseError,
     WebPageServerError,
 )
 
@@ -200,7 +198,6 @@ class WebPageHTTPMixin:
         cookies: CookieInput = None,
         session=None,
         timeout=10,
-        exception_translator: ExceptionTranslator | None = None,
         raise_for_status: bool = False,
     ):
         self.response = None
@@ -211,7 +208,6 @@ class WebPageHTTPMixin:
         self._init_cookies(cookies)
         self.session = session
         self.timeout = timeout
-        self.exception_translator = exception_translator
         self._raise_for_status = raise_for_status
         self._resolved_encoding_cache = None
 
@@ -339,10 +335,6 @@ class WebPageHTTPMixin:
             self.response = self._request_page()
         except Exception as exc:
             translated = self._translate_request_exception(exc)
-            if self.exception_translator is not None:
-                custom = self.exception_translator(exc, translated)
-                if custom is not None:
-                    translated = custom
             if translated is None or translated is exc:
                 raise
             raise translated from exc
@@ -355,14 +347,7 @@ class WebPageHTTPMixin:
             if encoding := getattr(self, "request_encoding", None):
                 self.response.encoding = encoding
             if self._raise_for_status and not _SUPPRESS_AUTO_RAISE_FOR_STATUS.get():
-                try:
-                    self.raise_for_status()
-                except WebPageResponseError as error:
-                    if self.exception_translator is not None:
-                        custom = self.exception_translator(error, error)
-                        if custom is not None and custom is not error:
-                            raise custom from error
-                    raise
+                self.raise_for_status()
         except BaseException:
             try:
                 self.close_response()
@@ -401,9 +386,9 @@ class WebPageHTTPMixin:
         Returns True for 2xx/3xx and False for 4xx/5xx responses;
         connection and timeout failures propagate. An already-open page
         is inspected without refetching and is left open. Automatic status
-        checking and status translator mapping are bypassed for this check.
-        This is a reachability check only, not a validity check (same
-        contract as :meth:`WebFile.exists() <pyscraper.webfile.WebFile.exists>`).
+        checking is bypassed for this check. This is a reachability check only,
+        not a validity check (same contract as
+        :meth:`WebFile.exists() <pyscraper.webfile.WebFile.exists>`).
         """
         if self.response is None:
             token = _SUPPRESS_AUTO_RAISE_FOR_STATUS.set(True)

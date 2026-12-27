@@ -22,18 +22,17 @@ opening the response and retained as the instance's resolved file name so
 returned paths, repeated downloads, and `unlink()` stay consistent.
 
 Both classes accept `headers`, `cookies`, `session`, `timeout`, `directory`,
-`file_name`, `file_stem`, `file_suffix`, and `exception_translator`. `WebFile`
-also accepts `raise_for_status: bool = True`: automatic status checking remains
-on by default for compatibility and can be disabled with
-`raise_for_status=False`. `WebFile.raise_for_status()` can be called manually;
-it raises `WebFileClientError` / `WebFileServerError` (with `status_code` and
-`url`) for 4xx/5xx, does nothing for 2xx/3xx, raises `WebFileError` when the
-response is not open, and does not close the response. Automatic checking still
-passes exceptions raised by the response object's `raise_for_status()`
-(including custom Response subclasses) to the translator while preserving the
-standard `requests.HTTPError` default mapping. Prefer
-keyword arguments: `WebFile` positions `timeout` before `directory`, while
-`HlsFile` positions `directory` before `timeout`. `HlsFile` passes those
+`file_name`, `file_stem`, and `file_suffix`. `WebFile` also accepts
+`raise_for_status: bool = True`: automatic status checking remains on by
+default for compatibility and can be disabled with `raise_for_status=False`.
+`WebFile.raise_for_status()` can be called manually; it raises
+`WebFileClientError` / `WebFileServerError` (with `status_code` and `url`) for
+4xx/5xx, does nothing for 2xx/3xx, raises `WebFileError` when the response is
+not open, and does not close the response. Automatic checking raises status
+exceptions for `requests.HTTPError`, while other exceptions from a custom
+Response `raise_for_status()` close the response and propagate unchanged.
+Prefer keyword arguments: `WebFile` positions `timeout` before `directory`,
+while `HlsFile` positions `directory` before `timeout`. `HlsFile` passes those
 transport settings to playlist, segment, and key requests.
 
 ## Temporary paths

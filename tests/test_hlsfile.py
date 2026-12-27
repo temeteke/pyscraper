@@ -516,26 +516,20 @@ video002.ts
     def test_resource_files_inherit_transport_settings(self, url, tmp_path):
         session = requests.Session()
 
-        def translator(exc, default):
-            return default
-
         hls = HlsFile(
             url,
             headers={"X-Explicit": "1"},
             session=session,
             timeout=7,
-            exception_translator=translator,
         )
         resource_uri = next(iter(hls._uri_to_local_name))
         resource = hls._make_resource_file(resource_uri, tmp_path)
         assert resource.session is session
         assert resource.timeout == 7
-        assert resource.exception_translator is translator
         assert resource.request_headers == {"X-Explicit": "1"}
         playlist = hls._make_playlist_file(url)
         assert playlist.session is session
         assert playlist.timeout == 7
-        assert playlist.exception_translator is translator
         assert playlist.request_headers == {"X-Explicit": "1"}
 
     def test_download_creates_output_directory_and_returns_existing_path(

@@ -10,7 +10,6 @@ from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
 from pyscraper.cookies.model import CookieInput, coerce_cookie_jar
-from pyscraper.errors import ExceptionTranslator
 from pyscraper.session.requests import RequestsMixin
 from pyscraper.webfile.base import FileIOBase, MyTqdm, WebFileMixin
 from pyscraper.webfile.core import WebFile
@@ -40,7 +39,6 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         file_stem=None,
         file_suffix=None,
         timeout: int = 30,
-        exception_translator: ExceptionTranslator | None = None,
     ):
         super().__init__()
 
@@ -53,7 +51,6 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         self.file_name = file_name
         self.file_stem = file_stem
         self.file_suffix = file_suffix
-        self.exception_translator = exception_translator
         self._base_query_string = ""
 
     @property
@@ -118,7 +115,6 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
             headers=self.request_headers,
             cookies=self.cookies,
             timeout=self.timeout,
-            exception_translator=self.exception_translator,
         )
 
     def _replace_playlist_cookies(self, cookies, *, url=None):
@@ -335,7 +331,6 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
             timeout=self.timeout,
             directory=temp_directory,
             file_name=mapping[absolute_uri],
-            exception_translator=self.exception_translator,
         )
 
     @staticmethod

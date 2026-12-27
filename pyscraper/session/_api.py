@@ -4,18 +4,12 @@ from __future__ import annotations
 
 from types import MethodType
 
-from pyscraper.errors import ExceptionTranslator
-
 from .requests import (
     Session as RequestsSession,
 )
 from .requests import (
     apply_requests_cookie_policy,
     sync_requests_response_cookies,
-)
-from .translation import (
-    _adopt_exception_translator,
-    _warn_deprecated_exception_translator_option,
 )
 
 
@@ -117,7 +111,6 @@ def create_requests_session(
     cookies=None,
     headers=None,
     url=None,
-    exception_translator: ExceptionTranslator | None = None,
     **session_kwargs,
 ):
     """Create a requests session with pyscraper's cookie policy and options.
@@ -127,10 +120,7 @@ def create_requests_session(
     ``response_class`` should not replace them. ``adapter_factory(session)``
     may either mount adapters itself and return ``None`` or return an adapter
     (or a ``{prefix: adapter}`` mapping). Custom ``response_class`` values
-    must be constructible without arguments and expose ``__dict__``. The
-    deprecated ``exception_translator`` option adopts a translator on the
-    returned session in place; use :class:`ExceptionTranslatedSession` for new
-    code instead.
+    must be constructible without arguments and expose ``__dict__``.
     """
     import requests
 
@@ -165,9 +155,6 @@ def create_requests_session(
 
         apply_cookie_jar(session, cookies, url=url)
     adopt_cookie_policy(session)
-    if exception_translator is not None:
-        _warn_deprecated_exception_translator_option()
-        _adopt_exception_translator(session, exception_translator)
     return session
 
 
@@ -179,7 +166,6 @@ def create_curl_cffi_session(
     cookies=None,
     headers=None,
     url=None,
-    exception_translator: ExceptionTranslator | None = None,
     **session_kwargs,
 ):
     """Create a curl_cffi session with pyscraper cookie conversion.
@@ -188,13 +174,10 @@ def create_curl_cffi_session(
     ``pyscraper.session.curl_cffi.Session`` subclass, which adds session cookie
     methods. A supplied ``session_class`` is instantiated directly without
     wrapping or subclassing; known curl_cffi subclasses still work with the
-    module-level cookie helpers. The deprecated ``exception_translator``
-    option adopts a translator on the returned session in place; use
-    :class:`ExceptionTranslatedSession` for new code instead. Redirects,
-    authentication, and cookie scoping are left to curl_cffi/libcurl. Use
-    :func:`mark_cookie_attributes` or :func:`sync_response_cookies`
-    explicitly if response attribute metadata is needed for direct session
-    usage.
+    module-level cookie helpers. Redirects, authentication, and cookie scoping
+    are left to curl_cffi/libcurl. Use :func:`mark_cookie_attributes` or
+    :func:`sync_response_cookies` explicitly if response attribute metadata is
+    needed for direct session usage.
     """
     if session_class is None:
         from .curl_cffi import Session as CurlCffiSession
@@ -211,7 +194,4 @@ def create_curl_cffi_session(
         from pyscraper.cookies.store import apply_cookie_jar
 
         apply_cookie_jar(session, cookies, url=url)
-    if exception_translator is not None:
-        _warn_deprecated_exception_translator_option()
-        _adopt_exception_translator(session, exception_translator)
     return session

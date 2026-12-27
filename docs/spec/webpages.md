@@ -216,10 +216,10 @@ checks via `exists()`. They use a GET when the page is not open (and close it
 again), leave an already-open response intact, return `True` for 2xx/3xx and
 `False` for 4xx/5xx, and let transport failures (connection, timeout, SSL,
 proxy, redirect) propagate. The internal reachability fetch bypasses automatic
-status checking and status translator mapping, so `raise_for_status=True` on
-the page constructor does not change `exists()` results. Use `open()` followed
-by `raise_for_status()` or inspect `response.status_code` for status details.
-They are reachability checks, not validity checks.
+status checking, so `raise_for_status=True` on the page constructor does not
+change `exists()` results. Use `open()` followed by `raise_for_status()` or
+inspect `response.status_code` for status details. They are reachability
+checks, not validity checks.
 
 Selenium and Playwright page backends, and the curl subprocess backend, do not
 expose an HTTP status, so they intentionally have no `exists()`; inspect the expected

@@ -32,11 +32,19 @@ tag.
   `pyscraper.webpage` remain available, but direct imports from the internal
   `pyscraper.webpage.base` module are no longer supported.
 - `WebPage.exists()` / `WebFile.exists()` are simple reachability checks
-  independent of automatic status checking and status translator mapping:
-  2xx/3xx responses return `True`, and 4xx/5xx responses return `False`.
-  Previously 5xx responses raised `WebPageError` / `WebFileServerError`; use
-  `open()` and `raise_for_status()` when status details or exceptions are
-  needed.
+  independent of automatic status checking: 2xx/3xx responses return `True`,
+  and 4xx/5xx responses return `False`. Previously 5xx responses raised
+  `WebPageError` / `WebFileServerError`; use `open()` and
+  `raise_for_status()` when status details or exceptions are needed.
+
+### Removed
+
+- Removed the exception translator APIs: `ExceptionTranslator`,
+  `ExceptionTranslatedSession`, `compose_exception_translators()`,
+  `adopt_exception_translator()`, and the `exception_translator=` argument on
+  `WebPage`, `WebFile`, `HlsFile`, owned session constructors, and session
+  factories. Built-in typed exception translation replaces them; map to
+  application-specific exceptions in caller code.
 
 ## [5.2.0]
 
