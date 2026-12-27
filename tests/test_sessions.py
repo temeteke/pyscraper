@@ -1346,9 +1346,10 @@ def test_session_package_exports_optional_deprecated_alias_consistently():
     import pyscraper
     import pyscraper.session
 
-    for name in ("PyscraperRequestsSession", "PyscraperCurlCffiSession"):
-        assert name not in pyscraper.session.__all__
-        assert name not in pyscraper.__all__
+    assert "PyscraperRequestsSession" not in pyscraper.session.__all__
+    assert "PyscraperRequestsSession" in pyscraper.__all__
+    assert "PyscraperCurlCffiSession" not in pyscraper.session.__all__
+    assert "PyscraperCurlCffiSession" not in pyscraper.__all__
 
 
 def test_session_package_modules_are_documented():

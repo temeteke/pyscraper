@@ -236,6 +236,7 @@ import pyscraper
 
 for accessor in (
     lambda: pyscraper.WebPagePlaywrightChromium,
+    lambda: pyscraper.CaptureSession,
     lambda: __import__("pyscraper.webpage.playwright"),
     lambda: __import__("pyscraper.webpage.playwright.chromium"),
 ):
@@ -322,6 +323,11 @@ assert pyscraper.WebPagePlaywrightFirefox is WebPagePlaywrightFirefox
 assert pyscraper.WebPagePlaywrightWebKit is WebPagePlaywrightWebKit
 assert CaptureSession.__module__ == "pyscraper.webpage.playwright.base"
 assert RequestEntry.__module__ == "pyscraper.webpage.playwright.base"
+import warnings
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    assert pyscraper.CaptureSession is CaptureSession
+assert any("CaptureSession is deprecated" in str(item.message) for item in caught)
 """
     )
 

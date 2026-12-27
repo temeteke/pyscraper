@@ -6,7 +6,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Sections are numbered by version without dates; the release date is the Git
 tag.
 
-## [Unreleased]
+## [5.1.0]
 
 ### Changed
 
@@ -38,14 +38,22 @@ tag.
   canonical `WebPage` classes.
 - `SessionCookieMixin` is imported from `pyscraper.session.cookies` instead of
   `pyscraper` or `pyscraper.session`. `CaptureSession` and `RequestEntry` are
-  imported from `pyscraper.webpage.playwright.base` instead of the top-level
-  package. Selenium and Playwright package `__all__` exports contain only
-  compatibility aliases; base classes, element classes, and capture helpers
-  remain available from their `base` modules (package attributes outside
-  `__all__` are internal and not public exports).
+  canonically imported from `pyscraper.webpage.playwright.base`; their legacy
+  top-level exports remain deprecated compatibility aliases. Selenium and
+  Playwright package `__all__` exports contain only compatibility aliases; base
+  classes, element classes, and capture helpers remain available from their
+  `base` modules (package attributes outside `__all__` are internal and not
+  public exports).
 
 ### Deprecated
 
+- `pyscraper.http_session` is a deprecated compatibility shim for
+  `pyscraper.session.lifecycle`; its `HTTPSessionMixin` name remains an alias
+  for `HTTPSessionLifecycleMixin`. Use
+  `pyscraper.session.lifecycle.HTTPSessionLifecycleMixin` instead.
+- Top-level `pyscraper.CaptureSession` and `pyscraper.RequestEntry` are
+  deprecated compatibility aliases; use
+  `pyscraper.webpage.playwright.base` instead.
 - Package-level compatibility re-exports in `pyscraper.webfile`,
   `pyscraper.hlsfile`, `pyscraper.webpage.base`, and `pyscraper.webpage`, plus
   the `pyscraper.cookies.session_store` module, are deprecated and emit

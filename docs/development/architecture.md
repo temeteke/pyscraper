@@ -25,6 +25,7 @@ pyscraper/
     translation.py         Explicit exception translator adoption for sessions
     requests.py            Owned requests Session and cookie-policy helpers
     curl_cffi.py           Optional owned curl_cffi session subclass
+  http_session.py          Deprecated compatibility shim for session.lifecycle
   requests.py              Deprecated compatibility shim for session.requests
   sessions.py              Deprecated compatibility shim for session
   webfile/
@@ -99,14 +100,20 @@ Deprecated compatibility layers are retained temporarily and emit
 `DeprecationWarning` when accessed from their legacy namespace:
 
 - `PyscraperRequestsSession` / `PyscraperCurlCffiSession` and the
-  `pyscraper.requests` / `pyscraper.sessions` shims
+  `pyscraper.requests` / `pyscraper.sessions` / `pyscraper.http_session` shims
+- top-level `CaptureSession` / `RequestEntry` aliases (use
+  `pyscraper.webpage.playwright.base`)
 - package-level helper re-exports in `pyscraper.webfile`, `pyscraper.hlsfile`,
   `pyscraper.webpage.base`, and `pyscraper.webpage`
 - the `pyscraper.cookies.session_store` compatibility module
 
-Deprecated compatibility names are excluded from public `__all__` /
-star-import surfaces and will be removed in a future major release. New code
-should use the canonical names documented in the specifications.
+New deprecated internal compatibility names are excluded from public `__all__`
+/ star-import surfaces. Legacy top-level aliases that were already public in
+previous releases (`CaptureSession`, `RequestEntry`, `PyscraperRequestsSession`)
+remain in their conditional public `__all__` surfaces during the deprecation
+period for source compatibility while emitting `DeprecationWarning`. All
+deprecated compatibility names will be removed in a future major release. New
+code should use the canonical names documented in the specifications.
 
 ### Implementation entry points
 

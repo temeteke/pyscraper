@@ -49,7 +49,9 @@ fetching/parsing contract, XPath selectors). Each backend subclasses it:
   `pyscraper.webpage.playwright.webkit.WebPage`.
   `pyscraper.webpage.playwright.base` provides `RequestEntry` /
   `CaptureSession` for network capture, and `PlaywrightWebPage` provides
-  `save_storage_state()` for client-owned persistence.
+  `save_storage_state()` for client-owned persistence. Top-level
+  `pyscraper.CaptureSession` and `pyscraper.RequestEntry` remain deprecated
+  compatibility aliases to these classes.
 
 Legacy class names remain supported compatibility aliases to the same canonical
 classes: `WebPageRequests`, `WebPageCurlCffi`, and `WebPageCurl` are also

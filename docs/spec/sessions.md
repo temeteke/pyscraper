@@ -5,8 +5,8 @@ points shared by the HTTP page backends and file handlers.
 
 Implementation: the [`pyscraper/session/`](../../pyscraper/session) package.
 See [Architecture](../development/architecture.md#module-responsibilities) for
-the module inventory. The legacy `pyscraper.requests` and `pyscraper.sessions`
-module paths are deprecated compatibility shims.
+the module inventory. The legacy `pyscraper.requests`, `pyscraper.sessions`, and
+`pyscraper.http_session` module paths are deprecated compatibility shims.
 
 ## Shared session lifecycle
 

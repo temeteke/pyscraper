@@ -78,6 +78,16 @@ _DEPRECATED_EXPORTS = {
         "Session",
         "PyscraperCurlCffiSession is deprecated; use pyscraper.session.curl_cffi.Session instead",
     ),
+    "CaptureSession": (
+        ".webpage.playwright.base",
+        "CaptureSession",
+        "CaptureSession is deprecated; use pyscraper.webpage.playwright.base.CaptureSession instead",
+    ),
+    "RequestEntry": (
+        ".webpage.playwright.base",
+        "RequestEntry",
+        "RequestEntry is deprecated; use pyscraper.webpage.playwright.base.RequestEntry instead",
+    ),
 }
 
 _LAZY_EXPORTS = {
@@ -132,6 +142,7 @@ _CORE_EXPORTS = [
     "transform_session_cookie_jar",
     "mark_cookie_attributes",
     "parse_response_cookies",
+    "PyscraperRequestsSession",
     "adopt_cookie_policy",
     "sync_response_cookies",
     "create_requests_session",
@@ -162,6 +173,8 @@ _OPTIONAL_EXPORTS = (
         "playwright",
         ("playwright",),
         (
+            "CaptureSession",
+            "RequestEntry",
             "WebPagePlaywrightChromium",
             "WebPagePlaywrightFirefox",
             "WebPagePlaywrightWebKit",

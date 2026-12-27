@@ -156,15 +156,18 @@ def test_public_and_deprecated_export_membership():
     assert ("WebPageCurlCffi" in pyscraper.__all__) is (
         importlib.util.find_spec("curl_cffi") is not None
     )
-    for name in ("PyscraperRequestsSession", "PyscraperCurlCffiSession"):
-        assert name not in pyscraper.__all__
-        assert name not in pyscraper.session.__all__
-    assert "CaptureSession" not in pyscraper.__all__
-    assert "RequestEntry" not in pyscraper.__all__
+    assert "PyscraperRequestsSession" in pyscraper.__all__
+    assert "PyscraperRequestsSession" not in pyscraper.session.__all__
+    assert "PyscraperCurlCffiSession" not in pyscraper.__all__
+    assert "PyscraperCurlCffiSession" not in pyscraper.session.__all__
+    assert ("CaptureSession" in pyscraper.__all__) is (
+        importlib.util.find_spec("playwright") is not None
+    )
+    assert ("RequestEntry" in pyscraper.__all__) is (
+        importlib.util.find_spec("playwright") is not None
+    )
     assert "SessionCookieMixin" not in pyscraper.__all__
     assert "SessionCookieMixin" not in pyscraper.session.__all__
-    assert not hasattr(pyscraper, "CaptureSession")
-    assert not hasattr(pyscraper, "RequestEntry")
     assert not hasattr(pyscraper, "SessionCookieMixin")
     assert not hasattr(pyscraper.session, "SessionCookieMixin")
     for name in (
@@ -193,3 +196,33 @@ def test_hlsfile_module_object_aliases_are_deprecated_when_extra_is_available():
         assert hlsfile.ffmpy is _deps.ffmpy
     with pytest.warns(DeprecationWarning, match="shutil"):
         assert hlsfile.shutil is core.shutil
+
+
+def test_restored_top_level_capture_aliases_are_deprecated():
+    import importlib.util
+
+    if importlib.util.find_spec("playwright") is None:
+        pytest.skip("playwright extra not installed")
+
+    import pyscraper
+    from pyscraper.webpage.playwright.base import CaptureSession, RequestEntry
+
+    with pytest.warns(DeprecationWarning, match="CaptureSession"):
+        assert pyscraper.CaptureSession is CaptureSession
+    with pytest.warns(DeprecationWarning, match="RequestEntry"):
+        assert pyscraper.RequestEntry is RequestEntry
+    assert "CaptureSession" in pyscraper.__all__
+    assert "RequestEntry" in pyscraper.__all__
+
+
+def test_http_session_compatibility_shim_is_deprecated():
+    import importlib
+    import sys
+
+    from pyscraper.session.lifecycle import HTTPSessionLifecycleMixin
+
+    sys.modules.pop("pyscraper.http_session", None)
+    with pytest.warns(DeprecationWarning, match="http_session is deprecated"):
+        module = importlib.import_module("pyscraper.http_session")
+
+    assert module.HTTPSessionMixin is HTTPSessionLifecycleMixin
