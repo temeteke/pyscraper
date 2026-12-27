@@ -1336,3 +1336,28 @@ def test_adopt_exception_translator_removal_restores_class_method():
     )
     with pytest.raises(ValueError, match="second"):
         session.request()
+
+
+def test_session_package_exports_optional_deprecated_alias_consistently():
+    import importlib.util
+
+    import pyscraper
+    import pyscraper.session
+
+    assert "PyscraperRequestsSession" in pyscraper.session.__all__
+    curl_available = importlib.util.find_spec("curl_cffi") is not None
+    assert ("PyscraperCurlCffiSession" in pyscraper.session.__all__) is curl_available
+    assert ("PyscraperCurlCffiSession" in pyscraper.__all__) is curl_available
+
+
+def test_session_package_modules_are_documented():
+    from pathlib import Path
+
+    import pyscraper.session
+
+    package_dir = Path(pyscraper.session.__file__).parent
+    architecture = Path("docs/development/architecture.md").read_text()
+    session_spec = Path("docs/spec/sessions.md").read_text()
+    for module in package_dir.glob("*.py"):
+        assert module.name in architecture
+        assert module.name in session_spec

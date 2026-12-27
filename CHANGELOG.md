@@ -25,10 +25,11 @@ tag.
 
 - `PyscraperRequestsSession` and `PyscraperCurlCffiSession` are deprecated
   aliases for `pyscraper.session.requests.Session` and
-  `pyscraper.session.curl_cffi.Session`. Accessing the old names emits
-  `DeprecationWarning`.
+  `pyscraper.session.curl_cffi.Session`. Accessing the old names from the
+  canonical namespaces emits `DeprecationWarning`.
 - `pyscraper.requests` and `pyscraper.sessions` are compatibility shims that
-  emit `DeprecationWarning` on import. Use `pyscraper.session.requests` and
+  emit `DeprecationWarning` on module import. Their legacy class attributes do
+  not add a second warning. Use `pyscraper.session.requests` and
   `pyscraper.session` respectively. Old paths and class aliases will be removed
   in a future major release.
 

@@ -66,28 +66,18 @@ remain available through `__cause__`.
 `WebFileError` for other request or read failures. Timeout causes remain
 available through `__cause__`. Any exception raised by
 `response.raise_for_status()` is passed to the configured translator. Standard
-`requests.HTTPError` keeps the status-code default mapping and calls
-`WebFile.close()` as before. A custom Response status exception has
-`default=None` and `open_response()` cleans up only the response; going through
-the normal `open()` path still runs the existing open-failure cleanup for an
-owned session. The custom exception propagates unchanged unless the translator
-returns a replacement. Returning the original exception re-raises it without
-creating a self-referential `__cause__`.
-`WebFileSeekError` is raised when range requests are unsupported, the total
-size is unknown, the offset is negative or out of range, a positive-offset
-reopen does not return HTTP 206 with a matching `Content-Range`, or the
-response uses a non-identity `Content-Encoding`. Calling `seek()` before the
-response is open raises `WebFileError`. `download()` rejects an initial 206
-response with non-identity `Content-Encoding` as `WebFileError`.
+`requests.HTTPError` keeps the status-code default mapping; a custom Response
+status exception has `default=None` and propagates unchanged unless the
+translator returns a replacement. Returning the original exception re-raises it
+without creating a self-referential `__cause__`.
+`WebFileSeekError` is raised for seek-range/offset failures as specified in
+[Downloads](downloads.md#seeking). Calling `seek()` before the response is open
+raises `WebFileError`.
 
-`WebFile.size` uses the `Content-Range` complete-length when present, otherwise
-`Content-Length`. Malformed non-integer or negative headers raise
-`WebFileError` (with the original `ValueError` preserved as `__cause__` for
-non-integers). Missing/blank headers, a 206 without `Content-Range`, and an
-unknown complete-length (`*`) yield `None`; `download()` rejects an initial 206
-response with unknown total size. Implementation-level urllib3 classification
-details live in
-[architecture](../development/architecture.md#error-translation-details).
+Malformed response size headers raise `WebFileError`, while invalid or missing
+size metadata yields the unknown-size behavior specified in
+[Downloads](downloads.md). Implementation-level urllib3 classification details
+live in [architecture](../development/architecture.md#error-translation-details).
 
 ## HlsFile
 
@@ -100,14 +90,9 @@ own `status_code`.
 
 ## Reachability checks
 
-`WebPageRequests.exists()` and `WebPageCurlCffi.exists()` are status-code
-reachability checks; see
-[WebPage reachability checks](webpages.md#reachability-checks) for the full
-contract. They are reachability checks, not validity checks. `WebFile.exists()`
-checks the first response and maps 4xx to `False` (5xx raises
-`WebFileServerError`); `HlsFile.exists()` checks only the first playlist
-resource, maps 4xx, empty, or invalid playlists to `False`, and surfaces other
-failures. See [Downloads](downloads.md#recommended-pattern).
+Reachability failures use these exception families; operation-specific
+behavior is specified in [WebPage reachability checks](webpages.md#reachability-checks)
+and [Downloads](downloads.md#recommended-pattern).
 
 ## Status codes
 
@@ -120,7 +105,8 @@ timeouts, HLS-level errors) leave it as `None`.
 Caller-side programmer errors (`ValueError` / `TypeError` /
 `NotImplementedError` passed as arguments, argument guards, `_ensure_open`,
 `Response is not opened`), local filesystem failures (`OSError` from `mkdir` /
-`shutil.move` / `rmtree`), and the `RemoteDisconnected` retry policy are not
-wrapped. Malformed response headers are not caller errors and are wrapped as
-described above. No automatic transient/permanent classification is performed;
-callers branch on the exception type and `status_code` themselves.
+`shutil.move` / `rmtree`), the `RemoteDisconnected` retry policy, and browser
+session `close()` cleanup failures are not wrapped. Malformed response headers
+are not caller errors and are wrapped as described above. No automatic
+transient/permanent classification is performed; callers branch on the
+exception type and `status_code` themselves.

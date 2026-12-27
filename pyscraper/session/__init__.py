@@ -1,16 +1,16 @@
 """Session APIs: owned transports, known external adapters, and factories.
 
-Public names are loaded lazily so importing a transport submodule such as
-``pyscraper.session.cookies`` does not eagerly import requests or the optional
-curl_cffi backend. Owned transport classes live in
-``pyscraper.session.requests.Session`` and ``pyscraper.session.curl_cffi.Session``;
-the old ``Pyscraper*`` names are deprecated compatibility aliases.
+Optional curl_cffi exports and factory/adoption translators are loaded lazily.
+Owned transport classes live in ``pyscraper.session.requests.Session`` and
+``pyscraper.session.curl_cffi.Session``; the old ``Pyscraper*`` names are
+deprecated compatibility aliases.
 """
 
 from __future__ import annotations
 
 import importlib
 import warnings
+from importlib.util import find_spec
 
 from .cookies import (
     SessionCookieMixin,
@@ -48,6 +48,13 @@ __all__ = [
     "read_session_cookie_jar",
     "transform_session_cookie_jar",
 ]
+
+try:
+    _curl_cffi_available = find_spec("curl_cffi") is not None
+except (ImportError, AttributeError, ValueError):
+    _curl_cffi_available = False
+if _curl_cffi_available:
+    __all__.append("PyscraperCurlCffiSession")
 
 
 def __getattr__(name):

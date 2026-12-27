@@ -4,9 +4,11 @@ Session lifecycle, cookie policy ownership, factories, adoption, and extension
 points shared by the HTTP page backends and file handlers.
 
 Implementation: the [`pyscraper/session/`](../../pyscraper/session) package
-([`cookies.py`](../../pyscraper/session/cookies.py),
+([`_api.py`](../../pyscraper/session/_api.py),
+[`cookies.py`](../../pyscraper/session/cookies.py),
 [`state.py`](../../pyscraper/session/state.py),
 [`lifecycle.py`](../../pyscraper/session/lifecycle.py),
+[`translation.py`](../../pyscraper/session/translation.py),
 [`requests.py`](../../pyscraper/session/requests.py),
 [`curl_cffi.py`](../../pyscraper/session/curl_cffi.py), and the public
 [`__init__.py`](../../pyscraper/session/__init__.py)).
@@ -15,31 +17,22 @@ deprecated compatibility shims.
 
 ## Shared session lifecycle
 
-`HTTPSessionLifecycleMixin` owns the consumer-side HTTP session lifecycle,
-request headers, and default User-Agent handling, and delegates canonical
-cookie state to `SessionCookieState`. `RequestsMixin` subclasses
-it to supply a requests session factory; `WebFile`, `HlsFile`, and
-`WebPageRequests` use `RequestsMixin`, while `WebPageCurlCffi` uses
-`HTTPSessionLifecycleMixin` directly.
-
 Owned requests sessions apply `HostOnlyCookiePolicy` when preparing each
 request. For curl_cffi, request/redirect/cookie matching is delegated to
 curl_cffi/libcurl; pyscraper converts the canonical jar into curl_cffi's
-container and synchronizes response metadata. Owned curl_cffi sessions also
-avoid injecting the default User-Agent when `impersonate=` is active so
-impersonation headers are not overridden.
+container and synchronizes response metadata. HTTP pages using curl_cffi
+sessions avoid injecting the default User-Agent when `impersonate=` is active
+so impersonation headers are not overridden.
 
-Request headers are merged into the session's header mapping without replacing
-the container. Existing keys that differ only by case from an incoming header
-are removed before applying the incoming value, so external sessions with
-case-sensitive header mappings do not retain duplicate `user-agent` /
-`User-Agent` entries. Unrelated session headers stay intact, the container's
-identity and normal mapping operations (`update()`, item access, `pop()`) are
-preserved, and the same case-insensitive merge is used by `open_session()`, the
-`headers` property setter, and its effective-header getter. Default User-Agent
-presence is also detected case-insensitively. This applies to both owned and
-borrowed sessions; pyscraper does not prevent external code from adding
-case-only duplicates later through direct container updates.
+Request headers are merged case-insensitively into the existing session header
+container without replacing it. Keys differing only by case are removed before
+the incoming value is applied, unrelated headers remain, and normal mapping
+operations such as `update()` and item access remain available. Effective
+header reads and default User-Agent detection follow the same rule. This
+applies to owned and borrowed sessions; pyscraper does not prevent external
+code from adding case-only duplicates later through direct container updates.
+Implementation details live in
+[Architecture](../development/architecture.md#shared-session-and-file-architecture).
 
 ## Borrowed sessions
 
@@ -92,8 +85,9 @@ Use `read_session_cookie_jar(session, ...)` and
 `pyscraper.session`; they resolve the same known-type adapters. A custom
 session class can inherit `pyscraper.session.requests.Session`, inherit
 `SessionCookieMixin` alongside a known transport base, or remain a plain known
-subclass and use the helpers without gaining methods. Session factories return
-custom `session_class` values unchanged.
+subclass and use the helpers without gaining methods. Session factories do not
+wrap or subclass a supplied `session_class`; they instantiate that class
+directly and apply the requested setup.
 
 Direct construction is the standard Python API when no setup options are
 needed:
@@ -146,7 +140,7 @@ first adoption rejects sessions containing domainless cookies.
 `create_requests_session()` defaults to `pyscraper.session.requests.Session`
 and adds `response_class` / adapter factories and initial cookie/header setup.
 `create_curl_cffi_session()` defaults to `pyscraper.session.curl_cffi.Session`
-and returns custom `session_class` values unchanged. Both default classes
+and instantiates custom `session_class` values directly. Both default classes
 provide the session cookie methods; plain known subclasses passed by callers
 work with the module-level cookie helpers.
 

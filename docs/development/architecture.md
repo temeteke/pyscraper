@@ -17,12 +17,13 @@ pyscraper/
   constants.py             Shared constants
   utils.py                 URL and file-name helpers
   session/
-    __init__.py            Public session adoption/factories and lazy exports
+    __init__.py            Public session exports and lazy optional aliases
+    _api.py                Public session adoption and factory implementations
     cookies.py             Known-session cookie adapters and SessionCookieMixin
     lifecycle.py           Consumer-side HTTP session lifecycle/headers/UA mixin
     state.py               Consumer-side canonical cookie and bound-session state
     translation.py         Explicit exception translator adoption for sessions
-    requests.py            requests session factory and cookie-policy helpers
+    requests.py            Owned requests Session and cookie-policy helpers
     curl_cffi.py           Optional owned curl_cffi session subclass
   requests.py              Deprecated compatibility shim for session.requests
   sessions.py              Deprecated compatibility shim for session
@@ -87,11 +88,13 @@ pyscraper/
 
 ## Shared session and file architecture
 
-- `HTTPSessionLifecycleMixin` owns the backend-independent HTTP session lifecycle,
-  headers, cookies, and default User-Agent handling. `RequestsMixin` subclasses
-  it to supply a requests session factory. `WebPageRequests`, `WebFile`, and
-  `HlsFile` use `RequestsMixin`; `WebPageCurlCffi` uses `HTTPSessionLifecycleMixin`
-  directly. The full contract is in [Sessions](../spec/sessions.md).
+- `HTTPSessionLifecycleMixin` owns the consumer-side HTTP session lifecycle,
+  request headers, and default User-Agent handling. Canonical cookie and
+  bound-session state is owned by `SessionCookieState` and accessed through
+  lifecycle methods. `RequestsMixin` subclasses the lifecycle mixin to supply a
+  requests session factory. `WebPageRequests`, `WebFile`, and `HlsFile` use
+  `RequestsMixin`; `WebPageCurlCffi` uses `HTTPSessionLifecycleMixin` directly.
+  The full contract is in [Sessions](../spec/sessions.md).
 - `WebFile` (`WebFileMixin`, `RequestsMixin`, `FileIOBase`) handles downloads
   with range requests, progress callbacks, and seek support.
 - `HlsFile` (`HlsFileMixin`, `RequestsMixin`, `FileIOBase`) reuses the
@@ -256,6 +259,11 @@ it. `ResponseNotChunked` is response-format misuse (also a `ValueError`), so it
 is deliberately not a connection failure. Exceptions outside the
 `urllib3.exceptions.HTTPError` hierarchy propagate unchanged. The original
 timeout exception remains available as `__cause__`.
+
+For `WebFile` status handling, standard `requests.HTTPError` calls
+`WebFile.close()` as before. A custom Response status exception is handled at
+`open_response()` with response-only cleanup; the normal `open()` wrapper then
+runs the existing open-failure cleanup for an owned session.
 
 ### Version from Git tags
 

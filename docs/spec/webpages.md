@@ -89,9 +89,9 @@ clickable/actionable; element `click(timeout=0)` performs no additional
 clickability wait unless a positive timeout is given. Timeouts are in seconds.
 For `wait()` and `click()`, Playwright's `timeout=0` omits an explicit timeout
 and therefore uses Playwright's default timeout instead of disabling waiting;
-Selenium performs an immediate presence check for `wait(timeout=0)` / page
-`click(timeout=0)`, and element `click(timeout=0)` attempts the click without
-an additional wait.
+Selenium performs an immediate presence check for `wait(timeout=0)`, an
+immediate clickability/actionability check for page `click(timeout=0)`, and
+element `click(timeout=0)` attempts the click without an additional wait.
 `with element.switch():` and
 `with page.switch_to_frame(xpath):` temporarily scope subsequent DOM queries and
 interactions to the referenced frame and restore the previous scope on exit.
