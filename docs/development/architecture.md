@@ -45,9 +45,9 @@ pyscraper/
     base.py                Abstract WebPage base, parser mixin, element class
     http.py                Shared HTTP page lifecycle mixin and reachability
     helpers.py             Generic URL, proxy, dump, and scroll helpers
-    requests.py            requests-based backend (WebPage; legacy alias WebPageRequests)
-    curl.py                curl subprocess backend (WebPage; legacy alias WebPageCurl)
-    curl_cffi.py           Optional curl_cffi backend (guarded import; WebPage; legacy alias WebPageCurlCffi)
+    requests.py            requests-based backend (WebPage; compatibility alias WebPageRequests)
+    curl.py                curl subprocess backend (WebPage; compatibility alias WebPageCurl)
+    curl_cffi.py           Optional curl_cffi backend (guarded import; WebPage; compatibility alias WebPageCurlCffi)
     selenium/
       __init__.py          Selenium package exports and deprecated legacy aliases
       base.py              Shared Selenium helpers, element, SeleniumWebPage base
@@ -77,24 +77,28 @@ Public imports are the names documented in the
 [specifications](../spec/README.md) and exported by public package
 namespaces: `pyscraper`, `pyscraper.cookies`, `pyscraper.session`,
 `pyscraper.webpage` (base API and canonical backend modules), `pyscraper.webfile`,
-and `pyscraper.hlsfile`. Internal submodules such as
-`pyscraper.cookies.store`, `pyscraper.cookies.legacy_containers`,
-`pyscraper.webpage.helpers`, and the `base`/`core` modules under backend
-packages are implementation details without an import-compatibility guarantee.
+and `pyscraper.hlsfile`. Legacy backend class names and their top-level/package
+exports (`WebPageRequests`, `WebPageCurl`, `WebPageCurlCffi`, `WebPageSelenium*`,
+`WebPagePlaywright*`) are supported compatibility aliases to the same canonical
+classes and remain in their public `__all__` exports.
+
+Internal submodules such as `pyscraper.cookies.store`,
+`pyscraper.cookies.legacy_containers`, `pyscraper.webpage.helpers`, and the
+`base`/`core` modules under backend packages are implementation details without
+an import-compatibility guarantee.
 
 Deprecated compatibility layers are retained temporarily and emit
 `DeprecationWarning` when accessed from their legacy namespace:
 
-- old backend class names and their package/top-level exports (`WebPage*`)
 - `PyscraperRequestsSession` / `PyscraperCurlCffiSession` and the
   `pyscraper.requests` / `pyscraper.sessions` shims
 - package-level helper re-exports in `pyscraper.webfile`, `pyscraper.hlsfile`,
   `pyscraper.webpage.base`, and `pyscraper.webpage`
 - the `pyscraper.cookies.session_store` compatibility module
 
-Deprecated names are excluded from public `__all__` / star-import surfaces
-and will be removed in a future major release. New code should use the
-canonical names documented in the specifications.
+Deprecated compatibility names are excluded from public `__all__` /
+star-import surfaces and will be removed in a future major release. New code
+should use the canonical names documented in the specifications.
 
 ### Implementation entry points
 

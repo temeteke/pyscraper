@@ -34,15 +34,12 @@ def test_selenium_public_names():
         (firefox, "WebPageSeleniumFirefox"),
         (chrome, "WebPageSeleniumChrome"),
     ):
-        with pytest.warns(DeprecationWarning, match=name):
-            page_class = getattr(webpage_selenium, name)
+        page_class = getattr(webpage_selenium, name)
         assert module.WebPage.__name__ == "WebPage"
         assert page_class is module.WebPage
-        with pytest.warns(DeprecationWarning, match=name):
-            assert getattr(pyscraper, name) is page_class
-        assert name not in pyscraper.__all__
-    with pytest.warns(DeprecationWarning, match="WebPageSelenium"):
-        assert webpage_selenium.WebPageSelenium is webpage_selenium.SeleniumWebPage
+        assert getattr(pyscraper, name) is page_class
+        assert name in pyscraper.__all__
+    assert webpage_selenium.WebPageSelenium is webpage_selenium.SeleniumWebPage
     assert not hasattr(pyscraper, "WebPageChrome")
     assert not hasattr(pyscraper, "WebPageFirefox")
     assert not hasattr(webpage_selenium, "WebPageChrome")
@@ -62,12 +59,10 @@ def test_http_backend_canonical_webpage_and_legacy_aliases():
     assert issubclass(requests.WebPage, BaseWebPage)
     assert issubclass(curl.WebPage, BaseWebPage)
     for module, alias in ((requests, "WebPageRequests"), (curl, "WebPageCurl")):
-        with pytest.warns(DeprecationWarning, match=alias):
-            page_class = getattr(module, alias)
+        page_class = getattr(module, alias)
         assert page_class is module.WebPage
-        with pytest.warns(DeprecationWarning, match=alias):
-            assert getattr(pyscraper, alias) is page_class
-        assert alias not in pyscraper.__all__
+        assert getattr(pyscraper, alias) is page_class
+        assert alias in pyscraper.__all__
 
     spec = Path("docs/spec/webpages.md").read_text()
     assert "pyscraper.webpage.requests.WebPage" in spec
@@ -81,12 +76,9 @@ def test_selenium_variant_submodules_and_documentation():
     from pyscraper.webpage import selenium as webpage_selenium
     from pyscraper.webpage.selenium import base, chrome, firefox
 
-    with pytest.warns(DeprecationWarning, match="WebPageSelenium"):
-        assert webpage_selenium.WebPageSelenium is base.SeleniumWebPage
-    with pytest.warns(DeprecationWarning, match="WebPageSeleniumChrome"):
-        assert webpage_selenium.WebPageSeleniumChrome is chrome.WebPage
-    with pytest.warns(DeprecationWarning, match="WebPageSeleniumFirefox"):
-        assert webpage_selenium.WebPageSeleniumFirefox is firefox.WebPage
+    assert webpage_selenium.WebPageSelenium is base.SeleniumWebPage
+    assert webpage_selenium.WebPageSeleniumChrome is chrome.WebPage
+    assert webpage_selenium.WebPageSeleniumFirefox is firefox.WebPage
     assert issubclass(chrome.WebPage, base.SeleniumWebPage)
     assert issubclass(firefox.WebPage, base.SeleniumWebPage)
     assert chrome.WebPage.__name__ == firefox.WebPage.__name__ == "WebPage"

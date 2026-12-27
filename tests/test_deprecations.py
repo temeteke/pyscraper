@@ -13,27 +13,23 @@ def _assert_no_deprecation(func):
         return func()
 
 
-def test_webpage_backend_aliases_are_deprecated_and_canonical_names_are_clean():
+def test_webpage_backend_aliases_are_supported_and_canonical_names_are_clean():
     import pyscraper
     from pyscraper.webpage import curl, requests
     from pyscraper.webpage.requests import WebPage as RequestsWebPage
 
     assert _assert_no_deprecation(lambda: requests.WebPage) is RequestsWebPage
-    with pytest.warns(DeprecationWarning, match="WebPageRequests"):
-        assert requests.WebPageRequests is RequestsWebPage
-    with pytest.warns(DeprecationWarning, match="WebPageRequests"):
-        assert pyscraper.WebPageRequests is RequestsWebPage
+    assert _assert_no_deprecation(lambda: requests.WebPageRequests) is RequestsWebPage
+    assert _assert_no_deprecation(lambda: pyscraper.WebPageRequests) is RequestsWebPage
 
     from pyscraper.webpage.curl import WebPage as CurlWebPage
 
     assert _assert_no_deprecation(lambda: curl.WebPage) is CurlWebPage
-    with pytest.warns(DeprecationWarning, match="WebPageCurl"):
-        assert curl.WebPageCurl is CurlWebPage
-    with pytest.warns(DeprecationWarning, match="WebPageCurl"):
-        assert pyscraper.WebPageCurl is CurlWebPage
+    assert _assert_no_deprecation(lambda: curl.WebPageCurl) is CurlWebPage
+    assert _assert_no_deprecation(lambda: pyscraper.WebPageCurl) is CurlWebPage
 
 
-def test_curl_cffi_alias_is_deprecated_when_extra_is_available():
+def test_curl_cffi_alias_is_supported_when_extra_is_available():
     import importlib.util
 
     if importlib.util.find_spec("curl_cffi") is None:
@@ -43,11 +39,10 @@ def test_curl_cffi_alias_is_deprecated_when_extra_is_available():
     from pyscraper.webpage.curl_cffi import WebPage
 
     assert _assert_no_deprecation(lambda: WebPage).__name__ == "WebPage"
-    with pytest.warns(DeprecationWarning, match="WebPageCurlCffi"):
-        assert pyscraper.WebPageCurlCffi is WebPage
+    assert _assert_no_deprecation(lambda: pyscraper.WebPageCurlCffi) is WebPage
 
 
-def test_selenium_aliases_are_deprecated_when_extra_is_available():
+def test_selenium_aliases_are_supported_when_extra_is_available():
     import importlib.util
 
     if importlib.util.find_spec("selenium") is None:
@@ -57,19 +52,14 @@ def test_selenium_aliases_are_deprecated_when_extra_is_available():
     from pyscraper.webpage import selenium
     from pyscraper.webpage.selenium import base, chrome, firefox
 
-    with pytest.warns(DeprecationWarning, match="WebPageSelenium"):
-        assert selenium.WebPageSelenium is base.SeleniumWebPage
-    with pytest.warns(DeprecationWarning, match="WebPageSeleniumChrome"):
-        assert selenium.WebPageSeleniumChrome is chrome.WebPage
-    with pytest.warns(DeprecationWarning, match="WebPageSeleniumFirefox"):
-        assert selenium.WebPageSeleniumFirefox is firefox.WebPage
-    with pytest.warns(DeprecationWarning, match="WebPageSeleniumChrome"):
-        assert pyscraper.WebPageSeleniumChrome is chrome.WebPage
-    with pytest.warns(DeprecationWarning, match="WebPageSeleniumFirefox"):
-        assert pyscraper.WebPageSeleniumFirefox is firefox.WebPage
+    assert _assert_no_deprecation(lambda: selenium.WebPageSelenium) is base.SeleniumWebPage
+    assert _assert_no_deprecation(lambda: selenium.WebPageSeleniumChrome) is chrome.WebPage
+    assert _assert_no_deprecation(lambda: selenium.WebPageSeleniumFirefox) is firefox.WebPage
+    assert _assert_no_deprecation(lambda: pyscraper.WebPageSeleniumChrome) is chrome.WebPage
+    assert _assert_no_deprecation(lambda: pyscraper.WebPageSeleniumFirefox) is firefox.WebPage
 
 
-def test_playwright_aliases_are_deprecated_when_extra_is_available():
+def test_playwright_aliases_are_supported_when_extra_is_available():
     import importlib.util
 
     if importlib.util.find_spec("playwright") is None:
@@ -79,16 +69,11 @@ def test_playwright_aliases_are_deprecated_when_extra_is_available():
     from pyscraper.webpage import playwright
     from pyscraper.webpage.playwright import base, chromium, firefox, webkit
 
-    with pytest.warns(DeprecationWarning, match="WebPagePlaywright"):
-        assert playwright.WebPagePlaywright is base.PlaywrightWebPage
-    with pytest.warns(DeprecationWarning, match="WebPagePlaywrightChromium"):
-        assert playwright.WebPagePlaywrightChromium is chromium.WebPage
-    with pytest.warns(DeprecationWarning, match="WebPagePlaywrightFirefox"):
-        assert playwright.WebPagePlaywrightFirefox is firefox.WebPage
-    with pytest.warns(DeprecationWarning, match="WebPagePlaywrightWebKit"):
-        assert playwright.WebPagePlaywrightWebKit is webkit.WebPage
-    with pytest.warns(DeprecationWarning, match="WebPagePlaywrightChromium"):
-        assert pyscraper.WebPagePlaywrightChromium is chromium.WebPage
+    assert _assert_no_deprecation(lambda: playwright.WebPagePlaywright) is base.PlaywrightWebPage
+    assert _assert_no_deprecation(lambda: playwright.WebPagePlaywrightChromium) is chromium.WebPage
+    assert _assert_no_deprecation(lambda: playwright.WebPagePlaywrightFirefox) is firefox.WebPage
+    assert _assert_no_deprecation(lambda: playwright.WebPagePlaywrightWebKit) is webkit.WebPage
+    assert _assert_no_deprecation(lambda: pyscraper.WebPagePlaywrightChromium) is chromium.WebPage
 
 
 def test_webpage_helper_reexports_are_deprecated():
@@ -152,27 +137,28 @@ def test_warn_deprecated_uses_standard_message():
         warn_deprecated("old.name", "new.name")
 
 
-def test_deprecated_names_are_not_in_public_all():
+def test_public_and_deprecated_export_membership():
+    import importlib.util
+
     import pyscraper
     import pyscraper.session
     import pyscraper.webpage
-    from pyscraper.webpage import playwright, selenium
+    from pyscraper.webpage import curl, playwright, requests, selenium
 
-    for name in (
-        "WebPageRequests",
-        "WebPageCurl",
-        "WebPageCurlCffi",
-        "WebPageSeleniumChrome",
-        "WebPageSeleniumFirefox",
-        "WebPagePlaywrightChromium",
-        "WebPagePlaywrightFirefox",
-        "WebPagePlaywrightWebKit",
-        "PyscraperRequestsSession",
-        "PyscraperCurlCffiSession",
-    ):
+    for name in ("WebPageRequests", "WebPageCurl"):
+        assert name in pyscraper.__all__
+    assert ("WebPageSeleniumChrome" in pyscraper.__all__) is (
+        importlib.util.find_spec("selenium") is not None
+    )
+    assert ("WebPagePlaywrightChromium" in pyscraper.__all__) is (
+        importlib.util.find_spec("playwright") is not None
+    )
+    assert ("WebPageCurlCffi" in pyscraper.__all__) is (
+        importlib.util.find_spec("curl_cffi") is not None
+    )
+    for name in ("PyscraperRequestsSession", "PyscraperCurlCffiSession"):
         assert name not in pyscraper.__all__
-    assert "PyscraperRequestsSession" not in pyscraper.session.__all__
-    assert "PyscraperCurlCffiSession" not in pyscraper.session.__all__
+        assert name not in pyscraper.session.__all__
     for name in (
         "configure_no_proxy_for_remote",
         "dump_html",
@@ -180,8 +166,10 @@ def test_deprecated_names_are_not_in_public_all():
         "merge_url_params",
     ):
         assert name not in pyscraper.webpage.__all__
-    assert "WebPageSeleniumFirefox" not in selenium.__all__
-    assert "WebPagePlaywrightChromium" not in playwright.__all__
+    assert "WebPageRequests" in requests.__all__
+    assert "WebPageCurl" in curl.__all__
+    assert "WebPageSeleniumFirefox" in selenium.__all__
+    assert "WebPagePlaywrightChromium" in playwright.__all__
 
 
 def test_hlsfile_module_object_aliases_are_deprecated_when_extra_is_available():

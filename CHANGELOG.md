@@ -32,15 +32,13 @@ tag.
   `pyscraper.webpage.selenium` / `pyscraper.webpage.playwright` legacy names
   and top-level browser exports remain aliases to the same classes, and
   optional browser dependencies remain lazily imported from the top level.
+  Legacy backend class names and top-level/package exports
+  (`WebPageRequests`, `WebPageCurl`, `WebPageCurlCffi`, `WebPageSelenium*`,
+  `WebPagePlaywright*`) remain supported compatibility aliases to the
+  canonical `WebPage` classes.
 
 ### Deprecated
 
-- The legacy backend class names and top-level/package exports
-  (`WebPageRequests`, `WebPageCurl`, `WebPageCurlCffi`, `WebPageSelenium*`,
-  `WebPagePlaywright*`) are deprecated compatibility aliases that emit
-  `DeprecationWarning`; use the canonical `WebPage` class from each backend
-  module. Deprecated class aliases and shims will be removed in a future major
-  release.
 - Package-level compatibility re-exports in `pyscraper.webfile`,
   `pyscraper.hlsfile`, `pyscraper.webpage.base`, and `pyscraper.webpage`, plus
   the `pyscraper.cookies.session_store` module, are deprecated and emit

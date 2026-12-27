@@ -228,9 +228,8 @@ def test_public_export():
     assert WebPage.__name__ == "WebPage"
     assert WebPage.__module__ == "pyscraper.webpage.curl_cffi"
     assert issubclass(WebPage, BaseWebPage)
-    with pytest.warns(DeprecationWarning, match="WebPageCurlCffi"):
-        assert pyscraper.WebPageCurlCffi is WebPage
-    assert "WebPageCurlCffi" not in pyscraper.__all__
+    assert pyscraper.WebPageCurlCffi is WebPage
+    assert "WebPageCurlCffi" in pyscraper.__all__
 
 
 def test_session_and_impersonate_are_mutually_exclusive():

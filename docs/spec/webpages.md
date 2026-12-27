@@ -51,15 +51,13 @@ fetching/parsing contract, XPath selectors). Each backend subclasses it:
   `PlaywrightWebPage` provides `save_storage_state()` for client-owned
   persistence.
 
-Legacy class names remain deprecated compatibility aliases to the same
-canonical classes and emit `DeprecationWarning` when accessed. `WebPageRequests`,
-`WebPageCurlCffi`, and `WebPageCurl` are also available as top-level
-`pyscraper` exports. For browser backends, package-level base aliases
-`WebPageSelenium` / `WebPagePlaywright` and variant aliases
+Legacy class names remain supported compatibility aliases to the same canonical
+classes: `WebPageRequests`, `WebPageCurlCffi`, and `WebPageCurl` are also
+available as top-level `pyscraper` exports. For browser backends, package-level
+base aliases `WebPageSelenium` / `WebPagePlaywright` and variant aliases
 (`WebPageSeleniumFirefox`, `WebPagePlaywrightChromium`, etc.) remain on their
 browser packages; the variant aliases also remain top-level `pyscraper`
-exports. Deprecated aliases and legacy shims will be removed in a future major
-release.
+exports. Canonical module imports remain the preferred API.
 
 ## Lifecycle and state
 
