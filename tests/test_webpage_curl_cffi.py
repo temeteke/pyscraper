@@ -16,9 +16,9 @@ try:
         Cookie,
         CookieJar,
         WebPageConnectionError,
-        WebPageCurlCffi,
         WebPageError,
     )
+    from pyscraper.webpage.curl_cffi import WebPage as WebPageCurlCffi
 except ImportError as exc:
     cause = exc.__cause__
     if (
@@ -195,7 +195,7 @@ class BlockCurlCffi:
 
 sys.meta_path.insert(0, BlockCurlCffi())
 import pyscraper
-from pyscraper import WebPageRequests
+from pyscraper.webpage.requests import WebPage as WebPageRequests
 
 assert "curl_cffi" not in sys.modules
 assert "WebPageCurlCffi" not in pyscraper.__all__
@@ -222,8 +222,13 @@ for accessor in (
 
 def test_public_export():
     import pyscraper
+    from pyscraper.webpage.base import WebPage as BaseWebPage
+    from pyscraper.webpage.curl_cffi import WebPage
 
-    assert pyscraper.WebPageCurlCffi is WebPageCurlCffi
+    assert WebPage.__name__ == "WebPage"
+    assert WebPage.__module__ == "pyscraper.webpage.curl_cffi"
+    assert issubclass(WebPage, BaseWebPage)
+    assert pyscraper.WebPageCurlCffi is WebPage
     assert "WebPageCurlCffi" in pyscraper.__all__
 
 

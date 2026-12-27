@@ -10,8 +10,8 @@ from .requests import (
     Session as RequestsSession,
 )
 from .requests import (
-    _apply_requests_cookie_policy,
-    _sync_requests_response_cookies,
+    apply_requests_cookie_policy,
+    sync_requests_response_cookies,
 )
 from .translation import adopt_exception_translator
 
@@ -19,7 +19,7 @@ from .translation import adopt_exception_translator
 def _validate_adoptable_cookies(session):
     from collections.abc import Mapping
 
-    from pyscraper.cookies.session_store import resolve_http_cookie_jar
+    from pyscraper.cookies.store import resolve_http_cookie_jar
 
     raw = getattr(session, "cookies", None)
     native = resolve_http_cookie_jar(raw)
@@ -54,10 +54,10 @@ def _adopt_requests_session(session):
     original_send = session.send
 
     def prepare_request(self, request):
-        return _apply_requests_cookie_policy(self, request, original_prepare_request)
+        return apply_requests_cookie_policy(self, request, original_prepare_request)
 
     def send(self, request, **kwargs):
-        return _sync_requests_response_cookies(self, request, original_send, **kwargs)
+        return sync_requests_response_cookies(self, request, original_send, **kwargs)
 
     session.prepare_request = MethodType(prepare_request, session)
     session.send = MethodType(send, session)
@@ -157,7 +157,7 @@ def create_requests_session(
     if headers:
         session.headers.update(headers)
     if cookies is not None:
-        from pyscraper.cookies.session_store import apply_cookie_jar
+        from pyscraper.cookies.store import apply_cookie_jar
 
         apply_cookie_jar(session, cookies, url=url)
     adopt_cookie_policy(session)
@@ -181,9 +181,10 @@ def create_curl_cffi_session(
 
     The default session class is the owned
     ``pyscraper.session.curl_cffi.Session`` subclass, which adds session cookie
-    methods. A supplied ``session_class`` is returned unchanged; known
-    curl_cffi subclasses still work with the module-level cookie helpers. When
-    provided, ``exception_translator`` is adopted on the returned session.
+    methods. A supplied ``session_class`` is instantiated directly without
+    wrapping or subclassing; known curl_cffi subclasses still work with the
+    module-level cookie helpers. When provided, ``exception_translator`` is
+    adopted on the returned session.
     Redirects, authentication, and cookie scoping are left to curl_cffi/libcurl.
     Use :func:`mark_cookie_attributes` or :func:`sync_response_cookies`
     explicitly if response attribute metadata is needed for direct session
@@ -201,7 +202,7 @@ def create_curl_cffi_session(
     if headers:
         session.headers.update(headers)
     if cookies is not None:
-        from pyscraper.cookies.session_store import apply_cookie_jar
+        from pyscraper.cookies.store import apply_cookie_jar
 
         apply_cookie_jar(session, cookies, url=url)
     if exception_translator is not None:

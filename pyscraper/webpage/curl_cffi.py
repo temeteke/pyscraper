@@ -5,7 +5,9 @@ from pyscraper.errors import ExceptionTranslator
 from pyscraper.session.curl_cffi import Session as CurlCffiSession
 from pyscraper.session.lifecycle import HTTPSessionLifecycleMixin
 from pyscraper.webpage.base import (
-    WebPage,
+    WebPage as BaseWebPage,
+)
+from pyscraper.webpage.base import (
     WebPageConnectionError,
     WebPageError,
 )
@@ -26,7 +28,7 @@ except ImportError as exc:
     raise ImportError(_CURL_CFFI_INSTALL_HINT) from exc
 
 
-class WebPageCurlCffi(WebPageHTTPMixin, HTTPSessionLifecycleMixin, WebPage):
+class WebPage(WebPageHTTPMixin, HTTPSessionLifecycleMixin, BaseWebPage):
     """HTTP page backend powered by the optional ``curl-cffi`` package."""
 
     def __init__(
@@ -104,3 +106,7 @@ class WebPageCurlCffi(WebPageHTTPMixin, HTTPSessionLifecycleMixin, WebPage):
     def _after_response(self, response):
         sync_response_cookies(self.session, response)
         self._refresh_cookie_jar()
+
+
+WebPageCurlCffi = WebPage
+__all__ = ["WebPage", "WebPageCurlCffi"]

@@ -3,14 +3,16 @@ import requests
 from pyscraper.cookies.http_headers import mark_cookie_attributes
 from pyscraper.session.requests import RequestsMixin
 from pyscraper.webpage.base import (
-    WebPage,
+    WebPage as BaseWebPage,
+)
+from pyscraper.webpage.base import (
     WebPageConnectionError,
     WebPageError,
 )
 from pyscraper.webpage.http import WebPageHTTPMixin
 
 
-class WebPageRequests(WebPageHTTPMixin, RequestsMixin, WebPage):
+class WebPage(WebPageHTTPMixin, RequestsMixin, BaseWebPage):
     def _request_page(self):
         return self.session.get(self.request_url, timeout=self.timeout)
 
@@ -23,3 +25,7 @@ class WebPageRequests(WebPageHTTPMixin, RequestsMixin, WebPage):
 
     def _after_response(self, response):
         mark_cookie_attributes(response, self.session.cookies)
+
+
+WebPageRequests = WebPage
+__all__ = ["WebPage", "WebPageRequests"]

@@ -13,7 +13,7 @@ from .model import (
     coerce_cookie_jar,
 )
 from .requests_adapter import HostOnlyRequestsCookieJar
-from .session_store import (
+from .store import (
     CookieStore,
     UnsupportedCookieSessionError,
     apply_cookie_jar,

@@ -6,13 +6,13 @@ from urllib.parse import urlsplit
 from .model import (
     SAME_SITE_TO_BROWSER,
     CookieJar,
-    _is_http_domain_cookie,
-    _normalize_same_site,
     default_cookie_path,
+    is_http_domain_cookie,
     is_ip_domain,
     normalize_host,
+    normalize_same_site,
 )
-from .session_store import resolve_http_cookie_jar
+from .store import resolve_http_cookie_jar
 
 
 @dataclass(frozen=True)
@@ -167,7 +167,7 @@ def parse_response_cookies(response) -> list[ResponseCookie]:
                     host_only=host_only,
                     http_only="httponly" in attributes,
                     same_site=(
-                        _normalize_same_site(same_site) if isinstance(same_site, str) else None
+                        normalize_same_site(same_site) if isinstance(same_site, str) else None
                     ),
                     attributes=dict(attributes),
                 )
@@ -223,7 +223,7 @@ def mark_cookie_attributes(response, jar):
                 cookie_domain = normalize_host((cookie.domain or "").lstrip("."))
                 if cookie_domain != parsed.domain:
                     continue
-                is_domain_cookie = _is_http_domain_cookie(cookie)
+                is_domain_cookie = is_http_domain_cookie(cookie)
                 if parsed.host_only:
                     if is_domain_cookie:
                         continue

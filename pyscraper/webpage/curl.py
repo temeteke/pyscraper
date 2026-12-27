@@ -2,12 +2,15 @@ import logging
 import subprocess
 from functools import cached_property
 
-from pyscraper.webpage.base import WebPage, WebPageConnectionError, WebPageError
+from pyscraper.webpage.base import (
+    WebPage as BaseWebPage,
+)
+from pyscraper.webpage.base import WebPageConnectionError, WebPageError
 
 logger = logging.getLogger(__name__)
 
 
-class WebPageCurl(WebPage):
+class WebPage(BaseWebPage):
     @cached_property
     def html(self):
         try:
@@ -22,8 +25,12 @@ class WebPageCurl(WebPage):
         except (UnicodeDecodeError, LookupError) as e:
             raise WebPageError(e) from e
 
-    @WebPage.url.setter
+    @BaseWebPage.url.setter
     def url(self, value):
-        WebPage.url.fset(self, value)
+        BaseWebPage.url.fset(self, value)
         # Drop the cached curl result so a URL change refetches.
         self.__dict__.pop("html", None)
+
+
+WebPageCurl = WebPage
+__all__ = ["WebPage", "WebPageCurl"]

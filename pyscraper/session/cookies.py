@@ -14,11 +14,15 @@ import sys
 from requests.cookies import RequestsCookieJar
 from requests.sessions import Session as RequestsSession
 
+from pyscraper.cookies.legacy_containers import (
+    read_legacy_cookie_jar,
+    transform_legacy_cookie_jar,
+)
 from pyscraper.cookies.model import CookieJar, is_http_cookie_jar
-from pyscraper.cookies.session_store import (
+from pyscraper.cookies.store import (
     UnsupportedCookieSessionError,
-    _prepared_http_cookies,
-    _replace_http_cookie_jar,
+    prepare_http_cookies,
+    replace_http_cookie_jar,
 )
 
 
@@ -53,8 +57,8 @@ class _NativeJarCookieAdapter:
                 raise TypeError(
                     f"Cookie transform must return CookieJar, got {type(updated).__name__}"
                 )
-            prepared = _prepared_http_cookies(updated)
-            _replace_http_cookie_jar(self.jar, prepared)
+            prepared = prepare_http_cookies(updated)
+            replace_http_cookie_jar(self.jar, prepared)
         return updated
 
 
@@ -66,14 +70,20 @@ class _CurlCffiCookieAdapter(_NativeJarCookieAdapter):
     pass
 
 
-def _resolve_session_cookie_adapter(session):
-    """Return the adapter for a known session type.
+class _LegacySessionCookieAdapter:
+    """Fallback adapter for legacy structural cookie containers."""
 
-    Only concrete transports with known cookie-container contracts are
-    accepted: ``requests.Session`` and ``curl_cffi.requests.Session`` subclasses.
-    The curl_cffi check is limited to an already-imported module so importing a
-    pyscraper session helper never imports the optional dependency.
-    """
+    def __init__(self, session):
+        self.session = session
+
+    def read(self, *, url=None, domain=None):
+        return read_legacy_cookie_jar(self.session, url=url, domain=domain)
+
+    def transform(self, transform, *, url=None, domain=None):
+        return transform_legacy_cookie_jar(self.session, transform, url=url, domain=domain)
+
+
+def _resolve_known_session_cookie_adapter(session):
     if isinstance(session, RequestsSession):
         jar = getattr(session, "cookies", None)
         if not isinstance(jar, RequestsCookieJar):
@@ -100,11 +110,22 @@ def _resolve_session_cookie_adapter(session):
     raise _unsupported(session)
 
 
-def _try_resolve_session_cookie_adapter(session):
+def resolve_session_cookie_adapter(session, *, allow_legacy=False):
+    """Return the cookie adapter for a session.
+
+    Known requests and curl_cffi sessions use the canonical transport adapters.
+    With ``allow_legacy=True``, other sessions (or known sessions whose cookie
+    container is unsupported) fall back to the legacy structural cookie
+    container adapter used by page/file cookie state. Public session cookie
+    helpers leave it disabled so unknown sessions raise
+    :class:`UnsupportedCookieSessionError`.
+    """
     try:
-        return _resolve_session_cookie_adapter(session)
+        return _resolve_known_session_cookie_adapter(session)
     except UnsupportedCookieSessionError:
-        return None
+        if allow_legacy:
+            return _LegacySessionCookieAdapter(session)
+        raise
 
 
 class SessionCookieMixin:
@@ -118,11 +139,11 @@ class SessionCookieMixin:
 
     def read_cookie_jar(self, *, url=None, domain=None) -> CookieJar:
         """Return a detached canonical snapshot of this session's cookies."""
-        return _resolve_session_cookie_adapter(self).read(url=url, domain=domain)
+        return resolve_session_cookie_adapter(self).read(url=url, domain=domain)
 
     def transform_cookie_jar(self, transform, *, url=None, domain=None) -> CookieJar:
         """Atomically update this session's cookies under its transport lock."""
-        return _resolve_session_cookie_adapter(self).transform(transform, url=url, domain=domain)
+        return resolve_session_cookie_adapter(self).transform(transform, url=url, domain=domain)
 
 
 def read_session_cookie_jar(session, *, url=None, domain=None) -> CookieJar:
@@ -135,7 +156,7 @@ def read_session_cookie_jar(session, *, url=None, domain=None) -> CookieJar:
     :class:`UnsupportedCookieSessionError` for unknown sessions or unsupported
     cookie containers.
     """
-    return _resolve_session_cookie_adapter(session).read(url=url, domain=domain)
+    return resolve_session_cookie_adapter(session).read(url=url, domain=domain)
 
 
 def transform_session_cookie_jar(session, transform, *, url=None, domain=None) -> CookieJar:
@@ -149,4 +170,11 @@ def transform_session_cookie_jar(session, transform, *, url=None, domain=None) -
     :class:`UnsupportedCookieSessionError` for unknown sessions, unsupported
     containers, or containers without a usable transport lock.
     """
-    return _resolve_session_cookie_adapter(session).transform(transform, url=url, domain=domain)
+    return resolve_session_cookie_adapter(session).transform(transform, url=url, domain=domain)
+
+
+__all__ = [
+    "SessionCookieMixin",
+    "read_session_cookie_jar",
+    "transform_session_cookie_jar",
+]

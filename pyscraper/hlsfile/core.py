@@ -7,91 +7,20 @@ from contextlib import contextmanager
 from functools import cached_property
 from inspect import getattr_static
 from pathlib import Path
-from urllib.parse import urljoin, urlparse, urlunparse
+from urllib.parse import urljoin, urlparse
 
 from pyscraper.cookies.model import CookieInput, coerce_cookie_jar
-from pyscraper.errors import ExceptionTranslator, PyscraperError
+from pyscraper.errors import ExceptionTranslator
 from pyscraper.session.requests import RequestsMixin
-from pyscraper.utils import safe_file_name_from_url
-from pyscraper.webfile import (
-    FileIOBase,
-    MyTqdm,
-    WebFile,
-    WebFileClientError,
-    WebFileMixin,
-)
+from pyscraper.webfile.base import FileIOBase, MyTqdm, WebFileMixin
+from pyscraper.webfile.core import WebFile
+from pyscraper.webfile.errors import WebFileClientError
 
-_HLS_INSTALL_HINT = (
-    "HLS support requires the optional 'hls' extra. "
-    'Install it with: pip install "pyscraper[hls]"'
-)
+from ._deps import ffmpy, m3u8
+from .errors import HlsFileError
+from .paths import _apply_base_query_string, _safe_basename, _validate_temp_directory
 
-try:
-    import ffmpy
-except ImportError as exc:
-    if (exc.name or "").split(".")[0] != "ffmpy":
-        raise
-    raise ImportError(_HLS_INSTALL_HINT) from exc
-
-try:
-    import m3u8
-except ImportError as exc:
-    if (exc.name or "").split(".")[0] != "m3u8":
-        raise
-    raise ImportError(_HLS_INSTALL_HINT) from exc
-
-logger = logging.getLogger(__name__)
-
-
-def _safe_basename(url):
-    """Return a usable local filename for a URL basename."""
-    return safe_file_name_from_url(url, "video")
-
-
-def _apply_base_query_string(url, base_qs):
-    """Append ``base_qs`` to ``url`` when it has no query string."""
-    if base_qs:
-        parsed = urlparse(url)
-        if not parsed.query:
-            return urlunparse(parsed._replace(query=base_qs))
-    return url
-
-
-def _validate_temp_directory(temp_directory, file_path):
-    """Reject a scratch directory that ``shutil.rmtree`` must not remove.
-
-    Raises ``ValueError`` for empty or whitespace-only values, ``.``, ``..``,
-    the current working directory or its ancestors, the filesystem root, and the
-    output file or its ancestors.
-    """
-    raw = str(temp_directory)
-    if raw.rstrip("/\\").strip() in ("", ".", ".."):
-        raise ValueError(f"Invalid temp_directory: {temp_directory!r}")
-    resolved = Path(temp_directory).resolve()
-    if resolved == resolved.parent:
-        raise ValueError(f"Invalid temp_directory (filesystem root): {temp_directory!r}")
-    cwd = Path.cwd().resolve()
-    if resolved == cwd or resolved in cwd.parents:
-        raise ValueError(
-            f"Invalid temp_directory (current working directory or its ancestor): "
-            f"{temp_directory!r}"
-        )
-    output = Path(file_path).resolve()
-    if resolved == output or resolved in output.parents:
-        raise ValueError(
-            f"temp_directory {temp_directory!r} must not contain the output file {file_path!r}"
-        )
-    return Path(temp_directory)
-
-
-class HlsFileError(PyscraperError):
-    """Base class for HLS failures (e.g. encrypted streams).
-
-    ``status_code`` is None for HLS-level failures. Segment download
-    failures propagate as ``WebFile*`` errors carrying their own
-    ``status_code``. No automatic transient/permanent classification
-    is performed.
-    """
+logger = logging.getLogger("pyscraper.hlsfile")
 
 
 class HlsFileMixin(WebFileMixin):

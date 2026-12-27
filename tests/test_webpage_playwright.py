@@ -16,14 +16,45 @@ from pyscraper.webpage import (
     WebPageBrowserError,
     WebPageError,
 )
-from pyscraper.webpage.playwright import (
-    CaptureSession,
-    PlaywrightWebPageElement,
-    WebPagePlaywright,
-    WebPagePlaywrightChromium,
-    WebPagePlaywrightFirefox,
-    WebPagePlaywrightWebKit,
-)
+from pyscraper.webpage.playwright.base import CaptureSession, PlaywrightWebPageElement
+from pyscraper.webpage.playwright.base import PlaywrightWebPage as WebPagePlaywright
+from pyscraper.webpage.playwright.chromium import WebPage as WebPagePlaywrightChromium
+from pyscraper.webpage.playwright.firefox import WebPage as WebPagePlaywrightFirefox
+from pyscraper.webpage.playwright.webkit import WebPage as WebPagePlaywrightWebKit
+
+
+def test_playwright_variant_submodules_and_documentation():
+    from pathlib import Path
+
+    from pyscraper.webpage import playwright as webpage_playwright
+    from pyscraper.webpage.playwright import base, chromium, firefox, webkit
+
+    assert webpage_playwright.WebPagePlaywright is base.PlaywrightWebPage
+    assert webpage_playwright.WebPagePlaywrightChromium is chromium.WebPage
+    assert webpage_playwright.WebPagePlaywrightFirefox is firefox.WebPage
+    assert webpage_playwright.WebPagePlaywrightWebKit is webkit.WebPage
+    assert issubclass(chromium.WebPage, base.PlaywrightWebPage)
+    assert issubclass(firefox.WebPage, base.PlaywrightWebPage)
+    assert issubclass(webkit.WebPage, base.PlaywrightWebPage)
+    assert (
+        chromium.WebPage.__name__
+        == firefox.WebPage.__name__
+        == webkit.WebPage.__name__
+        == "WebPage"
+    )
+    assert base.PlaywrightWebPage.__module__ == "pyscraper.webpage.playwright.base"
+    assert chromium.WebPage.__module__ == "pyscraper.webpage.playwright.chromium"
+    assert firefox.WebPage.__module__ == "pyscraper.webpage.playwright.firefox"
+    assert webkit.WebPage.__module__ == "pyscraper.webpage.playwright.webkit"
+
+    architecture = Path("docs/development/architecture.md").read_text()
+    spec = Path("docs/spec/webpages.md").read_text()
+    tree = architecture.split("    playwright/\n", 1)[1].split("  cookies/\n", 1)[0]
+    for module in Path(webpage_playwright.__file__).parent.glob("*.py"):
+        assert module.name in tree
+    assert "pyscraper.webpage.playwright.chromium.WebPage" in spec
+    assert "pyscraper.webpage.playwright.firefox.WebPage" in spec
+    assert "pyscraper.webpage.playwright.webkit.WebPage" in spec
 
 
 @pytest.fixture
@@ -1744,3 +1775,21 @@ class TestWebPagePlaywrightIntegration:
             assert isinstance(saved, dict)
         with WebPagePlaywrightChromium(self.TARGET, storage_state=str(state_file)) as wp2:
             assert "<h1>Header</h1>" in wp2.html or "<h1>Test</h1>" in wp2.html
+
+
+def test_playwright_package_public_all_excludes_internal_exports():
+    from pyscraper.webpage import playwright
+
+    assert playwright.__all__ == [
+        "WebPagePlaywright",
+        "WebPagePlaywrightChromium",
+        "WebPagePlaywrightFirefox",
+        "WebPagePlaywrightWebKit",
+    ]
+    assert hasattr(playwright, "CaptureSession")
+    assert hasattr(playwright, "PlaywrightWebPage")
+    assert hasattr(playwright, "PlaywrightWebPageElement")
+    assert hasattr(playwright, "RequestEntry")
+    assert hasattr(playwright, "PlaywrightError")
+    assert hasattr(playwright, "PlaywrightTimeoutError")
+    assert hasattr(playwright, "logger")

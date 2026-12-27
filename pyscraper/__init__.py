@@ -25,17 +25,14 @@ from .cookies import (
 from .cookies import (
     sync_response_cookies as sync_response_cookies,
 )
-from .cookies.session_store import (
+from .cookies.store import (
     UnsupportedCookieSessionError as UnsupportedCookieSessionError,
 )
-from .cookies.session_store import (
+from .cookies.store import (
     apply_cookie_jar as apply_cookie_jar,
 )
 from .errors import ExceptionTranslator as ExceptionTranslator
 from .errors import PyscraperError as PyscraperError
-from .session import (
-    SessionCookieMixin as SessionCookieMixin,
-)
 from .session import (
     adopt_cookie_policy as adopt_cookie_policy,
 )
@@ -81,19 +78,27 @@ _DEPRECATED_EXPORTS = {
         "Session",
         "PyscraperCurlCffiSession is deprecated; use pyscraper.session.curl_cffi.Session instead",
     ),
+    "CaptureSession": (
+        ".webpage.playwright.base",
+        "CaptureSession",
+        "CaptureSession is deprecated; use pyscraper.webpage.playwright.base.CaptureSession instead",
+    ),
+    "RequestEntry": (
+        ".webpage.playwright.base",
+        "RequestEntry",
+        "RequestEntry is deprecated; use pyscraper.webpage.playwright.base.RequestEntry instead",
+    ),
 }
 
 _LAZY_EXPORTS = {
-    "CaptureSession": (".webpage.playwright", "CaptureSession"),
     "HlsFile": (".hlsfile", "HlsFile"),
     "HlsFileError": (".hlsfile", "HlsFileError"),
-    "RequestEntry": (".webpage.playwright", "RequestEntry"),
-    "WebPageCurlCffi": (".webpage.curl_cffi", "WebPageCurlCffi"),
-    "WebPagePlaywrightChromium": (".webpage.playwright", "WebPagePlaywrightChromium"),
-    "WebPagePlaywrightFirefox": (".webpage.playwright", "WebPagePlaywrightFirefox"),
-    "WebPagePlaywrightWebKit": (".webpage.playwright", "WebPagePlaywrightWebKit"),
-    "WebPageSeleniumChrome": (".webpage.selenium", "WebPageSeleniumChrome"),
-    "WebPageSeleniumFirefox": (".webpage.selenium", "WebPageSeleniumFirefox"),
+    "WebPageCurlCffi": (".webpage.curl_cffi", "WebPage"),
+    "WebPagePlaywrightChromium": (".webpage.playwright.chromium", "WebPage"),
+    "WebPagePlaywrightFirefox": (".webpage.playwright.firefox", "WebPage"),
+    "WebPagePlaywrightWebKit": (".webpage.playwright.webkit", "WebPage"),
+    "WebPageSeleniumChrome": (".webpage.selenium.chrome", "WebPage"),
+    "WebPageSeleniumFirefox": (".webpage.selenium.firefox", "WebPage"),
 }
 
 
@@ -138,7 +143,6 @@ _CORE_EXPORTS = [
     "mark_cookie_attributes",
     "parse_response_cookies",
     "PyscraperRequestsSession",
-    "SessionCookieMixin",
     "adopt_cookie_policy",
     "sync_response_cookies",
     "create_requests_session",
@@ -176,7 +180,7 @@ _OPTIONAL_EXPORTS = (
             "WebPagePlaywrightWebKit",
         ),
     ),
-    ("curl-cffi", ("curl_cffi",), ("PyscraperCurlCffiSession", "WebPageCurlCffi")),
+    ("curl-cffi", ("curl_cffi",), ("WebPageCurlCffi",)),
     ("hls", ("m3u8", "ffmpy"), ("HlsFile", "HlsFileError")),
 )
 

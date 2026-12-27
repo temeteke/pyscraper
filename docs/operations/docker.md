@@ -123,7 +123,7 @@ Notes:
   for that service.
 - The App and Standalone images install the `selenium`, `playwright`,
   `curl-cffi`, and `hls` extras, plus `ffmpeg` for HLS merging and `curl`
-  for `WebPageCurl`.
+  for `pyscraper.webpage.curl.WebPage`.
 
 ```sh
 # Fastest: pull published images, no local build

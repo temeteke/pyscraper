@@ -54,14 +54,8 @@ Conversion/typing helpers (`CookieInput`, `SameSite`, `HostOnlyCookiePolicy`,
 and multiple scopes. The copy can be passed to a later acquisition. Use
 `cookies.get_dict()` only for a lossy name/value convenience view.
 
-For a live transport session, use the session-owned API described in
-[Sessions](sessions.md). `pyscraper`-owned HTTP sessions provide
-`read_cookie_jar()` and `transform_cookie_jar()`; known external
-`requests.Session` and `curl_cffi.requests.Session` subclasses use
-`read_session_cookie_jar()` and `transform_session_cookie_jar()`. Domainless
-stored requests or curl_cffi cookies require `url` or `domain` with the same
-validation as `coerce_cookie_jar()`. Browser sessions and unknown transports
-are not part of this API.
+Live transport-session cookie access is specified in
+[Sessions](sessions.md#session-cookie-access).
 
 ## Browser conversion
 
@@ -73,12 +67,10 @@ conversion. Finite negative Playwright expiries are treated as session cookies.
 ## Transport ownership and response attributes
 
 The transport owns its cookie store. The canonical `CookieJar` is a
-snapshot/conversion model: PyScraper selects applicable cookies (for example
-`CookieJar.for_url()`), seeds the transport, harvests snapshots, and
-synchronizes response metadata. Requests sessions owned or adopted by
-pyscraper additionally apply the host-only request policy. Final storage,
-expiry, deletion, and send authority remain with requests, curl_cffi/libcurl,
-or the browser.
+snapshot/conversion model: PyScraper selects and seeds cookies and harvests
+snapshots, while final storage, expiry, deletion, and send authority remain
+with requests, curl_cffi/libcurl, or the browser. Session policy ownership and
+adoption are specified in [Sessions](sessions.md).
 
 Response cookie helpers (`parse_response_cookies()`,
 `mark_cookie_attributes()`, `sync_response_cookies()`) synchronize metadata
@@ -95,7 +87,5 @@ not the transport cookie adapter used for session reads and atomic updates.
 raises `UnsupportedCookieSessionError` when the session has no writable cookie
 container.
 
-Session factories, adoption, and scoped host-only policy are specified in
-[Sessions](sessions.md). Console state restoration uses Playwright
-`storage_state` rather than cookie mutation; see
-[Console operations](../operations/console.md).
+Console state restoration uses Playwright `storage_state` rather than cookie
+mutation; see [Console operations](../operations/console.md).

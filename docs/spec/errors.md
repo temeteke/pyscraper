@@ -3,8 +3,8 @@
 Implementation: `PyscraperError` in
 [`pyscraper/errors.py`](../../pyscraper/errors.py), `WebPage*` in
 [`pyscraper/webpage/base.py`](../../pyscraper/webpage/base.py), `WebFile*` in
-[`pyscraper/webfile.py`](../../pyscraper/webfile.py), and `HlsFileError` in
-[`pyscraper/hlsfile.py`](../../pyscraper/hlsfile.py).
+[`pyscraper/webfile/`](../../pyscraper/webfile), and `HlsFileError` in
+[`pyscraper/hlsfile/`](../../pyscraper/hlsfile).
 
 `pyscraper.errors.PyscraperError` is the common base class for the
 `WebPage*` / `WebFile*` / `HlsFile*` families, so callers can catch failures
@@ -49,11 +49,11 @@ cause is preserved via `__cause__` and the message is kept (`raise X(e) from e`)
 ## HTTP page backends
 
 HTTP backends translate connection failures, including request timeouts, into
-`WebPageConnectionError` (`WebPageRequests`, `WebPageCurlCffi`, `WebPageCurl`)
-without changing success semantics: the HTTP page backends still have no
+`WebPageConnectionError` (requests, curl_cffi, and curl backends) without
+changing success semantics: the HTTP page backends still have no
 `raise_for_status`, so non-2xx responses remain successful fetches. Invalid
 URLs and redirect loops are wrapped too, so no `except ValueError` is needed
-for fetch failures. `WebPageCurlCffi` maps curl_cffi connection/proxy/timeout
+for fetch failures. The curl_cffi backend maps curl_cffi connection/proxy/timeout
 failures to `WebPageConnectionError` and other request failures to
 `WebPageError`. Curl decode failures surface as `WebPageError`. Timeout causes
 remain available through `__cause__`.

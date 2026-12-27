@@ -37,7 +37,7 @@ infrastructure, and execution strategy, see [Testing](testing.md).
 # Line length: 99 characters max (see tool.ruff in pyproject.toml)
 
 # Class names: PascalCase
-class WebPageRequests:
+class WebPage:
     pass
 
 

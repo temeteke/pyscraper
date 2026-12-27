@@ -1,3 +1,7 @@
+import importlib
+
+from pyscraper._deprecation import warn_deprecated
+
 from .base import (
     WebPage,
     WebPageBrowserError,
@@ -9,10 +13,6 @@ from .base import (
     WebPageParserMixin,
     WebPageStaleElementReferenceError,
     WebPageTimeoutError,
-    configure_no_proxy_for_remote,
-    dump_html,
-    iter_scroll_positions,
-    merge_url_params,
 )
 
 __all__ = [
@@ -26,8 +26,22 @@ __all__ = [
     "WebPageParserMixin",
     "WebPageStaleElementReferenceError",
     "WebPageTimeoutError",
+]
+
+_DEPRECATED_HELPERS = {
     "configure_no_proxy_for_remote",
     "dump_html",
     "iter_scroll_positions",
     "merge_url_params",
-]
+}
+
+
+def __getattr__(name):
+    if name in _DEPRECATED_HELPERS:
+        warn_deprecated(
+            f"pyscraper.webpage.{name}",
+            f"pyscraper.webpage.helpers.{name}",
+        )
+        helpers = importlib.import_module("pyscraper.webpage.helpers")
+        return getattr(helpers, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -17,29 +17,82 @@ from pyscraper.webpage import (
     WebPageNoSuchElementError,
     WebPageTimeoutError,
 )
-from pyscraper.webpage.curl import WebPageCurl
-from pyscraper.webpage.requests import WebPageRequests
-from pyscraper.webpage.selenium import (
-    SeleniumWebPageElement,
-    WebPageSelenium,
-    WebPageSeleniumChrome,
-    WebPageSeleniumFirefox,
-)
+from pyscraper.webpage.curl import WebPage as WebPageCurl
+from pyscraper.webpage.requests import WebPage as WebPageRequests
+from pyscraper.webpage.selenium.base import SeleniumWebPage as WebPageSelenium
+from pyscraper.webpage.selenium.base import SeleniumWebPageElement
+from pyscraper.webpage.selenium.chrome import WebPage as WebPageSeleniumChrome
+from pyscraper.webpage.selenium.firefox import WebPage as WebPageSeleniumFirefox
 
 
 def test_selenium_public_names():
     import pyscraper
     from pyscraper.webpage import selenium as webpage_selenium
+    from pyscraper.webpage.selenium import chrome, firefox
 
-    for name in ("WebPageSeleniumFirefox", "WebPageSeleniumChrome"):
+    for module, name in (
+        (firefox, "WebPageSeleniumFirefox"),
+        (chrome, "WebPageSeleniumChrome"),
+    ):
         page_class = getattr(webpage_selenium, name)
-        assert page_class.__name__ == name
+        assert module.WebPage.__name__ == "WebPage"
+        assert page_class is module.WebPage
         assert getattr(pyscraper, name) is page_class
         assert name in pyscraper.__all__
+    assert webpage_selenium.WebPageSelenium is webpage_selenium.SeleniumWebPage
     assert not hasattr(pyscraper, "WebPageChrome")
     assert not hasattr(pyscraper, "WebPageFirefox")
     assert not hasattr(webpage_selenium, "WebPageChrome")
     assert not hasattr(webpage_selenium, "WebPageFirefox")
+
+
+def test_http_backend_canonical_webpage_and_legacy_aliases():
+    from pathlib import Path
+
+    import pyscraper
+    from pyscraper.webpage import curl, requests
+    from pyscraper.webpage.base import WebPage as BaseWebPage
+
+    assert curl.WebPage.__name__ == requests.WebPage.__name__ == "WebPage"
+    assert curl.WebPage.__module__ == "pyscraper.webpage.curl"
+    assert requests.WebPage.__module__ == "pyscraper.webpage.requests"
+    assert issubclass(requests.WebPage, BaseWebPage)
+    assert issubclass(curl.WebPage, BaseWebPage)
+    for module, alias in ((requests, "WebPageRequests"), (curl, "WebPageCurl")):
+        page_class = getattr(module, alias)
+        assert page_class is module.WebPage
+        assert getattr(pyscraper, alias) is page_class
+        assert alias in pyscraper.__all__
+
+    spec = Path("docs/spec/webpages.md").read_text()
+    assert "pyscraper.webpage.requests.WebPage" in spec
+    assert "pyscraper.webpage.curl_cffi.WebPage" in spec
+    assert "pyscraper.webpage.curl.WebPage" in spec
+
+
+def test_selenium_variant_submodules_and_documentation():
+    from pathlib import Path
+
+    from pyscraper.webpage import selenium as webpage_selenium
+    from pyscraper.webpage.selenium import base, chrome, firefox
+
+    assert webpage_selenium.WebPageSelenium is base.SeleniumWebPage
+    assert webpage_selenium.WebPageSeleniumChrome is chrome.WebPage
+    assert webpage_selenium.WebPageSeleniumFirefox is firefox.WebPage
+    assert issubclass(chrome.WebPage, base.SeleniumWebPage)
+    assert issubclass(firefox.WebPage, base.SeleniumWebPage)
+    assert chrome.WebPage.__name__ == firefox.WebPage.__name__ == "WebPage"
+    assert base.SeleniumWebPage.__module__ == "pyscraper.webpage.selenium.base"
+    assert chrome.WebPage.__module__ == "pyscraper.webpage.selenium.chrome"
+    assert firefox.WebPage.__module__ == "pyscraper.webpage.selenium.firefox"
+
+    architecture = Path("docs/development/architecture.md").read_text()
+    spec = Path("docs/spec/webpages.md").read_text()
+    tree = architecture.split("    selenium/\n", 1)[1].split("    playwright/\n", 1)[0]
+    for module in Path(webpage_selenium.__file__).parent.glob("*.py"):
+        assert module.name in tree
+    assert "pyscraper.webpage.selenium.firefox.WebPage" in spec
+    assert "pyscraper.webpage.selenium.chrome.WebPage" in spec
 
 
 @pytest.fixture
@@ -669,7 +722,7 @@ class TestWebPageRequests(MixinTestWebPage, MixinTestWebPageOpenClose):
             f.unlink()
 
     def test_dump_html_with_file_stem(self, tmp_path, monkeypatch):
-        from pyscraper.webpage.base import dump_html
+        from pyscraper.webpage.helpers import dump_html
 
         monkeypatch.chdir(tmp_path)
         path = dump_html("<html></html>", file_stem="page_dump")
@@ -1042,7 +1095,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
         )
 
     def test_iter_scroll_positions_handles_missing_height(self):
-        from pyscraper.webpage.base import iter_scroll_positions
+        from pyscraper.webpage.helpers import iter_scroll_positions
 
         assert list(iter_scroll_positions(None, 768)) == []
 
@@ -1781,3 +1834,18 @@ class TestWebPageGetInnerhtml:
             assert results
             for result in results:
                 assert isinstance(result, str)
+
+
+def test_selenium_package_public_all_excludes_internal_exports():
+    from pyscraper.webpage import selenium
+
+    assert selenium.__all__ == [
+        "WebPageSelenium",
+        "WebPageSeleniumChrome",
+        "WebPageSeleniumFirefox",
+    ]
+    assert hasattr(selenium, "SeleniumWebPage")
+    assert hasattr(selenium, "SeleniumWebPageElement")
+    assert hasattr(selenium, "webdriver")
+    assert hasattr(selenium, "WebDriverWait")
+    assert hasattr(selenium, "logger")

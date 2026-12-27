@@ -17,14 +17,14 @@ def _requests_keep_cookie_header(session, request):
     )
 
 
-def _apply_requests_cookie_policy(session, request, prepare):
+def apply_requests_cookie_policy(session, request, prepare):
     keep_header = _requests_keep_cookie_header(session, request)
     prepared = prepare(request)
     _apply_host_only_cookie_policy(prepared, keep_existing_header=keep_header)
     return prepared
 
 
-def _sync_requests_response_cookies(session, request, send, **kwargs):
+def sync_requests_response_cookies(session, request, send, **kwargs):
     response = send(request, **kwargs)
     sync_response_cookies(session, response)
     return response
@@ -41,10 +41,10 @@ class Session(SessionCookieMixin, requests.Session):
             adopt_exception_translator(self, exception_translator)
 
     def prepare_request(self, request):
-        return _apply_requests_cookie_policy(self, request, super().prepare_request)
+        return apply_requests_cookie_policy(self, request, super().prepare_request)
 
     def send(self, request, **kwargs):
-        return _sync_requests_response_cookies(self, request, super().send, **kwargs)
+        return sync_requests_response_cookies(self, request, super().send, **kwargs)
 
 
 def _create_requests_session():
@@ -52,7 +52,12 @@ def _create_requests_session():
 
 
 class RequestsMixin(HTTPSessionLifecycleMixin):
-    """requests-backed HTTP session mixin with host-only cookie preparation."""
+    """Public consumer-side requests lifecycle mixin.
+
+    Subclasses use it to create owned pyscraper requests sessions with
+    host-only cookie preparation, request-header/User-Agent handling, and
+    canonical cookie state.
+    """
 
     def _create_session(self):
         return _create_requests_session()

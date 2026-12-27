@@ -5,12 +5,8 @@ from __future__ import annotations
 from threading import RLock
 
 from pyscraper.cookies.model import CookieJar, coerce_cookie_jar
-from pyscraper.cookies.session_store import (
-    _read_session_cookie_jar,
-    _transform_session_cookie_jar,
-)
 
-from .cookies import _try_resolve_session_cookie_adapter
+from .cookies import resolve_session_cookie_adapter
 
 
 class SessionCookieState:
@@ -27,10 +23,7 @@ class SessionCookieState:
             self.session = None
 
     def read_session(self, session, *, url=None):
-        adapter = _try_resolve_session_cookie_adapter(session)
-        if adapter is not None:
-            return adapter.read(url=url)
-        return _read_session_cookie_jar(session, url=url)
+        return resolve_session_cookie_adapter(session, allow_legacy=True).read(url=url)
 
     def harvest(self, session, *, url=None):
         if session is None:
@@ -48,11 +41,8 @@ class SessionCookieState:
                     merged.add(cookie)
                 return merged
 
-            adapter = _try_resolve_session_cookie_adapter(session)
-            if adapter is not None:
-                merged = adapter.transform(merge_into, url=url)
-            else:
-                merged = _transform_session_cookie_jar(session, merge_into, url=url)
+            adapter = resolve_session_cookie_adapter(session, allow_legacy=True)
+            merged = adapter.transform(merge_into, url=url)
             if merged is not None:
                 self.jar.replace(merged)
             self.session = session

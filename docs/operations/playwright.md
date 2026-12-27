@@ -5,10 +5,11 @@ WebPage contract, see [WebPage specification](../spec/webpages.md).
 
 Requires the optional Playwright extra: `pip install "pyscraper[playwright]"`.
 
-`WebPagePlaywrightChromium`, `WebPagePlaywrightFirefox`, and
-`WebPagePlaywrightWebKit` wrap Playwright. All three browsers share the
-same stateless remote model; persistence is client-owned via
-`storage_state`.
+`pyscraper.webpage.playwright.chromium.WebPage`,
+`pyscraper.webpage.playwright.firefox.WebPage`, and
+`pyscraper.webpage.playwright.webkit.WebPage` wrap Playwright. All three
+browsers share the same stateless remote model; persistence is client-owned
+via `storage_state`.
 
 ## Persistence model
 
@@ -22,9 +23,9 @@ for why node-owned profiles and CDP are not used.
 Local persistent profiles use `profile=`:
 
 ```python
-from pyscraper import WebPagePlaywrightChromium
+from pyscraper.webpage.playwright.chromium import WebPage
 
-with WebPagePlaywrightChromium("https://example.com", profile="/path/to/profile") as web_page:
+with WebPage("https://example.com", profile="/path/to/profile") as web_page:
     for element in web_page.get("//a"):
         print(element.text)
 ```
@@ -35,7 +36,7 @@ browsers; the contract is in the
 Pass it to load, then call `save_storage_state()` to persist:
 
 ```python
-with WebPagePlaywrightChromium("https://example.com", storage_state="state.json") as web_page:
+with WebPage("https://example.com", storage_state="state.json") as web_page:
     ...
     web_page.save_storage_state("state.json")  # save to file
     state = web_page.save_storage_state()  # or get the dict back
@@ -47,7 +48,7 @@ persistent and regular context creation. Proxy precedence and the
 [WebPage specification](../spec/webpages.md#playwright-persistence-and-remote-browsers).
 
 ```python
-with WebPagePlaywrightChromium(
+with WebPage(
     "https://example.com",
     context_options={"locale": "en-US"},
 ) as web_page:

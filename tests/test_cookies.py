@@ -7,13 +7,14 @@ import requests
 from requests.adapters import BaseAdapter
 from requests.cookies import MockRequest, RequestsCookieJar, create_cookie
 
-from pyscraper import Cookie, CookieJar, WebFile, WebFileConnectionError, WebPageRequests
+from pyscraper import Cookie, CookieJar, WebFile, WebFileConnectionError
 from pyscraper.cookies import CookieJar as PublicCookieJar
 from pyscraper.cookies import (
     coerce_cookie_jar,
     mark_cookie_attributes,
     parse_response_cookies,
 )
+from pyscraper.webpage.requests import WebPage as WebPageRequests
 
 
 def _cookie(name, value="v", **kwargs):
@@ -1415,26 +1416,27 @@ def _http_cookie(name, value, *, domain="", path="/", rest=None, secure=False, e
 @pytest.mark.no_mock_http
 class TestPublicSessionCookieStore:
     def test_public_imports(self):
-        from pyscraper import (
-            SessionCookieMixin,
-        )
+        import pyscraper
+        import pyscraper.session
         from pyscraper import (
             read_session_cookie_jar as top_read,
         )
         from pyscraper import (
             transform_session_cookie_jar as top_transform,
         )
-        from pyscraper.session import (
-            SessionCookieMixin as sessions_mixin,
-        )
-        from pyscraper.session import (
+        from pyscraper.session.cookies import (
+            SessionCookieMixin,
             read_session_cookie_jar,
             transform_session_cookie_jar,
         )
 
         assert read_session_cookie_jar is top_read
         assert transform_session_cookie_jar is top_transform
-        assert sessions_mixin is SessionCookieMixin
+        assert SessionCookieMixin.__module__ == "pyscraper.session.cookies"
+        assert "SessionCookieMixin" not in pyscraper.__all__
+        assert "SessionCookieMixin" not in pyscraper.session.__all__
+        assert not hasattr(pyscraper, "SessionCookieMixin")
+        assert not hasattr(pyscraper.session, "SessionCookieMixin")
 
     def test_owned_requests_session_provides_cookie_methods(self):
         from pyscraper import apply_cookie_jar
@@ -1468,7 +1470,8 @@ class TestPublicSessionCookieStore:
             assert not hasattr(session, "read_cookie_jar")
 
     def test_custom_requests_session_with_mixin_gets_methods(self):
-        from pyscraper import SessionCookieMixin, apply_cookie_jar
+        from pyscraper.cookies import apply_cookie_jar
+        from pyscraper.session.cookies import SessionCookieMixin
 
         class CustomSession(SessionCookieMixin, requests.Session):
             pass
@@ -1494,7 +1497,8 @@ class TestPublicSessionCookieStore:
 
     def test_mixin_on_unknown_session_is_rejected(self):
 
-        from pyscraper import SessionCookieMixin, UnsupportedCookieSessionError
+        from pyscraper.cookies import UnsupportedCookieSessionError
+        from pyscraper.session.cookies import SessionCookieMixin
 
         class Unsupported(SessionCookieMixin):
             cookies = {"sid": "1"}
@@ -1872,7 +1876,8 @@ class TestCurlCffiCookiesConversion:
 
     def test_owned_curl_session_and_external_subclass_are_supported(self):
         curl_requests = pytest.importorskip("curl_cffi.requests")
-        from pyscraper import SessionCookieMixin, create_curl_cffi_session, read_session_cookie_jar
+        from pyscraper import create_curl_cffi_session, read_session_cookie_jar
+        from pyscraper.session.cookies import SessionCookieMixin
         from pyscraper.session.curl_cffi import Session as CurlCffiSession
 
         owned = create_curl_cffi_session()
@@ -1943,3 +1948,29 @@ class TestCurlCffiCookiesConversion:
             True,
         )
         assert wrapper.mapping_calls == 0
+
+
+def test_cookie_store_modules_are_documented_and_compatible():
+    import importlib
+    import sys
+    from pathlib import Path
+
+    import pyscraper.cookies
+    from pyscraper.cookies import legacy_containers, store
+
+    sys.modules.pop("pyscraper.cookies.session_store", None)
+    with pytest.warns(DeprecationWarning, match="session_store is deprecated"):
+        session_store = importlib.import_module("pyscraper.cookies.session_store")
+
+    assert session_store.CookieStore is store.CookieStore
+    assert session_store.apply_cookie_jar is store.apply_cookie_jar
+    assert session_store._read_session_cookie_jar is legacy_containers.read_legacy_cookie_jar
+    assert (
+        session_store._transform_session_cookie_jar
+        is legacy_containers.transform_legacy_cookie_jar
+    )
+
+    architecture = Path("docs/development/architecture.md").read_text()
+    package_dir = Path(pyscraper.cookies.__file__).parent
+    for module in package_dir.glob("*.py"):
+        assert module.name in architecture

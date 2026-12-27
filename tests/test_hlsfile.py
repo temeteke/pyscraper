@@ -3,7 +3,8 @@ from pathlib import Path
 import pytest
 import requests
 
-from pyscraper.hlsfile import HlsFile, HlsFileError, _validate_temp_directory
+from pyscraper.hlsfile import HlsFile, HlsFileError
+from pyscraper.hlsfile.paths import _validate_temp_directory
 from pyscraper.webfile import WebFile
 
 
@@ -245,10 +246,10 @@ video002.ts
 
         hls = HlsFile(url)
         scratch = tmp_path / "scratch"
-        ffmpeg = mocker.patch("pyscraper.hlsfile.ffmpy.FFmpeg")
+        ffmpeg = mocker.patch("pyscraper.hlsfile.core.ffmpy.FFmpeg")
         if failure_stage == "resource":
             failure = RuntimeError("download failed")
-            mocker.patch("pyscraper.hlsfile.WebFile.download", side_effect=failure)
+            mocker.patch("pyscraper.hlsfile.core.WebFile.download", side_effect=failure)
             expected = RuntimeError
         else:
             failure = ffmpy.FFRuntimeError("ffmpeg", "", "boom", 1)
@@ -295,7 +296,7 @@ video002.ts
                 if out_file:
                     Path(out_file).write_bytes(b"mock")
 
-        mocker.patch("pyscraper.hlsfile.ffmpy.FFmpeg", CaptureFFmpeg)
+        mocker.patch("pyscraper.hlsfile.core.ffmpy.FFmpeg", CaptureFFmpeg)
         hls.download(directory=tmp_path)
         assert calls
         inputs, _, _, _ = calls[0]
@@ -328,7 +329,7 @@ video002.ts
                 if out_file:
                     Path(out_file).write_bytes(b"mock")
 
-        mocker.patch("pyscraper.hlsfile.ffmpy.FFmpeg", CaptureFFmpeg)
+        mocker.patch("pyscraper.hlsfile.core.ffmpy.FFmpeg", CaptureFFmpeg)
         temp_file = tmp_path / "custom.mp4"
         f = hls.download(directory=tmp_path, temp_file=temp_file)
 
@@ -354,8 +355,8 @@ video002.ts
                 if out_file:
                     Path(out_file).write_bytes(b"mock")
 
-        mocker.patch("pyscraper.hlsfile.ffmpy.FFmpeg", CaptureFFmpeg)
-        mocker.patch("pyscraper.hlsfile.shutil.rmtree")
+        mocker.patch("pyscraper.hlsfile.core.ffmpy.FFmpeg", CaptureFFmpeg)
+        mocker.patch("pyscraper.hlsfile.core.shutil.rmtree")
         temp_directory = tmp_path / "alt"
 
         hls.download(directory=tmp_path, temp_directory=temp_directory)
@@ -382,7 +383,7 @@ video002.ts
                 out_file = list(self.outputs.keys())[0]
                 Path(out_file).write_bytes(b"mock")
 
-        mocker.patch("pyscraper.hlsfile.ffmpy.FFmpeg", CaptureFFmpeg)
+        mocker.patch("pyscraper.hlsfile.core.ffmpy.FFmpeg", CaptureFFmpeg)
         path = hls.download(directory=tmp_path, file_stem="custom", file_suffix=".mkv")
         assert path == tmp_path / "custom.mkv"
         inputs, _ = calls[0]
@@ -406,8 +407,8 @@ video002.ts
                 if out_file:
                     Path(out_file).write_bytes(b"mock")
 
-        mocker.patch("pyscraper.hlsfile.ffmpy.FFmpeg", CaptureFFmpeg)
-        mocker.patch("pyscraper.hlsfile.shutil.rmtree")
+        mocker.patch("pyscraper.hlsfile.core.ffmpy.FFmpeg", CaptureFFmpeg)
+        mocker.patch("pyscraper.hlsfile.core.shutil.rmtree")
         temp_directory = tmp_path / "alt"
 
         hls.download(directory=tmp_path, temp_directory=temp_directory)
@@ -443,8 +444,8 @@ video002.ts
                 if out_file:
                     Path(out_file).write_bytes(b"mock")
 
-        mocker.patch("pyscraper.hlsfile.ffmpy.FFmpeg", CaptureFFmpeg)
-        mocker.patch("pyscraper.hlsfile.shutil.rmtree")
+        mocker.patch("pyscraper.hlsfile.core.ffmpy.FFmpeg", CaptureFFmpeg)
+        mocker.patch("pyscraper.hlsfile.core.shutil.rmtree")
 
         hls.download(directory=tmp_path, temp_directory=tmp_path / "alt")
 
@@ -553,7 +554,7 @@ video002.ts
                 out_file = list(self.outputs.keys())[0]
                 Path(out_file).write_bytes(b"mock")
 
-        mocker.patch("pyscraper.hlsfile.ffmpy.FFmpeg", CaptureFFmpeg)
+        mocker.patch("pyscraper.hlsfile.core.ffmpy.FFmpeg", CaptureFFmpeg)
         result = hls.download(directory=output_dir)
         assert result == output_dir / "video.mp4"
         assert result.exists()
@@ -602,7 +603,7 @@ video002.ts
         hls = HlsFile(url)
         default = hls.temp_directory
         validator = mocker.patch(
-            "pyscraper.hlsfile._validate_temp_directory", side_effect=ValueError
+            "pyscraper.hlsfile.core._validate_temp_directory", side_effect=ValueError
         )
 
         with pytest.raises(ValueError):
@@ -1369,7 +1370,7 @@ class TestHlsFileExtensibility:
         ]
 
     def test_fetch_playlist_hook_mapping_cookies_bind_to_playlist_url(self, mocker):
-        mocker.patch("pyscraper.hlsfile.WebFile", side_effect=AssertionError("WebFile used"))
+        mocker.patch("pyscraper.hlsfile.core.WebFile", side_effect=AssertionError("WebFile used"))
 
         class MappingHlsFile(HlsFile):
             def _fetch_playlist(self, url):
@@ -1389,7 +1390,7 @@ class TestHlsFileExtensibility:
     def test_fetch_playlist_hook_can_supply_cookies_without_web_file(self, mocker):
         from pyscraper import Cookie, CookieJar
 
-        mocker.patch("pyscraper.hlsfile.WebFile", side_effect=AssertionError("WebFile used"))
+        mocker.patch("pyscraper.hlsfile.core.WebFile", side_effect=AssertionError("WebFile used"))
 
         class FetchingHlsFile(HlsFile):
             calls = []

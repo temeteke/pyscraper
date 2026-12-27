@@ -25,9 +25,10 @@ from pyscraper.webpage import (
     WebPageStaleElementReferenceError,
     WebPageTimeoutError,
 )
-from pyscraper.webpage.curl import WebPageCurl
-from pyscraper.webpage.requests import WebPageRequests
-from pyscraper.webpage.selenium import SeleniumWebPageElement, WebPageSeleniumFirefox
+from pyscraper.webpage.curl import WebPage as WebPageCurl
+from pyscraper.webpage.requests import WebPage as WebPageRequests
+from pyscraper.webpage.selenium.base import SeleniumWebPageElement
+from pyscraper.webpage.selenium.firefox import WebPage as WebPageSeleniumFirefox
 
 
 class TestPyscraperErrorBase:
@@ -671,7 +672,7 @@ class TestPlaywrightTranslation:
         from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
         assert issubclass(PlaywrightTimeoutError, PlaywrightError)
-        from pyscraper.webpage.playwright import WebPagePlaywrightChromium
+        from pyscraper.webpage.playwright.chromium import WebPage as WebPagePlaywrightChromium
 
         page = WebPagePlaywrightChromium("https://example.com")
         page._page = mocker.Mock()
@@ -685,7 +686,7 @@ class TestPlaywrightTranslation:
     def test_page_click_browser_error(self, mocker):
         from playwright.sync_api import Error as PlaywrightError
 
-        from pyscraper.webpage.playwright import WebPagePlaywrightChromium
+        from pyscraper.webpage.playwright.chromium import WebPage as WebPagePlaywrightChromium
 
         page = WebPagePlaywrightChromium("https://example.com")
         page._page = mocker.Mock()
@@ -699,7 +700,7 @@ class TestPlaywrightTranslation:
     def test_open_translates(self, mocker):
         from playwright.sync_api import Error as PlaywrightError
 
-        from pyscraper.webpage.playwright import WebPagePlaywrightChromium
+        from pyscraper.webpage.playwright.chromium import WebPage as WebPagePlaywrightChromium
 
         page = WebPagePlaywrightChromium("https://example.com")
         failure = PlaywrightError("browser closed")
@@ -712,7 +713,7 @@ class TestPlaywrightTranslation:
     def test_property_translates(self, mocker, prop):
         from playwright.sync_api import Error as PlaywrightError
 
-        from pyscraper.webpage.playwright import WebPagePlaywrightChromium
+        from pyscraper.webpage.playwright.chromium import WebPage as WebPagePlaywrightChromium
 
         page = WebPagePlaywrightChromium("https://example.com")
         page._page = mocker.Mock()
@@ -739,7 +740,7 @@ class TestPlaywrightTranslation:
     def test_switch_to_frame_translates(self, mocker):
         from playwright.sync_api import Error as PlaywrightError
 
-        from pyscraper.webpage.playwright import WebPagePlaywrightChromium
+        from pyscraper.webpage.playwright.chromium import WebPage as WebPagePlaywrightChromium
 
         page = WebPagePlaywrightChromium("https://example.com")
         page._page = mocker.Mock()
@@ -753,7 +754,7 @@ class TestPlaywrightTranslation:
     def test_element_property_translates(self, mocker):
         from playwright.sync_api import Error as PlaywrightError
 
-        from pyscraper.webpage.playwright import PlaywrightWebPageElement
+        from pyscraper.webpage.playwright.base import PlaywrightWebPageElement
 
         locator = mocker.Mock()
         failure = PlaywrightError("detached")
@@ -908,7 +909,7 @@ class TestHlsTranslation:
 
         hls = HlsFile("https://example.com/v.m3u8", directory=tmp_path)
         failure = ffmpy.FFRuntimeError("cmd", "out", "err", 1)
-        mocker.patch("pyscraper.hlsfile.ffmpy.FFmpeg.run", side_effect=failure)
+        mocker.patch("pyscraper.hlsfile.core.ffmpy.FFmpeg.run", side_effect=failure)
         with pytest.raises(HlsFileError) as exc:
             hls._merge_resources(tmp_path / "in.m3u8", tmp_path / "out.mp4")
         assert exc.value.__cause__ is failure
