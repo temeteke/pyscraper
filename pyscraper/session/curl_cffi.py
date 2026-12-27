@@ -2,7 +2,10 @@
 
 import warnings
 
+from pyscraper.errors import ExceptionTranslator
+
 from .cookies import SessionCookieMixin
+from .translation import adopt_exception_translator
 
 try:
     import curl_cffi.requests
@@ -18,7 +21,10 @@ except ImportError as exc:
 class Session(SessionCookieMixin, curl_cffi.requests.Session):
     """curl_cffi.requests.Session owned by pyscraper with session cookie methods."""
 
-    pass
+    def __init__(self, *args, exception_translator: ExceptionTranslator | None = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if exception_translator is not None:
+            adopt_exception_translator(self, exception_translator)
 
 
 __all__ = ["Session"]

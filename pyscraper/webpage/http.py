@@ -6,6 +6,7 @@ from functools import lru_cache
 from html.parser import HTMLParser
 
 from pyscraper.cookies.model import CookieInput
+from pyscraper.errors import ExceptionTranslator
 from pyscraper.webpage.base import WebPageError
 
 logger = logging.getLogger(__name__)
@@ -180,7 +181,7 @@ class WebPageHTTPMixin:
         cookies: CookieInput = None,
         session=None,
         timeout=10,
-        exception_translator=None,
+        exception_translator: ExceptionTranslator | None = None,
     ):
         self.response = None
 
@@ -310,7 +311,7 @@ class WebPageHTTPMixin:
                 custom = self.exception_translator(exc, translated)
                 if custom is not None:
                     translated = custom
-            if translated is None:
+            if translated is None or translated is exc:
                 raise
             raise translated from exc
 

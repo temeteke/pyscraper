@@ -11,6 +11,27 @@ Implementation: `PyscraperError` in
 cross-cutting with a single `except PyscraperError`.
 `WebPageBrowserError` is the unified generic browser automation failure.
 
+## Translator callbacks
+
+`pyscraper.ExceptionTranslator` (also in `pyscraper.errors`) is
+`Callable[[Exception, Exception | None], Exception | None]`. A translator
+receives the original exception and the layer's built-in default translation
+(which may be `None`).
+
+- Returning an `Exception` raises that exception with the original preserved
+  as `__cause__`.
+- Returning `None` keeps the layer's default: the built-in translation when
+  one exists, otherwise the original exception propagates.
+- Exceptions raised by a translator propagate without re-entering that same
+  translator; if the translated call occurs inside an outer page/file layer
+  that also has a translator, the outer translator may receive it.
+
+Session translators run during `session.request()` and receive `default=None`;
+page/file translators run after exceptions escape the transport call. If both
+layers are configured, the session translator runs first and the page/file
+translator receives the resulting exception. See
+[Sessions](sessions.md#exception-translators).
+
 ## Browser backends
 
 Browser backends translate automation failures into `WebPage*` errors at the
@@ -43,7 +64,15 @@ remain available through `__cause__`.
 (connection, timeout, protocol, and proxy failures), `WebFileClientError` /
 `WebFileServerError` (HTTP status errors with `status_code`), and
 `WebFileError` for other request or read failures. Timeout causes remain
-available through `__cause__`.
+available through `__cause__`. Any exception raised by
+`response.raise_for_status()` is passed to the configured translator. Standard
+`requests.HTTPError` keeps the status-code default mapping and calls
+`WebFile.close()` as before. A custom Response status exception has
+`default=None` and `open_response()` cleans up only the response; going through
+the normal `open()` path still runs the existing open-failure cleanup for an
+owned session. The custom exception propagates unchanged unless the translator
+returns a replacement. Returning the original exception re-raises it without
+creating a self-referential `__cause__`.
 `WebFileSeekError` is raised when range requests are unsupported, the total
 size is unknown, the offset is negative or out of range, a positive-offset
 reopen does not return HTTP 206 with a matching `Content-Range`, or the

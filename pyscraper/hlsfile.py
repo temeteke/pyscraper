@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import urljoin, urlparse, urlunparse
 
 from pyscraper.cookies.model import CookieInput, coerce_cookie_jar
-from pyscraper.errors import PyscraperError
+from pyscraper.errors import ExceptionTranslator, PyscraperError
 from pyscraper.session.requests import RequestsMixin
 from pyscraper.utils import safe_file_name_from_url
 from pyscraper.webfile import (
@@ -111,7 +111,7 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
         file_stem=None,
         file_suffix=None,
         timeout: int = 30,
-        exception_translator=None,
+        exception_translator: ExceptionTranslator | None = None,
     ):
         super().__init__()
 

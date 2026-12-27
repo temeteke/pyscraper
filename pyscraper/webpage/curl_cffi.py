@@ -1,6 +1,7 @@
 import logging
 
 from pyscraper.cookies.http_headers import sync_response_cookies
+from pyscraper.errors import ExceptionTranslator
 from pyscraper.session.curl_cffi import Session as CurlCffiSession
 from pyscraper.session.lifecycle import HTTPSessionLifecycleMixin
 from pyscraper.webpage.base import (
@@ -38,7 +39,7 @@ class WebPageCurlCffi(WebPageHTTPMixin, HTTPSessionLifecycleMixin, WebPage):
         session=None,
         timeout=10,
         impersonate=None,
-        exception_translator=None,
+        exception_translator: ExceptionTranslator | None = None,
     ):
         if session is not None and impersonate is not None:
             raise ValueError("session and impersonate cannot be used together")

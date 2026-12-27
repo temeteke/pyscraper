@@ -1,3 +1,8 @@
+from collections.abc import Callable
+
+ExceptionTranslator = Callable[[Exception, Exception | None], Exception | None]
+
+
 class PyscraperError(Exception):
     """Common base class for all pyscraper errors.
 

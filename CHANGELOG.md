@@ -42,6 +42,15 @@ tag.
 
 ### Added
 
+- Added the public `ExceptionTranslator` callback type and
+  `adopt_exception_translator()` for raw requests/curl_cffi sessions, plus
+  optional `exception_translator=` on session factories and owned session
+  constructors. Session translators wrap and preserve the current
+  `session.request`, receive `(exc, None)`, and are idempotently updated.
+- `WebFile` / `HlsFile` status handling now passes any exception raised by
+  `response.raise_for_status()` (including custom Response subclasses) to
+  `exception_translator`; standard `requests.HTTPError` default status
+  mapping is unchanged when the translator returns `None`.
 - Added session-owned cookie access: `SessionCookieMixin` provides
   `read_cookie_jar()` / `transform_cookie_jar()` on
   `pyscraper.session.requests.Session` and

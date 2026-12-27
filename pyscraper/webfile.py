@@ -13,7 +13,7 @@ from tqdm import tqdm
 
 from pyscraper.cookies.http_headers import mark_cookie_attributes
 from pyscraper.cookies.model import CookieInput
-from pyscraper.errors import PyscraperError
+from pyscraper.errors import ExceptionTranslator, PyscraperError
 from pyscraper.session.requests import RequestsMixin
 from pyscraper.utils import URLComparisonMixin, safe_file_name_from_url
 
@@ -336,7 +336,7 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         file_name: str = None,
         file_stem: str = None,
         file_suffix: str = None,
-        exception_translator=None,
+        exception_translator: ExceptionTranslator | None = None,
     ):
         self.response = None
 
@@ -486,6 +486,12 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
                 return custom
         return default
 
+    def _raise_translated(self, exc, default):
+        translated = self._translate_exception(exc, default)
+        if translated is None or translated is exc:
+            raise
+        raise translated from exc
+
     def _open_request_kwargs(self):
         kwargs = {"stream": True, "timeout": self.timeout}
         if self._seek_range is not None:
@@ -507,32 +513,49 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
                 translated = WebFileError(e)
             else:
                 translated = None
-            translated = self._translate_exception(e, translated)
-            if translated is None:
-                raise
-            raise translated from e
+            self._raise_translated(e, translated)
 
         try:
             self.logger.debug("Response Headers: " + str(self.response.headers))
             mark_cookie_attributes(self.response, self.session.cookies)
+        except BaseException:
+            self._close_response_after_open_failure()
+            raise
+
+        try:
             self.response.raise_for_status()
-            self.response.raw.decode_content = True
         except requests.exceptions.HTTPError as e:
             self.close()
-            status_code = e.response.status_code if e.response is not None else None
-            if status_code is not None and 400 <= status_code < 500:
-                translated = WebFileClientError(e, status_code=status_code)
-            elif status_code is not None and 500 <= status_code < 600:
-                translated = WebFileServerError(e, status_code=status_code)
-            else:
-                translated = WebFileError(e, status_code=status_code)
-            raise self._translate_exception(e, translated) from e
+            self._raise_translated(e, self._status_error_default(e))
+        except Exception as e:
+            self._close_response_after_open_failure()
+            self._raise_translated(e, None)
         except BaseException:
-            try:
-                self.close_response()
-            except Exception:
-                self.logger.debug("Failed to close response after open failure", exc_info=True)
+            self._close_response_after_open_failure()
             raise
+
+        try:
+            self.response.raw.decode_content = True
+        except BaseException:
+            self._close_response_after_open_failure()
+            raise
+
+    def _close_response_after_open_failure(self):
+        try:
+            self.close_response()
+        except Exception:
+            self.logger.debug("Failed to close response after open failure", exc_info=True)
+
+    @staticmethod
+    def _status_error_default(exc):
+        if not isinstance(exc, requests.exceptions.HTTPError):
+            return None
+        status_code = exc.response.status_code if exc.response is not None else None
+        if status_code is not None and 400 <= status_code < 500:
+            return WebFileClientError(exc, status_code=status_code)
+        if status_code is not None and 500 <= status_code < 600:
+            return WebFileServerError(exc, status_code=status_code)
+        return WebFileError(exc, status_code=status_code)
 
     def close_response(self):
         if self.response is not None:
@@ -577,7 +600,7 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         except urllib3.exceptions.ResponseNotChunked as e:
             # Subclasses ProtocolError, but signals response-format misuse
             # (and is a ValueError), not a broken connection.
-            raise self._translate_exception(e, WebFileError(e)) from e
+            self._raise_translated(e, WebFileError(e))
         except (
             # Also covers NameResolutionError; NewConnectionError is a
             # TimeoutError via ConnectTimeoutError.
@@ -590,10 +613,10 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
             urllib3.exceptions.IncompleteRead,
             urllib3.exceptions.InvalidChunkLength,
         ) as e:
-            raise self._translate_exception(e, WebFileConnectionError(e)) from e
+            self._raise_translated(e, WebFileConnectionError(e))
         except urllib3.exceptions.HTTPError as e:
             # DecodeError, PoolError, LocationValueError, generic HTTPError...
-            raise self._translate_exception(e, WebFileError(e)) from e
+            self._raise_translated(e, WebFileError(e))
         if chunk:
             self.position += len(chunk)
         return chunk

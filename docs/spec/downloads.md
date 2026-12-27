@@ -22,7 +22,10 @@ opening the response and retained as the instance's resolved file name so
 returned paths, repeated downloads, and `unlink()` stay consistent.
 
 Both classes accept `headers`, `cookies`, `session`, `timeout`, `directory`,
-`file_name`, `file_stem`, `file_suffix`, and `exception_translator`. Prefer
+`file_name`, `file_stem`, `file_suffix`, and `exception_translator`. Status
+exceptions raised by the response object's `raise_for_status()` (including
+custom Response subclasses) are passed to the translator while preserving the
+standard `requests.HTTPError` default mapping. Prefer
 keyword arguments: `WebFile` positions `timeout` before `directory`, while
 `HlsFile` positions `directory` before `timeout`. `HlsFile` passes those
 transport settings to playlist, segment, and key requests.

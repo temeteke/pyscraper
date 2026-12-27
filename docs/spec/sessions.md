@@ -156,9 +156,40 @@ attributes absent from the latest response); see [Cookies](cookies.md).
 
 ## Exception translators
 
-Exception translators are explicit `exception_translator=` constructor
-arguments on HTTP `WebPage` backends (requests / curl_cffi), `WebFile`, and
-`HlsFile` (covering HTTP request/status/read translation and HLS resource
-requests; not Selenium/Playwright). The callback receives `(exc, default)` and
-returns the exception to raise; returning `None` keeps the built-in `default`
-translation. See [Errors](errors.md) for the built-in translation rules.
+Exception translators use the public `ExceptionTranslator` callback type:
+`(exc, default) -> Exception | None`. Returning an exception raises it with
+the original exception as `__cause__`; returning `None` keeps that layer's
+default behavior. See [Errors](errors.md) for the type and built-in rules.
+
+HTTP `WebPage` backends (requests / curl_cffi), `WebFile`, and `HlsFile` accept
+an explicit `exception_translator=` constructor argument (covering HTTP
+request/status/read translation and HLS resource requests; not
+Selenium/Playwright).
+
+Raw sessions can configure translation without replacing `session.request`
+directly:
+
+```python
+from pyscraper import adopt_exception_translator
+
+adopt_exception_translator(session, translator)
+```
+
+The helper wraps and preserves the session's current `request` callable and
+signature, is idempotent, and returns the same session without changing its
+ownership or `close()` behavior. Reapplying it updates the translator without
+stacking wrappers; passing `None` removes an installed wrapper or leaves an
+unadapted session unchanged. `create_requests_session()`,
+`create_curl_cffi_session()`, and the owned
+`pyscraper.session.requests.Session` /
+`pyscraper.session.curl_cffi.Session` constructors accept
+`exception_translator=` and delegate to the same helper.
+
+Session translators run once when the session's public request call raises an
+exception. The session layer has no built-in translation, so `default` is
+always `None`; returning `None` or the original exception lets the original
+propagate. Status exceptions from `response.raise_for_status()` are outside
+`session.request()` and are not handled by a session translator. When a
+translated session is used by a page or file with its own translator, the
+exception escaping the session is then passed to the outer page/file
+translator. See [Errors](errors.md).
