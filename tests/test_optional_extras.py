@@ -43,6 +43,8 @@ from pyscraper import Cookie, CookieJar, WebFile, WebPageRequests
 
 assert "selenium" not in sys.modules
 assert "playwright" not in sys.modules
+assert "pyscraper.webpage.selenium" not in sys.modules
+assert "pyscraper.webpage.playwright" not in sys.modules
 assert "curl_cffi" not in sys.modules
 assert "m3u8" not in sys.modules
 assert "ffmpy" not in sys.modules
@@ -212,6 +214,7 @@ import pyscraper
 for accessor in (
     lambda: pyscraper.WebPageSeleniumChrome,
     lambda: __import__("pyscraper.webpage.selenium"),
+    lambda: __import__("pyscraper.webpage.selenium.firefox"),
 ):
     try:
         accessor()
@@ -234,6 +237,7 @@ for accessor in (
     lambda: pyscraper.WebPagePlaywrightChromium,
     lambda: pyscraper.CaptureSession,
     lambda: __import__("pyscraper.webpage.playwright"),
+    lambda: __import__("pyscraper.webpage.playwright.chromium"),
 ):
     try:
         accessor()
@@ -331,9 +335,13 @@ def test_both_backends_import_when_both_extras_installed():
     _run(
         """
 from pyscraper import WebPagePlaywrightChromium, WebPageSeleniumChrome
+from pyscraper.webpage.playwright.chromium import WebPage as PlaywrightWebPage
+from pyscraper.webpage.selenium.chrome import WebPage as SeleniumWebPage
 
-assert WebPagePlaywrightChromium.__name__ == "WebPagePlaywrightChromium"
-assert WebPageSeleniumChrome.__name__ == "WebPageSeleniumChrome"
+assert WebPagePlaywrightChromium.__name__ == "WebPage"
+assert WebPageSeleniumChrome.__name__ == "WebPage"
+assert WebPagePlaywrightChromium is PlaywrightWebPage
+assert WebPageSeleniumChrome is SeleniumWebPage
 """
     )
 

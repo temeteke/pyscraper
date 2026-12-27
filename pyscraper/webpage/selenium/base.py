@@ -2,7 +2,6 @@ import contextlib
 import functools
 import json
 import logging
-import os
 import re
 from abc import ABC, abstractmethod
 from http.client import RemoteDisconnected
@@ -28,7 +27,6 @@ from pyscraper.webpage.base import (
     WebPageStaleElementReferenceError,
     WebPageTimeoutError,
     _get_env_anycase,
-    configure_no_proxy_for_remote,
     dump_with_scroll_screenshots,
     merge_url_params,
 )
@@ -40,7 +38,7 @@ _SELENIUM_INSTALL_HINT = (
 
 try:
     import selenium.common.exceptions
-    from selenium import webdriver
+    from selenium import webdriver as webdriver
     from selenium.webdriver.common import proxy
     from selenium.webdriver.common.action_chains import ActionChains
     from selenium.webdriver.common.by import By
@@ -260,7 +258,7 @@ class SeleniumWebPageElement(WebPageElement):
                     logger.debug("Failed to restore parent frame after body error", exc_info=True)
 
 
-class WebPageSelenium(WebPage, ABC):
+class SeleniumWebPage(WebPage, ABC):
     DEFAULT_URL = None
 
     def __init__(
@@ -571,115 +569,3 @@ class WebPageSelenium(WebPage, ABC):
 
     def close(self):
         self._close(harvest=True)
-
-
-class WebPageSeleniumFirefox(WebPageSelenium):
-    """Web page access via Selenium WebDriver for Firefox.
-
-    When ``SELENIUM_FIREFOX_URL`` is set, a remote WebDriver session is
-    created against the Selenium Grid and any ``capabilities`` are included
-    in the session request so Grid nodes can be matched by stereotype.
-
-    ``capabilities`` is an arbitrary dict of extension capabilities. Keys
-    that overlap with the dedicated arguments/environment (``page_load_strategy``,
-    ``language``, ``profile``) are overridden by those settings. Reserved option
-    keys such as ``moz:firefoxOptions`` are not supported and must not be passed.
-    ``proxy`` cannot be set via ``capabilities``; configure it with the
-    ``HTTP_PROXY`` / ``HTTPS_PROXY`` / ``NO_PROXY`` environment variables.
-    Unsupported capabilities are logged as warnings. The ``node`` argument
-    is forwarded as the ``pyscraper:node`` capability so a Selenium Grid can
-    route the session to the node that hosts the matching persistent profile.
-    The ``language`` argument sets ``intl.accept_languages``.
-    """
-
-    DEFAULT_URL = "about:home"
-
-    def _apply_dedicated_settings(self, options):
-        super()._apply_dedicated_settings(options)
-
-        if self.language:
-            options.set_preference("intl.accept_languages", self.language)
-
-    def _configure_remote_options(self, options):
-        self._init_remote_options(options)
-        if self.profile:
-            options.add_argument("-profile")
-            options.add_argument(self.profile)
-
-    def _create_local_driver(self, options):
-        self._apply_dedicated_settings(options)
-        options.add_argument("-headless")
-        if self.profile:
-            # Preserve the legacy constructor fallback for older Selenium.
-            try:
-                options.profile = webdriver.FirefoxProfile(self.profile)
-            except Exception:
-                return webdriver.Firefox(
-                    options=options,
-                    firefox_profile=webdriver.FirefoxProfile(self.profile),
-                )
-        return webdriver.Firefox(options=options)
-
-    def _create_driver(self):
-        options = webdriver.FirefoxOptions()
-        if url := os.environ.get("SELENIUM_FIREFOX_URL"):
-            self._configure_remote_options(options)
-            configure_no_proxy_for_remote(url)
-            return webdriver.Remote(command_executor=url, options=options)
-        return self._create_local_driver(options)
-
-
-class WebPageSeleniumChrome(WebPageSelenium):
-    """Web page access via Selenium WebDriver for Chrome.
-
-    When ``SELENIUM_CHROME_URL`` is set, a remote WebDriver session is
-    created against the Selenium Grid and any ``capabilities`` are included
-    in the session request so Grid nodes can be matched by stereotype.
-
-    ``capabilities`` is an arbitrary dict of extension capabilities. Keys
-    that overlap with the dedicated arguments/environment
-    (``page_load_strategy``, ``language``, ``profile``) are overridden by those
-    settings. Reserved option keys such as ``goog:chromeOptions`` are not
-    supported and must not be passed. ``proxy`` cannot be set via
-    ``capabilities``; configure it with the ``HTTP_PROXY`` / ``HTTPS_PROXY`` /
-    ``NO_PROXY`` environment variables. Unsupported capabilities are logged as
-    warnings. The ``node`` argument is forwarded as the ``pyscraper:node``
-    capability for Grid node routing. The ``language`` argument adds
-    ``--lang=<language>`` to the Chrome launch options.
-    """
-
-    DEFAULT_URL = "chrome://new-tab-page"
-
-    def _apply_dedicated_settings(self, options):
-        super()._apply_dedicated_settings(options)
-        if self.language:
-            options.add_argument(f"--lang={self.language}")
-
-    def _create_driver(self):
-        options = webdriver.ChromeOptions()
-
-        if url := os.environ.get("SELENIUM_CHROME_URL"):
-            self._init_remote_options(options)
-
-            options.add_argument("--start-maximized")
-            if self.profile:
-                if self.node:
-                    logger.warning(
-                        "profile= sends a client-side --user-data-dir; with node %r "
-                        "this may override the node-owned profile (if any); omit it "
-                        "for profile nodes",
-                        self.node,
-                    )
-                options.add_argument(f"--user-data-dir={self.profile}")
-
-            configure_no_proxy_for_remote(url)
-
-            return webdriver.Remote(command_executor=url, options=options)
-        else:
-            self._apply_dedicated_settings(options)
-            options.add_argument("--headless=new")
-            options.add_argument("--no-sandbox")
-            options.add_argument("--disable-gpu")
-            if self.profile:
-                options.add_argument(f"--user-data-dir={self.profile}")
-            return webdriver.Chrome(options=options)

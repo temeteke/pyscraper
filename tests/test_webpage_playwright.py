@@ -26,6 +26,38 @@ from pyscraper.webpage.playwright import (
 )
 
 
+def test_playwright_variant_submodules_and_documentation():
+    from pathlib import Path
+
+    from pyscraper.webpage import playwright as webpage_playwright
+    from pyscraper.webpage.playwright import base, chromium, firefox, webkit
+
+    assert webpage_playwright.WebPagePlaywright is base.PlaywrightWebPage
+    assert webpage_playwright.WebPagePlaywrightChromium is chromium.WebPage
+    assert webpage_playwright.WebPagePlaywrightFirefox is firefox.WebPage
+    assert webpage_playwright.WebPagePlaywrightWebKit is webkit.WebPage
+    assert issubclass(chromium.WebPage, base.PlaywrightWebPage)
+    assert issubclass(firefox.WebPage, base.PlaywrightWebPage)
+    assert issubclass(webkit.WebPage, base.PlaywrightWebPage)
+    assert (
+        chromium.WebPage.__name__
+        == firefox.WebPage.__name__
+        == webkit.WebPage.__name__
+        == "WebPage"
+    )
+    assert base.PlaywrightWebPage.__module__ == "pyscraper.webpage.playwright.base"
+    assert chromium.WebPage.__module__ == "pyscraper.webpage.playwright.chromium"
+    assert firefox.WebPage.__module__ == "pyscraper.webpage.playwright.firefox"
+    assert webkit.WebPage.__module__ == "pyscraper.webpage.playwright.webkit"
+
+    architecture = Path("docs/development/architecture.md").read_text()
+    spec = Path("docs/spec/webpages.md").read_text()
+    tree = architecture.split("    playwright/\n", 1)[1].split("  cookies/\n", 1)[0]
+    for module in Path(webpage_playwright.__file__).parent.glob("*.py"):
+        assert module.name in tree
+        assert f"pyscraper/webpage/playwright/{module.name}" in spec
+
+
 @pytest.fixture
 def url():
     return "https://temeteke.github.io/pyscraper/tests/testdata/test.html"

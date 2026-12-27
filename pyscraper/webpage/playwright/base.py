@@ -195,7 +195,7 @@ class PlaywrightWebPageElement(WebPageElement):
                 owner._page = original_owner_page
 
 
-class WebPagePlaywright(WebPage, ABC):
+class PlaywrightWebPage(WebPage, ABC):
     DEFAULT_URL = "about:blank"
 
     @property
@@ -583,18 +583,6 @@ class WebPagePlaywright(WebPage, ABC):
         """
         self._ensure_open()
         return CaptureSession(self, filter_url)
-
-
-class WebPagePlaywrightChromium(WebPagePlaywright):
-    _browser_name = "chromium"
-
-
-class WebPagePlaywrightFirefox(WebPagePlaywright):
-    _browser_name = "firefox"
-
-
-class WebPagePlaywrightWebKit(WebPagePlaywright):
-    _browser_name = "webkit"
 
 
 class CaptureSession:

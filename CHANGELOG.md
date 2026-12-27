@@ -20,6 +20,18 @@ tag.
   a dedicated session-layer state object. The remaining lifecycle/header mixin
   moved to `pyscraper.session.lifecycle.HTTPSessionLifecycleMixin`; page/file
   lifecycle behavior is unchanged.
+- Split the Selenium and Playwright backends into variant subpackages. Each
+  variant submodule exposes its canonical class as `WebPage`
+  (`pyscraper.webpage.selenium.firefox.WebPage`,
+  `pyscraper.webpage.selenium.chrome.WebPage`,
+  `pyscraper.webpage.playwright.chromium.WebPage`,
+  `pyscraper.webpage.playwright.firefox.WebPage`, and
+  `pyscraper.webpage.playwright.webkit.WebPage`). Base classes are
+  `pyscraper.webpage.selenium.base.SeleniumWebPage` and
+  `pyscraper.webpage.playwright.base.PlaywrightWebPage`. Existing
+  `pyscraper.webpage.selenium` / `pyscraper.webpage.playwright` legacy names
+  and top-level browser exports remain aliases to the same classes, and
+  optional browser dependencies remain lazily imported from the top level.
 
 ### Deprecated
 

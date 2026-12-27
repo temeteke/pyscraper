@@ -36,8 +36,17 @@ pyscraper/
     requests.py            requests-based backend
     curl.py                curl subprocess backend
     curl_cffi.py           Optional curl_cffi backend (guarded import)
-    selenium.py            Optional Selenium backend (Firefox/Chrome)
-    playwright.py          Optional Playwright backend (Chromium/Firefox/WebKit)
+    selenium/
+      __init__.py          Legacy Selenium export aliases
+      base.py              Shared Selenium helpers, element, SeleniumWebPage base
+      firefox.py           Selenium Firefox variant (WebPage)
+      chrome.py            Selenium Chrome variant (WebPage)
+    playwright/
+      __init__.py          Legacy Playwright export aliases
+      base.py              Shared Playwright helpers, element, PlaywrightWebPage base, CaptureSession
+      chromium.py          Playwright Chromium variant (WebPage)
+      firefox.py           Playwright Firefox variant (WebPage)
+      webkit.py            Playwright WebKit variant (WebPage)
   cookies/
     __init__.py            Cookie public API exports
     model.py               Canonical model and stdlib conversion

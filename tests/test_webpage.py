@@ -30,16 +30,46 @@ from pyscraper.webpage.selenium import (
 def test_selenium_public_names():
     import pyscraper
     from pyscraper.webpage import selenium as webpage_selenium
+    from pyscraper.webpage.selenium import chrome, firefox
 
-    for name in ("WebPageSeleniumFirefox", "WebPageSeleniumChrome"):
+    for module, name in (
+        (firefox, "WebPageSeleniumFirefox"),
+        (chrome, "WebPageSeleniumChrome"),
+    ):
+        assert module.WebPage.__name__ == "WebPage"
         page_class = getattr(webpage_selenium, name)
-        assert page_class.__name__ == name
+        assert page_class is module.WebPage
         assert getattr(pyscraper, name) is page_class
         assert name in pyscraper.__all__
+    assert webpage_selenium.WebPageSelenium is webpage_selenium.SeleniumWebPage
     assert not hasattr(pyscraper, "WebPageChrome")
     assert not hasattr(pyscraper, "WebPageFirefox")
     assert not hasattr(webpage_selenium, "WebPageChrome")
     assert not hasattr(webpage_selenium, "WebPageFirefox")
+
+
+def test_selenium_variant_submodules_and_documentation():
+    from pathlib import Path
+
+    from pyscraper.webpage import selenium as webpage_selenium
+    from pyscraper.webpage.selenium import base, chrome, firefox
+
+    assert webpage_selenium.WebPageSelenium is base.SeleniumWebPage
+    assert webpage_selenium.WebPageSeleniumChrome is chrome.WebPage
+    assert webpage_selenium.WebPageSeleniumFirefox is firefox.WebPage
+    assert issubclass(chrome.WebPage, base.SeleniumWebPage)
+    assert issubclass(firefox.WebPage, base.SeleniumWebPage)
+    assert chrome.WebPage.__name__ == firefox.WebPage.__name__ == "WebPage"
+    assert base.SeleniumWebPage.__module__ == "pyscraper.webpage.selenium.base"
+    assert chrome.WebPage.__module__ == "pyscraper.webpage.selenium.chrome"
+    assert firefox.WebPage.__module__ == "pyscraper.webpage.selenium.firefox"
+
+    architecture = Path("docs/development/architecture.md").read_text()
+    spec = Path("docs/spec/webpages.md").read_text()
+    tree = architecture.split("    selenium/\n", 1)[1].split("    playwright/\n", 1)[0]
+    for module in Path(webpage_selenium.__file__).parent.glob("*.py"):
+        assert module.name in tree
+        assert f"pyscraper/webpage/selenium/{module.name}" in spec
 
 
 @pytest.fixture
