@@ -6,6 +6,27 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Sections are numbered by version without dates; the release date is the Git
 tag.
 
+## [5.2.0]
+
+### Added
+
+- `ExceptionTranslatedSession` provides a non-owning exception-translation
+  boundary for direct HTTP session calls. It works around both pyscraper-owned
+  and external `requests` / `curl_cffi` sessions and exposes read-only
+  `session` and `exception_translator` properties plus standard HTTP methods
+  without proxying session state or lifecycle operations.
+- `compose_exception_translators()` composes translator callbacks with
+  first-match priority while preserving the shared original exception and
+  default.
+
+### Deprecated
+
+- `adopt_exception_translator()` and the `exception_translator=` arguments on
+  owned session constructors and session factories now emit
+  `DeprecationWarning`. Use `ExceptionTranslatedSession` for new code. The
+  compatibility APIs remain functional; the `exception_translator=` arguments
+  on `WebPage`, `WebFile`, and `HlsFile` are not deprecated.
+
 ## [5.1.0]
 
 ### Changed
