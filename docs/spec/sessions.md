@@ -132,22 +132,55 @@ curl_cffi), `WebFile`, and `HlsFile` accept an explicit
 `exception_translator=` constructor argument (covering HTTP request/status/read
 translation and HLS resource requests; not Selenium/Playwright).
 
-Raw sessions use `adopt_exception_translator(session, translator)` to configure
-translation without replacing `session.request` directly. The helper wraps and
-preserves the session's current `request` callable and signature, is
-idempotent, and returns the same session without changing its ownership or
-`close()` behavior. Reapplying it updates the translator without stacking
-wrappers; passing `None` removes an installed wrapper or leaves an unadapted
-session unchanged. `create_requests_session()`, `create_curl_cffi_session()`,
-and the owned `pyscraper.session.requests.Session` /
-`pyscraper.session.curl_cffi.Session` constructors accept
-`exception_translator=` and delegate to the same helper.
+`ExceptionTranslatedSession(session, exception_translator=None)` is the
+translation boundary for direct session calls, for both pyscraper-owned and
+external sessions. It keeps the supplied session unchanged in its read-only
+`session` property and exposes its own translator through the read-only
+`exception_translator` property (`None` when omitted). The view translates
+exceptions raised by calls to `request()` and the standard HTTP methods (`get`,
+`post`, `put`, `patch`, `delete`, `head`, `options`); each forwards arguments
+to the same named method on the underlying session. With no translator, calls
+pass through unchanged.
 
-Session translators run once when the session's public request call raises an
-exception. The session layer has no built-in translation, so `default` is
-always `None`; returning `None` or the original exception lets the original
-propagate. Status exceptions from `response.raise_for_status()` are outside
-`session.request()` and are not handled by a session translator. When a
-translated session is used by a page or file with its own translator, the
-exception escaping the session is then passed to the outer page/file
-translator.
+The view does not proxy state or lifecycle: use the read-only `session`
+property for headers, cookies, custom methods, `close()`, and other transport
+APIs. An `ExceptionTranslatedSession` is not a `requests.Session` or
+`curl_cffi.requests.Session` instance and is not accepted by session cookie
+helpers. Because it does not expose session state, it must not be passed as
+the `session=` argument to `WebPage`, `WebFile`, or `HlsFile`; pass the
+underlying session instead. Calls made directly on the underlying session
+bypass translation.
+
+`compose_exception_translators(*translators)` returns a single translator
+that tries callbacks in order. Every callback receives the same original
+exception and default; the first callback returning an exception wins, and
+returning `None` defers to the next callback. `None` arguments are ignored.
+The resulting callback follows the same return and cause-chaining rules as
+other translators.
+
+The `exception_translator=` arguments on `create_requests_session()`,
+`create_curl_cffi_session()`, and the owned
+`pyscraper.session.requests.Session` /
+`pyscraper.session.curl_cffi.Session` constructors are deprecated
+compatibility APIs and emit `DeprecationWarning` when a non-`None` translator
+is supplied. They configure translation in place as before. Passing `None`
+does not emit the deprecation warning. `adopt_exception_translator()` is
+likewise a deprecated compatibility API and emits `DeprecationWarning`. It
+wraps and preserves the session's current `request` callable and signature, is
+idempotent, and returns the same session without changing its ownership or
+`close()` behavior. New code that needs session exception translation uses
+`ExceptionTranslatedSession` and keeps lifecycle and state operations on the
+underlying session.
+
+A configured session translator runs at most once per call at its boundary.
+The session layer has no built-in translation, so `default` is always `None`;
+returning `None` or the original exception lets the original propagate. Status
+exceptions from `response.raise_for_status()` are outside translated session
+calls and are not handled by a session translator. If a session already has a
+compatibility in-place translator and is then wrapped in an
+`ExceptionTranslatedSession`, the in-place translator runs first and the
+wrapper translator receives the resulting exception; using both should be
+deliberate. When such an in-place translated session is used by a page or file
+with its own translator, the exception escaping the session is then passed to
+the outer page/file translator. An `ExceptionTranslatedSession` view itself is
+not passed to page or file objects.

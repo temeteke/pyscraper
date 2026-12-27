@@ -5,7 +5,10 @@ import warnings
 from pyscraper.errors import ExceptionTranslator
 
 from .cookies import SessionCookieMixin
-from .translation import adopt_exception_translator
+from .translation import (
+    _adopt_exception_translator,
+    _warn_deprecated_exception_translator_option,
+)
 
 try:
     import curl_cffi.requests
@@ -24,7 +27,8 @@ class Session(SessionCookieMixin, curl_cffi.requests.Session):
     def __init__(self, *args, exception_translator: ExceptionTranslator | None = None, **kwargs):
         super().__init__(*args, **kwargs)
         if exception_translator is not None:
-            adopt_exception_translator(self, exception_translator)
+            _warn_deprecated_exception_translator_option()
+            _adopt_exception_translator(self, exception_translator)
 
 
 __all__ = ["Session"]

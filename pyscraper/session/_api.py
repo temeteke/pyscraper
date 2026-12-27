@@ -13,7 +13,10 @@ from .requests import (
     apply_requests_cookie_policy,
     sync_requests_response_cookies,
 )
-from .translation import adopt_exception_translator
+from .translation import (
+    _adopt_exception_translator,
+    _warn_deprecated_exception_translator_option,
+)
 
 
 def _validate_adoptable_cookies(session):
@@ -124,9 +127,10 @@ def create_requests_session(
     ``response_class`` should not replace them. ``adapter_factory(session)``
     may either mount adapters itself and return ``None`` or return an adapter
     (or a ``{prefix: adapter}`` mapping). Custom ``response_class`` values
-    must be constructible without arguments and expose ``__dict__``. When
-    provided, ``exception_translator`` is adopted on the returned session
-    without replacing its class.
+    must be constructible without arguments and expose ``__dict__``. The
+    deprecated ``exception_translator`` option adopts a translator on the
+    returned session in place; use :class:`ExceptionTranslatedSession` for new
+    code instead.
     """
     import requests
 
@@ -162,7 +166,8 @@ def create_requests_session(
         apply_cookie_jar(session, cookies, url=url)
     adopt_cookie_policy(session)
     if exception_translator is not None:
-        adopt_exception_translator(session, exception_translator)
+        _warn_deprecated_exception_translator_option()
+        _adopt_exception_translator(session, exception_translator)
     return session
 
 
@@ -183,10 +188,11 @@ def create_curl_cffi_session(
     ``pyscraper.session.curl_cffi.Session`` subclass, which adds session cookie
     methods. A supplied ``session_class`` is instantiated directly without
     wrapping or subclassing; known curl_cffi subclasses still work with the
-    module-level cookie helpers. When provided, ``exception_translator`` is
-    adopted on the returned session.
-    Redirects, authentication, and cookie scoping are left to curl_cffi/libcurl.
-    Use :func:`mark_cookie_attributes` or :func:`sync_response_cookies`
+    module-level cookie helpers. The deprecated ``exception_translator``
+    option adopts a translator on the returned session in place; use
+    :class:`ExceptionTranslatedSession` for new code instead. Redirects,
+    authentication, and cookie scoping are left to curl_cffi/libcurl. Use
+    :func:`mark_cookie_attributes` or :func:`sync_response_cookies`
     explicitly if response attribute metadata is needed for direct session
     usage.
     """
@@ -206,5 +212,6 @@ def create_curl_cffi_session(
 
         apply_cookie_jar(session, cookies, url=url)
     if exception_translator is not None:
-        adopt_exception_translator(session, exception_translator)
+        _warn_deprecated_exception_translator_option()
+        _adopt_exception_translator(session, exception_translator)
     return session

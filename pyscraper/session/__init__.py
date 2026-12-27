@@ -19,8 +19,10 @@ from .cookies import (
 _LAZY_EXPORTS = {
     "adopt_cookie_policy": ("._api", "adopt_cookie_policy"),
     "adopt_exception_translator": (".translation", "adopt_exception_translator"),
+    "compose_exception_translators": (".translation", "compose_exception_translators"),
     "create_curl_cffi_session": ("._api", "create_curl_cffi_session"),
     "create_requests_session": ("._api", "create_requests_session"),
+    "ExceptionTranslatedSession": (".translation", "ExceptionTranslatedSession"),
 }
 
 _DEPRECATED_EXPORTS = {
@@ -39,8 +41,10 @@ _DEPRECATED_EXPORTS = {
 __all__ = [
     "adopt_cookie_policy",
     "adopt_exception_translator",
+    "compose_exception_translators",
     "create_curl_cffi_session",
     "create_requests_session",
+    "ExceptionTranslatedSession",
     "read_session_cookie_jar",
     "transform_session_cookie_jar",
 ]

@@ -73,6 +73,13 @@ def _mount(session, adapter):
     return session
 
 
+def _adopt_deprecated(session, translator):
+    from pyscraper import adopt_exception_translator
+
+    with pytest.warns(DeprecationWarning, match="adopt_exception_translator"):
+        return adopt_exception_translator(session, translator)
+
+
 def test_adopt_cookie_policy_preserves_subclass_custom_prepare_and_identity():
     class CustomSession(requests.Session):
         def __init__(self):
@@ -837,10 +844,11 @@ def test_session_exception_translator_on_requests_factory_and_raw_adoption():
         return CustomError("translated")
 
     adapter = RecordingAdapter(error=requests.exceptions.ConnectionError("boom"))
-    session = create_requests_session(
-        adapter_factory=lambda item: adapter,
-        exception_translator=translator,
-    )
+    with pytest.warns(DeprecationWarning, match="exception_translator"):
+        session = create_requests_session(
+            adapter_factory=lambda item: adapter,
+            exception_translator=translator,
+        )
     _mount(session, adapter)
     with pytest.raises(CustomError, match="translated") as exc:
         session.get("https://example.com/")
@@ -848,9 +856,7 @@ def test_session_exception_translator_on_requests_factory_and_raw_adoption():
 
     raw = requests.Session()
     _mount(raw, adapter)
-    from pyscraper import adopt_exception_translator
-
-    assert adopt_exception_translator(raw, translator) is raw
+    assert _adopt_deprecated(raw, translator) is raw
     with pytest.raises(CustomError, match="translated") as exc:
         raw.get("https://example.com/")
     assert isinstance(exc.value.__cause__, requests.exceptions.ConnectionError)
@@ -866,9 +872,7 @@ def test_session_exception_translator_default_none_and_none_return_fallback():
         calls.append((exc, default))
         return None
 
-    from pyscraper import adopt_exception_translator
-
-    adopt_exception_translator(session, translator)
+    _adopt_deprecated(session, translator)
     with pytest.raises(requests.exceptions.ConnectionError):
         session.get("https://example.com/")
 
@@ -897,12 +901,9 @@ def test_adopt_exception_translator_is_idempotent_and_preserves_custom_request()
     session = CustomRequestSession()
     _mount(session, adapter)
     calls = []
-    from pyscraper import adopt_exception_translator
 
-    adopt_exception_translator(
-        session, lambda exc, default: calls.append("first") or FirstError("first")
-    )
-    adopt_exception_translator(
+    _adopt_deprecated(session, lambda exc, default: calls.append("first") or FirstError("first"))
+    _adopt_deprecated(
         session, lambda exc, default: calls.append("second") or SecondError("second")
     )
 
@@ -919,15 +920,470 @@ def test_owned_session_constructor_accepts_exception_translator():
         pass
 
     adapter = RecordingAdapter(error=requests.exceptions.ConnectionError("boom"))
-    session = Session(exception_translator=lambda exc, default: CustomError("owned"))
+    with pytest.warns(DeprecationWarning, match="exception_translator"):
+        session = Session(exception_translator=lambda exc, default: CustomError("owned"))
     _mount(session, adapter)
     with pytest.raises(CustomError, match="owned"):
         session.get("https://example.com/")
 
 
+def test_page_and_file_exception_translators_are_not_deprecated():
+    import warnings
+
+    session = requests.Session()
+
+    def translator(exc, default):
+        return None
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        WebPageRequests("https://example.com/", session=session, exception_translator=translator)
+        WebFile("https://example.com/", session=session, exception_translator=translator)
+
+    assert [
+        warning for warning in caught if issubclass(warning.category, DeprecationWarning)
+    ] == []
+
+
+def test_session_translator_deprecations_point_to_the_caller():
+    import inspect
+
+    from pyscraper import adopt_exception_translator
+    from pyscraper.session.requests import Session
+
+    def translator(exc, default):
+        return None
+
+    adopt_line = inspect.currentframe().f_lineno + 2
+    with pytest.warns(DeprecationWarning, match="adopt_exception_translator") as caught:
+        adopt_exception_translator(requests.Session(), translator)
+    assert caught[0].filename == __file__
+    assert caught[0].lineno == adopt_line
+
+    constructor_line = inspect.currentframe().f_lineno + 2
+    with pytest.warns(DeprecationWarning, match="exception_translator") as caught:
+        Session(exception_translator=translator)
+    assert caught[0].filename == __file__
+    assert caught[0].lineno == constructor_line
+
+    factory_line = inspect.currentframe().f_lineno + 2
+    with pytest.warns(DeprecationWarning, match="exception_translator") as caught:
+        create_requests_session(exception_translator=translator)
+    assert caught[0].filename == __file__
+    assert caught[0].lineno == factory_line
+
+
+def test_session_translator_option_none_does_not_warn():
+    import warnings
+
+    from pyscraper.session.requests import Session
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        Session(exception_translator=None)
+        create_requests_session(exception_translator=None)
+
+    assert [
+        warning for warning in caught if issubclass(warning.category, DeprecationWarning)
+    ] == []
+
+
+def test_translated_session_wraps_without_mutating_the_session():
+    from pyscraper import ExceptionTranslatedSession
+
+    class CustomError(Exception):
+        pass
+
+    adapter = RecordingAdapter(error=requests.exceptions.ConnectionError("boom"))
+    raw = requests.Session()
+    _mount(raw, adapter)
+    original_request = raw.request
+
+    def translator(exc, default):
+        return CustomError("wrapped")
+
+    wrapped = ExceptionTranslatedSession(raw, translator)
+
+    assert wrapped.session is raw
+    assert wrapped.exception_translator is translator
+    assert raw.request == original_request
+    assert not hasattr(raw, "_pyscraper_exception_translator")
+    assert "exception_translator" not in vars(raw)
+
+    for method, args in (
+        ("request", ("GET", "https://example.com/")),
+        ("get", ("https://example.com/",)),
+        ("post", ("https://example.com/",)),
+        ("put", ("https://example.com/",)),
+        ("patch", ("https://example.com/",)),
+        ("delete", ("https://example.com/",)),
+        ("head", ("https://example.com/",)),
+        ("options", ("https://example.com/",)),
+    ):
+        with pytest.raises(CustomError, match="wrapped") as exc:
+            getattr(wrapped, method)(*args)
+        assert isinstance(exc.value.__cause__, requests.exceptions.ConnectionError)
+
+    with pytest.raises(requests.exceptions.ConnectionError):
+        raw.get("https://example.com/")
+    assert raw.request == original_request
+
+
+def test_translated_session_wraps_an_owned_session_the_same_way():
+    from pyscraper import ExceptionTranslatedSession
+    from pyscraper.session.requests import Session
+
+    class CustomError(Exception):
+        pass
+
+    adapter = RecordingAdapter(error=requests.exceptions.ConnectionError("boom"))
+    raw = Session()
+    _mount(raw, adapter)
+    original_request = raw.request
+    wrapped = ExceptionTranslatedSession(raw, lambda exc, default: CustomError("owned view"))
+
+    assert wrapped.session is raw
+    assert not hasattr(raw, "_pyscraper_exception_translator")
+    assert raw.request == original_request
+    with pytest.raises(CustomError, match="owned view") as exc:
+        wrapped.get("https://example.com/")
+    assert isinstance(exc.value.__cause__, requests.exceptions.ConnectionError)
+    assert raw.request == original_request
+
+
+def test_translated_session_forwards_successful_calls_unchanged():
+    from pyscraper import ExceptionTranslatedSession
+
+    class SendRecordingAdapter(RecordingAdapter):
+        def __init__(self):
+            super().__init__()
+            self.send_kwargs = []
+
+        def send(self, request, **kwargs):
+            self.send_kwargs.append(kwargs)
+            return super().send(request, **kwargs)
+
+    adapter = SendRecordingAdapter()
+    raw = requests.Session()
+    _mount(raw, adapter)
+    translator_calls = []
+
+    def translator(exc, default):
+        translator_calls.append(exc)
+        return RuntimeError("must not run")
+
+    wrapped = ExceptionTranslatedSession(raw, translator)
+
+    response = wrapped.get(
+        "https://example.com/search",
+        params={"q": "abc"},
+        headers={"X-Test": "1"},
+        timeout=5,
+    )
+    assert isinstance(response, requests.Response)
+    assert adapter.calls == [("https://example.com/search?q=abc", None)]
+    assert adapter.send_kwargs[-1]["timeout"] == 5
+    assert response.request.headers["X-Test"] == "1"
+
+    posted = wrapped.post("https://example.com/submit", data="payload")
+    assert posted.request.body in ("payload", b"payload")
+    assert translator_calls == []
+
+
+def test_translated_session_is_not_accepted_by_cookie_helpers():
+    from pyscraper import (
+        ExceptionTranslatedSession,
+        UnsupportedCookieSessionError,
+        read_session_cookie_jar,
+    )
+
+    wrapped = ExceptionTranslatedSession(requests.Session(), lambda exc, default: None)
+    with pytest.raises(UnsupportedCookieSessionError):
+        read_session_cookie_jar(wrapped)
+
+
+def test_translated_session_none_translator_and_fallback():
+    from pyscraper import ExceptionTranslatedSession
+
+    adapter = RecordingAdapter(error=requests.exceptions.ConnectionError("boom"))
+    raw = requests.Session()
+    _mount(raw, adapter)
+    calls = []
+
+    wrapped = ExceptionTranslatedSession(raw)
+    assert wrapped.exception_translator is None
+    with pytest.raises(requests.exceptions.ConnectionError):
+        wrapped.get("https://example.com/")
+
+    def translator(exc, default):
+        calls.append((exc, default))
+        return None
+
+    wrapped = ExceptionTranslatedSession(raw, translator)
+    with pytest.raises(requests.exceptions.ConnectionError):
+        wrapped.get("https://example.com/")
+
+    assert len(calls) == 1
+    assert isinstance(calls[0][0], requests.exceptions.ConnectionError)
+    assert calls[0][1] is None
+
+
+def test_translated_session_preserves_original_and_propagates_translator_errors():
+    from pyscraper import ExceptionTranslatedSession
+
+    class TranslatorError(Exception):
+        pass
+
+    adapter = RecordingAdapter(error=requests.exceptions.ConnectionError("boom"))
+    raw = requests.Session()
+    _mount(raw, adapter)
+    seen = []
+
+    def preserve_original(exc, default):
+        seen.append(exc)
+        return exc
+
+    wrapped = ExceptionTranslatedSession(raw, preserve_original)
+    with pytest.raises(requests.exceptions.ConnectionError) as exc:
+        wrapped.get("https://example.com/")
+    assert len(seen) == 1
+    assert exc.value is seen[0]
+    assert exc.value.__cause__ is None
+
+    def fail(exc, default):
+        raise TranslatorError("translator failed")
+
+    wrapped = ExceptionTranslatedSession(raw, fail)
+    with pytest.raises(TranslatorError, match="translator failed"):
+        wrapped.get("https://example.com/")
+
+
+def test_in_place_and_wrapper_translators_run_as_ordered_layers():
+    from pyscraper import ExceptionTranslatedSession
+
+    class InnerError(Exception):
+        pass
+
+    class OuterError(Exception):
+        pass
+
+    adapter = RecordingAdapter(error=requests.exceptions.ConnectionError("boom"))
+    raw = requests.Session()
+    _mount(raw, adapter)
+    order = []
+
+    def inner(exc, default):
+        order.append(("inner", exc, default))
+        return InnerError("inner")
+
+    def outer(exc, default):
+        order.append(("outer", exc, default))
+        return OuterError("outer")
+
+    _adopt_deprecated(raw, inner)
+    wrapped = ExceptionTranslatedSession(raw, outer)
+
+    with pytest.raises(OuterError, match="outer") as exc:
+        wrapped.get("https://example.com/")
+
+    assert [entry[0] for entry in order] == ["inner", "outer"]
+    assert isinstance(order[0][1], requests.exceptions.ConnectionError)
+    assert order[0][2] is None
+    assert isinstance(order[1][1], InnerError)
+    assert order[1][2] is None
+    assert isinstance(exc.value.__cause__, InnerError)
+    assert isinstance(exc.value.__cause__.__cause__, requests.exceptions.ConnectionError)
+
+
+def test_translated_session_validates_inputs():
+    from pyscraper import ExceptionTranslatedSession
+
+    class RequestOnlySession:
+        def request(self, method, url):
+            return None
+
+    with pytest.raises(
+        TypeError,
+        match="request, get, post, put, patch, delete, head, and options",
+    ):
+        ExceptionTranslatedSession(RequestOnlySession())
+    with pytest.raises(TypeError, match="callable"):
+        ExceptionTranslatedSession(requests.Session(), "not callable")
+
+
+def test_translated_session_does_not_forward_state_or_lifecycle():
+    from pyscraper import ExceptionTranslatedSession
+
+    closed = []
+    raw = requests.Session()
+    raw.close = lambda: closed.append(True)
+
+    def translator(exc, default):
+        return None
+
+    wrapped = ExceptionTranslatedSession(raw, translator)
+
+    assert wrapped.session is raw
+    assert wrapped.exception_translator is translator
+    assert not hasattr(wrapped, "__dict__")
+
+    with pytest.raises(AttributeError):
+        _ = wrapped.headers
+    with pytest.raises(AttributeError):
+        _ = wrapped.close
+    with pytest.raises(AttributeError):
+        _ = wrapped.__enter__
+    with pytest.raises(AttributeError):
+        wrapped.session = requests.Session()
+    with pytest.raises(AttributeError):
+        wrapped.exception_translator = lambda exc, default: None
+
+    wrapped.session.headers["X-Test"] = "1"
+    assert raw.headers["X-Test"] == "1"
+    assert closed == []
+    assert wrapped.session is raw
+    assert wrapped.exception_translator is translator
+
+
+def test_translated_session_does_not_expose_custom_methods():
+    from pyscraper import ExceptionTranslatedSession
+
+    class CustomSession(requests.Session):
+        def custom_fetch(self):
+            return self.get("https://example.com/")
+
+    adapter = RecordingAdapter(error=requests.exceptions.ConnectionError("boom"))
+    raw = CustomSession()
+    _mount(raw, adapter)
+    calls = []
+
+    def translator(exc, default):
+        calls.append(exc)
+        return RuntimeError("translated")
+
+    wrapped = ExceptionTranslatedSession(raw, translator)
+    with pytest.raises(AttributeError):
+        wrapped.custom_fetch()
+
+    with pytest.raises(requests.exceptions.ConnectionError):
+        raw.custom_fetch()
+    assert calls == []
+
+    with pytest.raises(RuntimeError, match="translated"):
+        wrapped.get("https://example.com/")
+    assert len(calls) == 1
+
+
+def test_compose_exception_translators_uses_first_match():
+    from pyscraper import compose_exception_translators
+
+    class FirstError(Exception):
+        pass
+
+    class SecondError(Exception):
+        pass
+
+    calls = []
+
+    def first(exc, default):
+        calls.append(("first", exc, default))
+        return None
+
+    def second(exc, default):
+        calls.append(("second", exc, default))
+        return SecondError("second")
+
+    original = ValueError("boom")
+    default = RuntimeError("default")
+    composed = compose_exception_translators(None, first, second)
+
+    translated = composed(original, default)
+    assert isinstance(translated, SecondError)
+    assert calls == [
+        ("first", original, default),
+        ("second", original, default),
+    ]
+
+    calls.clear()
+    composed = compose_exception_translators(
+        lambda exc, default: calls.append("first") or FirstError("first"),
+        second,
+    )
+    assert isinstance(composed(original, default), FirstError)
+    assert calls == ["first"]
+
+    assert compose_exception_translators()(original, default) is None
+    assert compose_exception_translators(None)(original, default) is None
+
+    class CallbackError(Exception):
+        pass
+
+    calls.clear()
+
+    def fail(exc, default):
+        raise CallbackError("callback failed")
+
+    composed = compose_exception_translators(fail, second)
+    with pytest.raises(CallbackError, match="callback failed"):
+        composed(original, default)
+    assert calls == []
+
+    with pytest.raises(TypeError, match="callable"):
+        compose_exception_translators("not callable")
+
+
+def test_composed_translator_executes_at_the_session_boundary():
+    from pyscraper import ExceptionTranslatedSession, compose_exception_translators
+
+    class CustomError(Exception):
+        pass
+
+    adapter = RecordingAdapter(error=requests.exceptions.ConnectionError("boom"))
+    raw = requests.Session()
+    _mount(raw, adapter)
+    calls = []
+
+    def defer(exc, default):
+        calls.append(("defer", exc))
+        return None
+
+    def translate(exc, default):
+        calls.append(("translate", exc))
+        return CustomError("composed")
+
+    wrapped = ExceptionTranslatedSession(raw, compose_exception_translators(defer, translate))
+    with pytest.raises(CustomError, match="composed") as exc:
+        wrapped.get("https://example.com/")
+
+    assert [entry[0] for entry in calls] == ["defer", "translate"]
+    assert all(isinstance(entry[1], requests.exceptions.ConnectionError) for entry in calls)
+    assert isinstance(exc.value.__cause__, requests.exceptions.ConnectionError)
+
+
+def test_translator_apis_are_public_exports():
+    import pyscraper
+    import pyscraper.session
+    from pyscraper import (
+        ExceptionTranslatedSession,
+        compose_exception_translators,
+    )
+    from pyscraper.session import (
+        ExceptionTranslatedSession as PackageExceptionTranslatedSession,
+    )
+    from pyscraper.session import (
+        compose_exception_translators as session_compose_exception_translators,
+    )
+
+    assert ExceptionTranslatedSession is PackageExceptionTranslatedSession
+    assert compose_exception_translators is session_compose_exception_translators
+    for name in ("ExceptionTranslatedSession", "compose_exception_translators"):
+        assert name in pyscraper.__all__
+        assert name in pyscraper.session.__all__
+
+
 def test_session_exception_translator_on_external_and_owned_curl_sessions():
     curl_requests = pytest.importorskip("curl_cffi.requests")
-    from pyscraper import adopt_exception_translator
+    from pyscraper import ExceptionTranslatedSession
     from pyscraper.session.curl_cffi import Session as CurlCffiSession
 
     class CustomError(Exception):
@@ -941,24 +1397,36 @@ def test_session_exception_translator_on_external_and_owned_curl_sessions():
         return CustomError("curl translated")
 
     external = FailingCurlSession()
-    assert adopt_exception_translator(external, translator) is external
+    assert _adopt_deprecated(external, translator) is external
     with pytest.raises(CustomError, match="curl translated") as exc:
         external.get("https://example.com/")
     assert isinstance(exc.value.__cause__, curl_requests.exceptions.ConnectionError)
+
+    wrapped = ExceptionTranslatedSession(FailingCurlSession(), translator)
+    raw = wrapped.session
+    original_request = raw.request
+    with pytest.raises(CustomError, match="curl translated") as exc:
+        wrapped.get("https://example.com/")
+    assert isinstance(exc.value.__cause__, curl_requests.exceptions.ConnectionError)
+    assert raw.request == original_request
+    assert wrapped.exception_translator is translator
+    assert not hasattr(raw, "_pyscraper_exception_translator")
 
     class FailingOwnedCurlSession(CurlCffiSession):
         def request(self, *args, **kwargs):
             raise curl_requests.exceptions.ConnectionError("owned boom")
 
-    owned = FailingOwnedCurlSession(exception_translator=translator)
+    with pytest.warns(DeprecationWarning, match="exception_translator"):
+        owned = FailingOwnedCurlSession(exception_translator=translator)
     with pytest.raises(CustomError, match="curl translated") as exc:
         owned.get("https://example.com/")
     assert isinstance(exc.value.__cause__, curl_requests.exceptions.ConnectionError)
 
-    created = create_curl_cffi_session(
-        session_class=FailingCurlSession,
-        exception_translator=translator,
-    )
+    with pytest.warns(DeprecationWarning, match="exception_translator"):
+        created = create_curl_cffi_session(
+            session_class=FailingCurlSession,
+            exception_translator=translator,
+        )
     with pytest.raises(CustomError, match="curl translated") as exc:
         created.get("https://example.com/")
     assert isinstance(exc.value.__cause__, curl_requests.exceptions.ConnectionError)
@@ -1074,11 +1542,9 @@ def test_adopt_exception_translator_preserves_signature_and_deepcopy():
     import copy
     import inspect
 
-    from pyscraper import adopt_exception_translator
-
     session = requests.Session()
     before = inspect.signature(session.request)
-    adopt_exception_translator(session, lambda exc, default: None)
+    _adopt_deprecated(session, lambda exc, default: None)
     assert inspect.signature(session.request) == before
 
     class DummySession:
@@ -1093,7 +1559,7 @@ def test_adopt_exception_translator_preserves_signature_and_deepcopy():
         pass
 
     original = DummySession()
-    adopt_exception_translator(original, lambda exc, default: CustomError("copied"))
+    _adopt_deprecated(original, lambda exc, default: CustomError("copied"))
     copied = copy.deepcopy(original)
     with pytest.raises(CustomError, match="copied"):
         copied.request("GET", "https://example.com/")
@@ -1102,27 +1568,23 @@ def test_adopt_exception_translator_preserves_signature_and_deepcopy():
 
 
 def test_adopt_exception_translator_none_is_noop_or_removes_wrapper():
-    from pyscraper import adopt_exception_translator
-
     adapter = RecordingAdapter(error=requests.exceptions.ConnectionError("boom"))
     session = requests.Session()
     _mount(session, adapter)
     original_request = session.request
-    assert adopt_exception_translator(session, None) is session
+    assert _adopt_deprecated(session, None) is session
     assert session.request == original_request
 
     def translator(exc, default):
         raise AssertionError("translator must not run")
 
-    adopt_exception_translator(session, translator)
-    assert adopt_exception_translator(session, None) is session
+    _adopt_deprecated(session, translator)
+    assert _adopt_deprecated(session, None) is session
     with pytest.raises(requests.exceptions.ConnectionError):
         session.get("https://example.com/")
 
 
 def test_adopt_exception_translator_wraps_replaced_request_and_validates():
-    from pyscraper import adopt_exception_translator
-
     class CustomError(Exception):
         pass
 
@@ -1132,15 +1594,15 @@ def test_adopt_exception_translator_wraps_replaced_request_and_validates():
         raise ValueError("replacement")
 
     session.request = replacement
-    adopt_exception_translator(session, lambda exc, default: CustomError("rewrapped"))
+    _adopt_deprecated(session, lambda exc, default: CustomError("rewrapped"))
     with pytest.raises(CustomError, match="rewrapped") as exc:
         session.request("GET", "https://example.com/")
     assert isinstance(exc.value.__cause__, ValueError)
 
     with pytest.raises(TypeError, match="callable"):
-        adopt_exception_translator(requests.Session(), "not callable")
+        _adopt_deprecated(requests.Session(), "not callable")
     with pytest.raises(TypeError, match="request"):
-        adopt_exception_translator(SimpleNamespace(), lambda exc, default: None)
+        _adopt_deprecated(SimpleNamespace(), lambda exc, default: None)
 
 
 def test_session_and_page_or_file_translators_compose_in_order():
@@ -1154,10 +1616,11 @@ def test_session_and_page_or_file_translators_compose_in_order():
         pass
 
     adapter = RecordingAdapter(error=requests.exceptions.ConnectionError("boom"))
-    session = create_requests_session(
-        adapter_factory=lambda item: adapter,
-        exception_translator=lambda exc, default: SessionError("session"),
-    )
+    with pytest.warns(DeprecationWarning, match="exception_translator"):
+        session = create_requests_session(
+            adapter_factory=lambda item: adapter,
+            exception_translator=lambda exc, default: SessionError("session"),
+        )
     _mount(session, adapter)
     seen = []
 
@@ -1264,8 +1727,6 @@ def test_translators_returning_original_exception_do_not_create_self_cause():
 def test_exception_translator_wrapper_copies_plain_request_callable():
     import copy
 
-    from pyscraper import adopt_exception_translator
-
     class OriginalError(Exception):
         pass
 
@@ -1283,9 +1744,9 @@ def test_exception_translator_wrapper_copies_plain_request_callable():
 
     session = PlainSession()
     session.request = request
-    adopt_exception_translator(session, lambda exc, default: OriginalError("original"))
+    _adopt_deprecated(session, lambda exc, default: OriginalError("original"))
     copied = copy.deepcopy(session)
-    adopt_exception_translator(copied, lambda exc, default: CopyError("copy"))
+    _adopt_deprecated(copied, lambda exc, default: CopyError("copy"))
 
     with pytest.raises(CopyError, match="copy"):
         copied.request("GET", "https://example.com/")
@@ -1298,8 +1759,6 @@ def test_exception_translator_wrapper_copies_plain_request_callable():
 
 
 def test_adopt_exception_translator_none_leaves_slotted_session_unchanged():
-    from pyscraper import adopt_exception_translator
-
     class SlottedSession:
         __slots__ = ("request",)
 
@@ -1308,7 +1767,7 @@ def test_adopt_exception_translator_none_leaves_slotted_session_unchanged():
 
     session = SlottedSession()
     original = session.request
-    assert adopt_exception_translator(session, None) is session
+    assert _adopt_deprecated(session, None) is session
     assert session.request is original
     assert not hasattr(session, "_pyscraper_exception_translator")
 
@@ -1316,22 +1775,20 @@ def test_adopt_exception_translator_none_leaves_slotted_session_unchanged():
 def test_adopt_exception_translator_removal_restores_class_method():
     import inspect
 
-    from pyscraper import adopt_exception_translator
-
     class SessionWithClassRequest:
         def request(self, *args, **kwargs):
             raise ValueError("first")
 
     session = SessionWithClassRequest()
     before = inspect.signature(session.request)
-    adopt_exception_translator(session, lambda exc, default: RuntimeError("translated"))
+    _adopt_deprecated(session, lambda exc, default: RuntimeError("translated"))
     assert inspect.signature(session.request) == before
 
     def replacement(self, *args, **kwargs):
         raise ValueError("second")
 
     SessionWithClassRequest.request = replacement
-    adopt_exception_translator(session, None)
+    _adopt_deprecated(session, None)
     assert "request" not in session.__dict__
     assert not hasattr(session, "_pyscraper_exception_translator")
     assert inspect.signature(session.request) == inspect.signature(

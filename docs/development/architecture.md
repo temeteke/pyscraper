@@ -22,7 +22,7 @@ pyscraper/
     cookies.py             Known-session cookie adapters and SessionCookieMixin
     lifecycle.py           Consumer-side HTTP session lifecycle/headers/UA mixin
     state.py               Consumer-side canonical cookie and bound-session state
-    translation.py         Explicit exception translator adoption for sessions
+    translation.py         Session exception translation view and deprecated in-place adoption
     requests.py            Owned requests Session and cookie-policy helpers
     curl_cffi.py           Optional owned curl_cffi session subclass
   http_session.py          Deprecated compatibility shim for session.lifecycle

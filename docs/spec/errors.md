@@ -26,10 +26,13 @@ receives the original exception and the layer's built-in default translation
   translator; if the translated call occurs inside an outer page/file layer
   that also has a translator, the outer translator may receive it.
 
-Session translators run during `session.request()` and receive `default=None`;
-page/file translators run after exceptions escape the transport call. If both
-layers are configured, the session translator runs first and the page/file
-translator receives the resulting exception. See
+Session translators run for calls through a translated session boundary and
+receive `default=None`; page/file translators run after exceptions escape the
+transport call. If a concrete session has a compatibility in-place session
+translator and is used by a page or file with its own translator, the session
+translator runs first and the page/file translator receives the resulting
+exception. An `ExceptionTranslatedSession` does not proxy session state and
+is not passed to page or file session arguments. See
 [Sessions](sessions.md#exception-translators).
 
 ## Browser backends
