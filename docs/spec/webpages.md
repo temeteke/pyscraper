@@ -3,21 +3,9 @@
 Public behavior of the `WebPage` family: backend selection, lifecycle,
 parsing, routing metadata, and reachability checks.
 
-Implementation: [`pyscraper/webpage/base.py`](../../pyscraper/webpage/base.py),
-[`pyscraper/webpage/http.py`](../../pyscraper/webpage/http.py), the backend
-modules [`pyscraper/webpage/requests.py`](../../pyscraper/webpage/requests.py),
-[`pyscraper/webpage/curl.py`](../../pyscraper/webpage/curl.py),
-[`pyscraper/webpage/curl_cffi.py`](../../pyscraper/webpage/curl_cffi.py), and
-the browser packages
-[`selenium/__init__.py`](../../pyscraper/webpage/selenium/__init__.py),
-[`selenium/base.py`](../../pyscraper/webpage/selenium/base.py),
-[`selenium/firefox.py`](../../pyscraper/webpage/selenium/firefox.py),
-[`selenium/chrome.py`](../../pyscraper/webpage/selenium/chrome.py),
-[`playwright/__init__.py`](../../pyscraper/webpage/playwright/__init__.py),
-[`playwright/base.py`](../../pyscraper/webpage/playwright/base.py),
-[`playwright/chromium.py`](../../pyscraper/webpage/playwright/chromium.py),
-[`playwright/firefox.py`](../../pyscraper/webpage/playwright/firefox.py), and
-[`playwright/webkit.py`](../../pyscraper/webpage/playwright/webkit.py).
+Implementation: the [`pyscraper/webpage/`](../../pyscraper/webpage) package.
+See [Architecture](../development/architecture.md#module-responsibilities) for
+the module inventory.
 
 ## Optional browser backends
 
@@ -35,25 +23,22 @@ imports do not load those packages.
 
 ## Backend classes
 
-`WebPage` is the abstract base class (HTML fetching/parsing contract,
-XPath selectors). Each backend subclasses it:
+`WebPage` (in `pyscraper.webpage`) is the abstract base class (HTML
+fetching/parsing contract, XPath selectors). Each backend subclasses it:
 
-- `WebPageRequests` (`WebPageHTTPMixin`, `RequestsMixin`, `WebPage`) - plain
-  HTTP via `requests`
-- `WebPageCurlCffi` (`WebPageHTTPMixin`, `HTTPSessionLifecycleMixin`, `WebPage`) -
-  optional curl_cffi backend (extra `curl-cffi`) with TLS impersonation
-- `WebPageCurl` (`WebPage`) - `curl` subprocess for restricted environments
+- `pyscraper.webpage.requests.WebPage` (`WebPageHTTPMixin`, `RequestsMixin`,
+  base `WebPage`) - plain HTTP via `requests`
+- `pyscraper.webpage.curl_cffi.WebPage` (`WebPageHTTPMixin`,
+  `HTTPSessionLifecycleMixin`, base `WebPage`) - optional curl_cffi backend
+  (extra `curl-cffi`) with TLS impersonation
+- `pyscraper.webpage.curl.WebPage` (base `WebPage`) - `curl` subprocess for
+  restricted environments
 - `SeleniumWebPage` (`WebPage`, abstract; `pyscraper.webpage.selenium.base`) -
   optional Selenium WebDriver backend (extra `selenium`) with `profile=` /
   `node=` / `capabilities=` support. Each browser variant lives in its own
   submodule and exposes its canonical class as `WebPage`:
   `pyscraper.webpage.selenium.firefox.WebPage` and
-  `pyscraper.webpage.selenium.chrome.WebPage` are thin browser-specific
-  subclasses. Legacy imports `pyscraper.webpage.selenium.WebPageSelenium`
-  (alias for `SeleniumWebPage`), `WebPageSeleniumFirefox`, and
-  `WebPageSeleniumChrome`, plus the top-level `WebPageSeleniumFirefox` /
-  `WebPageSeleniumChrome` exports, remain compatibility aliases to the same
-  classes.
+  `pyscraper.webpage.selenium.chrome.WebPage`.
 - `PlaywrightWebPage` (`WebPage`, abstract;
   `pyscraper.webpage.playwright.base`) - optional Playwright backend (extra
   `playwright`) with `profile=` (local persistent contexts) / `node=` (Hub
@@ -61,13 +46,18 @@ XPath selectors). Each backend subclasses it:
   variant lives in its own submodule and exposes its canonical class as
   `WebPage`: `pyscraper.webpage.playwright.chromium.WebPage`,
   `pyscraper.webpage.playwright.firefox.WebPage`, and
-  `pyscraper.webpage.playwright.webkit.WebPage` are thin browser-specific
-  subclasses. Legacy imports `pyscraper.webpage.playwright.WebPagePlaywright`
-  (alias for `PlaywrightWebPage`), `WebPagePlaywrightChromium`,
-  `WebPagePlaywrightFirefox`, and `WebPagePlaywrightWebKit`, plus the matching
-  top-level exports, remain compatibility aliases to the same classes. The
-  playwright package also provides `RequestEntry` / `CaptureSession` for
-  network capture and `save_storage_state()` for client-owned persistence.
+  `pyscraper.webpage.playwright.webkit.WebPage`. The `playwright` package also
+  exports `RequestEntry` / `CaptureSession` for network capture, and
+  `PlaywrightWebPage` provides `save_storage_state()` for client-owned
+  persistence.
+
+Legacy class names remain compatibility aliases to the same canonical classes:
+`WebPageRequests`, `WebPageCurlCffi`, and `WebPageCurl` are also available as
+top-level `pyscraper` exports. For browser backends, package-level base aliases
+`WebPageSelenium` / `WebPagePlaywright` and variant aliases
+(`WebPageSeleniumFirefox`, `WebPagePlaywrightChromium`, etc.) remain on their
+browser packages; the variant aliases also remain top-level `pyscraper`
+exports.
 
 ## Lifecycle and state
 
@@ -216,7 +206,7 @@ again), leave an already-open response intact, return `True` for 2xx/3xx and
 connection/timeout failures propagate. They are reachability checks, not
 validity checks.
 
-`WebPageSelenium*`, `WebPagePlaywright*`, and `WebPageCurl` do not expose an
+Selenium and Playwright page backends, and `WebPageCurl`, do not expose an
 HTTP status, so they intentionally have no `exists()`; inspect the expected
 content instead. `WebFile.exists()` / `HlsFile.exists()` keep their own
 contract (first resource only, 4xx maps to `False`); see

@@ -181,9 +181,10 @@ def create_curl_cffi_session(
 
     The default session class is the owned
     ``pyscraper.session.curl_cffi.Session`` subclass, which adds session cookie
-    methods. A supplied ``session_class`` is returned unchanged; known
-    curl_cffi subclasses still work with the module-level cookie helpers. When
-    provided, ``exception_translator`` is adopted on the returned session.
+    methods. A supplied ``session_class`` is instantiated directly without
+    wrapping or subclassing; known curl_cffi subclasses still work with the
+    module-level cookie helpers. When provided, ``exception_translator`` is
+    adopted on the returned session.
     Redirects, authentication, and cookie scoping are left to curl_cffi/libcurl.
     Use :func:`mark_cookie_attributes` or :func:`sync_response_cookies`
     explicitly if response attribute metadata is needed for direct session

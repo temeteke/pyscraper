@@ -33,9 +33,9 @@ pyscraper/
     __init__.py            WebPage base API re-exports
     base.py                Abstract WebPage base, parser mixin, element class
     http.py                Shared HTTP page lifecycle mixin and reachability
-    requests.py            requests-based backend
-    curl.py                curl subprocess backend
-    curl_cffi.py           Optional curl_cffi backend (guarded import)
+    requests.py            requests-based backend (WebPage; legacy alias WebPageRequests)
+    curl.py                curl subprocess backend (WebPage; legacy alias WebPageCurl)
+    curl_cffi.py           Optional curl_cffi backend (guarded import; WebPage; legacy alias WebPageCurlCffi)
     selenium/
       __init__.py          Legacy Selenium export aliases
       base.py              Shared Selenium helpers, element, SeleniumWebPage base

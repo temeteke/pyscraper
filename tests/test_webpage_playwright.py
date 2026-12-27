@@ -55,7 +55,9 @@ def test_playwright_variant_submodules_and_documentation():
     tree = architecture.split("    playwright/\n", 1)[1].split("  cookies/\n", 1)[0]
     for module in Path(webpage_playwright.__file__).parent.glob("*.py"):
         assert module.name in tree
-        assert f"pyscraper/webpage/playwright/{module.name}" in spec
+    assert "pyscraper.webpage.playwright.chromium.WebPage" in spec
+    assert "pyscraper.webpage.playwright.firefox.WebPage" in spec
+    assert "pyscraper.webpage.playwright.webkit.WebPage" in spec
 
 
 @pytest.fixture

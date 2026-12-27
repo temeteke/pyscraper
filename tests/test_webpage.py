@@ -48,6 +48,30 @@ def test_selenium_public_names():
     assert not hasattr(webpage_selenium, "WebPageFirefox")
 
 
+def test_http_backend_canonical_webpage_and_legacy_aliases():
+    from pathlib import Path
+
+    import pyscraper
+    from pyscraper.webpage import curl, requests
+    from pyscraper.webpage.base import WebPage as BaseWebPage
+
+    assert curl.WebPage.__name__ == requests.WebPage.__name__ == "WebPage"
+    assert curl.WebPage.__module__ == "pyscraper.webpage.curl"
+    assert requests.WebPage.__module__ == "pyscraper.webpage.requests"
+    assert issubclass(requests.WebPage, BaseWebPage)
+    assert issubclass(curl.WebPage, BaseWebPage)
+    for module, alias in ((requests, "WebPageRequests"), (curl, "WebPageCurl")):
+        page_class = getattr(module, alias)
+        assert page_class is module.WebPage
+        assert getattr(pyscraper, alias) is page_class
+        assert alias in pyscraper.__all__
+
+    spec = Path("docs/spec/webpages.md").read_text()
+    assert "pyscraper.webpage.requests.WebPage" in spec
+    assert "pyscraper.webpage.curl_cffi.WebPage" in spec
+    assert "pyscraper.webpage.curl.WebPage" in spec
+
+
 def test_selenium_variant_submodules_and_documentation():
     from pathlib import Path
 
@@ -69,7 +93,8 @@ def test_selenium_variant_submodules_and_documentation():
     tree = architecture.split("    selenium/\n", 1)[1].split("    playwright/\n", 1)[0]
     for module in Path(webpage_selenium.__file__).parent.glob("*.py"):
         assert module.name in tree
-        assert f"pyscraper/webpage/selenium/{module.name}" in spec
+    assert "pyscraper.webpage.selenium.firefox.WebPage" in spec
+    assert "pyscraper.webpage.selenium.chrome.WebPage" in spec
 
 
 @pytest.fixture

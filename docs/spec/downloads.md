@@ -105,10 +105,10 @@ resets the stream position.
 ## Failures and retrying
 
 A failed `download()` normally leaves its scratch files behind so the failure
-can be inspected: `WebFile` keeps the `<file_path>.part` partial file (except
-when the downloaded size exceeds the expected size, in which case
-`_verify_size()` removes it), and `HlsFile` keeps the `temp_directory`
-segment/playlist tree. Neither call retries automatically on failure.
+can be inspected: `WebFile` keeps the `<file_path>.part` partial file (removed
+when the downloaded size exceeds the expected size), and `HlsFile` keeps the
+`temp_directory` segment/playlist tree. Neither call retries automatically on
+failure.
 
 - `WebFile.download()` resumes from an existing `.part` file when the server
   supports range requests and returns the requested range; otherwise (including

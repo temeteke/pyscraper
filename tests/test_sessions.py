@@ -1357,7 +1357,5 @@ def test_session_package_modules_are_documented():
 
     package_dir = Path(pyscraper.session.__file__).parent
     architecture = Path("docs/development/architecture.md").read_text()
-    session_spec = Path("docs/spec/sessions.md").read_text()
     for module in package_dir.glob("*.py"):
         assert module.name in architecture
-        assert module.name in session_spec

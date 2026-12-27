@@ -49,8 +49,8 @@ Covered areas (see `tests/` for the current files):
 - `WebFile` (HTTP downloads, range, `Content-Disposition`, errors, progress,
   file I/O) and `HlsFile` (stream parsing, segment ordering, FFmpeg, cache,
   scratch preservation after failures)
-- `WebPage` / `WebPageRequests` / `WebPageCurlCffi` (fake curl_cffi module) /
-  `WebPageSelenium*` / `WebPagePlaywright*` (HTML, XPath, encoding, frame
+- `WebPage`, `WebPageRequests`, `WebPageCurlCffi` (fake curl_cffi module),
+  Selenium, and Playwright backends (HTML, XPath, encoding, frame
   scope, profiles, `storage_state`, proxy, routing)
 - Cookies, sessions/factories/adoption, error translation, and optional-extra
   import behavior

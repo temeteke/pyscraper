@@ -46,41 +46,55 @@ installation hint.
 ## Usage
 
 ```python
-from pyscraper import WebPageRequests
+from pyscraper.webpage.requests import WebPage
 
-with WebPageRequests("https://example.com") as web_page:
+with WebPage("https://example.com") as web_page:
     for element in web_page.get("//a"):
         print(element.text)
 ```
 
 ```python
-from pyscraper import WebPageCurlCffi
+from pyscraper.webpage.curl_cffi import WebPage
 
-with WebPageCurlCffi("https://example.com", impersonate="chrome") as web_page:
+with WebPage("https://example.com", impersonate="chrome") as web_page:
     for element in web_page.get("//a"):
         print(element.text)
 ```
 
-`WebPageCurlCffi` raises an installation hint when the optional extra is
+The optional curl_cffi backend raises an installation hint when the extra is
 missing. `session=` and `impersonate=` cannot be used together.
 
 ```python
 # Requires: pip install "pyscraper[selenium]"
-from pyscraper import WebPageSeleniumFirefox
+from pyscraper.webpage.selenium.firefox import WebPage
 
-with WebPageSeleniumFirefox("https://example.com") as web_page:
+with WebPage("https://example.com") as web_page:
     for element in web_page.get("//a"):
         print(element.text)
 ```
 
 ```python
 # Requires: pip install "pyscraper[playwright]"
-from pyscraper import WebPagePlaywrightChromium
+from pyscraper.webpage.playwright.chromium import WebPage
 
-with WebPagePlaywrightChromium("https://example.com") as web_page:
+with WebPage("https://example.com") as web_page:
     for element in web_page.get("//a"):
         print(element.text)
 ```
+
+Each backend module exposes its canonical class as `WebPage`:
+
+- HTTP: `pyscraper.webpage.requests.WebPage`,
+  `pyscraper.webpage.curl_cffi.WebPage`, and `pyscraper.webpage.curl.WebPage`
+- Selenium: `pyscraper.webpage.selenium.firefox.WebPage` and
+  `pyscraper.webpage.selenium.chrome.WebPage`
+- Playwright: `pyscraper.webpage.playwright.chromium.WebPage`,
+  `pyscraper.webpage.playwright.firefox.WebPage`, and
+  `pyscraper.webpage.playwright.webkit.WebPage`
+
+Legacy top-level exports such as `WebPageRequests`, `WebPageCurlCffi`, and
+`WebPageSeleniumFirefox`, along with old import paths, remain compatibility
+aliases. See the [WebPage specification](docs/spec/webpages.md) for details.
 
 For Grid/Hub routing (`node=`), profiles vs `storage_state`, and the browser
 console, see [Operations](docs/operations/README.md) and the

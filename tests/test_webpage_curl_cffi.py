@@ -222,8 +222,14 @@ for accessor in (
 
 def test_public_export():
     import pyscraper
+    from pyscraper.webpage.base import WebPage as BaseWebPage
+    from pyscraper.webpage.curl_cffi import WebPage
 
-    assert pyscraper.WebPageCurlCffi is WebPageCurlCffi
+    assert WebPage.__name__ == "WebPage"
+    assert WebPage.__module__ == "pyscraper.webpage.curl_cffi"
+    assert issubclass(WebPage, BaseWebPage)
+    assert WebPageCurlCffi is WebPage
+    assert pyscraper.WebPageCurlCffi is WebPage
     assert "WebPageCurlCffi" in pyscraper.__all__
 
 
