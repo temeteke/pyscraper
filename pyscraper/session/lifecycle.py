@@ -25,6 +25,41 @@ def _get_user_agent():
     return _make_user_agent(UserAgent)
 
 
+def _header_name(key):
+    return str(key).lower()
+
+
+def _find_header(container, name):
+    target = _header_name(name)
+    for key, value in container.items():
+        if _header_name(key) == target:
+            return value
+    return None
+
+
+def _merge_headers(container, headers):
+    """Apply headers while removing case-only collisions in the target."""
+    if not headers:
+        return
+    incoming = {}
+    for key, value in headers.items():
+        lower = _header_name(key)
+        for existing in [name for name in incoming if _header_name(name) == lower]:
+            del incoming[existing]
+        incoming[key] = value
+
+    incoming_lower = {_header_name(key) for key in incoming}
+    for key in [name for name in list(container.keys()) if _header_name(name) in incoming_lower]:
+        container.pop(key, None)
+    container.update(incoming)
+
+
+def _remove_headers(container, names):
+    targets = {_header_name(name) for name in names}
+    for key in [name for name in list(container.keys()) if _header_name(name) in targets]:
+        container.pop(key, None)
+
+
 class HTTPSessionLifecycleMixin:
     """Consumer-side HTTP session lifecycle, header, and cookie state."""
 
@@ -132,15 +167,21 @@ class HTTPSessionLifecycleMixin:
             if self.session is None:
                 self.session = self._create_session()
                 if self._should_inject_default_user_agent():
-                    self.session.headers["User-Agent"] = _get_user_agent().random
+                    _merge_headers(
+                        self.session.headers,
+                        {"User-Agent": _get_user_agent().random},
+                    )
                 self._owned_session = self.session
 
-            if self._should_inject_default_user_agent() and not self.session.headers.get(
-                "User-Agent"
+            if self._should_inject_default_user_agent() and not _find_header(
+                self.session.headers, "User-Agent"
             ):
-                self.session.headers["User-Agent"] = _get_user_agent().random
+                _merge_headers(
+                    self.session.headers,
+                    {"User-Agent": _get_user_agent().random},
+                )
 
-            self.session.headers.update(self.request_headers)
+            _merge_headers(self.session.headers, self.request_headers)
 
             if getattr(self, "_cookie_session", None) is not self.session:
                 self._bind_session_cookies()
@@ -187,7 +228,7 @@ class HTTPSessionLifecycleMixin:
         if self.session is None:
             return dict(self.request_headers)
         headers = dict(self.session.headers)
-        headers.update(self.request_headers)
+        _merge_headers(headers, self.request_headers)
         return headers
 
     @headers.setter
@@ -198,12 +239,17 @@ class HTTPSessionLifecycleMixin:
             self.request_headers = dict(headers) if headers else {}
 
             if self._session_is_active():
-                for key in previous:
-                    if key.lower() == "user-agent":
-                        continue
-                    if key not in self.request_headers:
-                        self.session.headers.pop(key, None)
-                self.session.headers.update(self.request_headers)
+                desired_lower = {_header_name(key) for key in self.request_headers}
+                _remove_headers(
+                    self.session.headers,
+                    [
+                        key
+                        for key in previous
+                        if _header_name(key) != "user-agent"
+                        and _header_name(key) not in desired_lower
+                    ],
+                )
+                _merge_headers(self.session.headers, self.request_headers)
 
     @property
     def cookies(self) -> CookieJar:

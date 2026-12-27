@@ -29,6 +29,18 @@ container and synchronizes response metadata. Owned curl_cffi sessions also
 avoid injecting the default User-Agent when `impersonate=` is active so
 impersonation headers are not overridden.
 
+Request headers are merged into the session's header mapping without replacing
+the container. Existing keys that differ only by case from an incoming header
+are removed before applying the incoming value, so external sessions with
+case-sensitive header mappings do not retain duplicate `user-agent` /
+`User-Agent` entries. Unrelated session headers stay intact, the container's
+identity and normal mapping operations (`update()`, item access, `pop()`) are
+preserved, and the same case-insensitive merge is used by `open_session()`, the
+`headers` property setter, and its effective-header getter. Default User-Agent
+presence is also detected case-insensitively. This applies to both owned and
+borrowed sessions; pyscraper does not prevent external code from adding
+case-only duplicates later through direct container updates.
+
 ## Borrowed sessions
 
 Sessions supplied through `session=` without `adopt_cookie_policy()` remain

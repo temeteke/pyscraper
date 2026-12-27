@@ -546,6 +546,11 @@ def fake_curl(monkeypatch):
     webpage_package = importlib.import_module("pyscraper.webpage")
     had_package_attr = "curl_cffi" in webpage_package.__dict__
     original_package_attr = webpage_package.__dict__.get("curl_cffi")
+    session_curl_module_name = "pyscraper.session.curl_cffi"
+    had_session_curl_module = session_curl_module_name in sys.modules
+    session_package = importlib.import_module("pyscraper.session")
+    had_session_curl_attr = "curl_cffi" in session_package.__dict__
+    original_session_curl_attr = session_package.__dict__.get("curl_cffi")
     monkeypatch.setitem(sys.modules, "curl_cffi", SimpleNamespace(requests=module))
     monkeypatch.setitem(sys.modules, "curl_cffi.requests", module)
     webpage_module = importlib.import_module(module_name)
@@ -557,11 +562,6 @@ def fake_curl(monkeypatch):
     fake_package = SimpleNamespace(requests=module)
     monkeypatch.setattr(webpage_module, "curl_cffi", fake_package, raising=False)
     monkeypatch.setattr(webpage_module, "CurlCffiSession", FakeOwnedCurlSession)
-    session_curl_module_name = "pyscraper.session.curl_cffi"
-    had_session_curl_module = session_curl_module_name in sys.modules
-    session_package = importlib.import_module("pyscraper.session")
-    had_session_curl_attr = "curl_cffi" in session_package.__dict__
-    original_session_curl_attr = session_package.__dict__.get("curl_cffi")
     session_curl_module = importlib.import_module(session_curl_module_name)
 
     monkeypatch.setattr(session_curl_module, "Session", FakeOwnedCurlSession)
@@ -715,3 +715,112 @@ def test_deprecated_class_aliases_warn_and_return_canonical_classes():
         with pytest.warns(DeprecationWarning, match="PyscraperCurlCffiSession"):
             assert getter() is curl_module.Session
     assert issubclass(curl_module.Session, curl_requests.Session)
+
+
+def test_open_session_merges_request_headers_case_insensitively_for_external_session():
+    class CloudScraperLike(requests.Session):
+        pass
+
+    session = CloudScraperLike()
+    original = {"user-agent": "old", "X-Keep": "1"}
+    session.headers = original
+    page = WebPageRequests(
+        "https://example.com/",
+        session=session,
+        headers={"User-Agent": "new"},
+    )
+
+    page.open_session()
+    page.close_session()
+
+    assert session.headers is original
+    assert [key for key in original if key.lower() == "user-agent"] == ["User-Agent"]
+    assert original["User-Agent"] == "new"
+    assert original["X-Keep"] == "1"
+
+
+def test_standard_requests_headers_identity_and_update_remain_usable():
+    session = requests.Session()
+    original = session.headers
+    page = WebPageRequests(
+        "https://example.com/",
+        session=session,
+        headers={"User-Agent": "Custom/1.0"},
+    )
+
+    page.open_session()
+    assert session.headers is original
+    session.headers.update({"X-Extra": "1"})
+    assert page.headers["X-Extra"] == "1"
+    assert page.headers["User-Agent"] == "Custom/1.0"
+    assert session.headers["User-Agent"] == "Custom/1.0"
+    page.close_session()
+
+
+def test_headers_setter_and_getter_merge_case_insensitively():
+    session = requests.Session()
+    original = {"user-agent": "old", "X-Session": "keep"}
+    session.headers = original
+    page = WebPageRequests("https://example.com/", session=session)
+    page.open_session()
+    page.headers = {"x-request": "1", "User-Agent": "new"}
+
+    assert session.headers is original
+    assert page.headers["x-request"] == "1"
+    assert page.headers["User-Agent"] == "new"
+    assert page.user_agent == "new"
+    assert original["X-Session"] == "keep"
+    assert [key for key in original if key.lower() == "user-agent"] == ["User-Agent"]
+
+    page.headers = {"user-agent": "next"}
+
+    assert page.headers["user-agent"] == "next"
+    assert page.user_agent == "next"
+    assert "x-request" not in original
+    assert original["X-Session"] == "keep"
+    assert [key for key in original if key.lower() == "user-agent"] == ["user-agent"]
+    page.close_session()
+
+
+def test_default_user_agent_detection_is_case_insensitive():
+    session = requests.Session()
+    session.headers = {"user-agent": "custom"}
+    page = WebPageRequests("https://example.com/", session=session)
+
+    page.open_session()
+
+    assert session.headers == {"user-agent": "custom"}
+    page.close_session()
+
+    session.headers = {"user-agent": ""}
+    page = WebPageRequests("https://example.com/", session=session)
+    page.open_session()
+    assert [key for key in session.headers if key.lower() == "user-agent"] == ["User-Agent"]
+    assert session.headers["User-Agent"]
+    page.close_session()
+
+
+def test_external_curl_cffi_session_headers_normalized_with_identity():
+    curl_requests = pytest.importorskip("curl_cffi.requests")
+    from pyscraper.webpage.curl_cffi import WebPageCurlCffi
+
+    session = curl_requests.Session()
+    original = session.headers
+    session.headers["user-agent"] = "old"
+    session.headers["X-Keep"] = "1"
+    page = WebPageCurlCffi(
+        "https://example.com/",
+        session=session,
+        headers={"User-Agent": "new"},
+    )
+
+    page.open_session()
+    page.close_session()
+
+    assert session.headers is original
+    matches = [
+        (key, value) for key, value in session.headers.items() if str(key).lower() == "user-agent"
+    ]
+    assert len(matches) == 1
+    assert matches[0][1] == "new"
+    assert session.headers["X-Keep"] == "1"

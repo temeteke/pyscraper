@@ -32,6 +32,14 @@ tag.
   `pyscraper.session` respectively. Old paths and class aliases will be removed
   in a future major release.
 
+### Fixed
+
+- Request headers are now merged case-insensitively into session header
+  containers. Applying `request_headers` removes same-name keys differing only
+  by case before `update()`, preserving unrelated headers, container identity,
+  and normal mapping access for owned and external sessions. Effective header
+  reads and default User-Agent detection use the same case-insensitive rules.
+
 ### Added
 
 - Added session-owned cookie access: `SessionCookieMixin` provides
