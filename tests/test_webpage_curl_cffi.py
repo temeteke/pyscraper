@@ -158,9 +158,22 @@ class FakeCurlCffi:
         module = SimpleNamespace(requests=requests_module)
         monkeypatch.setitem(sys.modules, "curl_cffi", module)
         monkeypatch.setitem(sys.modules, "curl_cffi.requests", requests_module)
+        from pyscraper.session.cookies import SessionCookieMixin
+
+        fake_owned_session = type(
+            "PyscraperCurlCffiSession",
+            (SessionCookieMixin, Session),
+            {},
+        )
         monkeypatch.setattr(
-            "pyscraper.webpage.curl_cffi.curl_requests",
-            requests_module,
+            "pyscraper.webpage.curl_cffi.curl_cffi",
+            module,
+            raising=False,
+        )
+        monkeypatch.setattr(
+            "pyscraper.webpage.curl_cffi.CurlCffiSession",
+            fake_owned_session,
+            raising=False,
         )
 
 

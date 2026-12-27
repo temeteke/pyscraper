@@ -625,9 +625,9 @@ class RecordingAdapter(BaseAdapter):
 
 def _session_with_adapter(adapter, *, host_only=False):
     if host_only:
-        from pyscraper.requests import PyscraperRequestsSession
+        from pyscraper.session.requests import Session
 
-        session = PyscraperRequestsSession()
+        session = Session()
     else:
         session = requests.Session()
     session.mount("https://", adapter)
@@ -1324,7 +1324,7 @@ def test_cookie_model_has_no_backend_imports():
 
 @pytest.mark.parametrize(
     "module_name",
-    ["pyscraper.http_session", "pyscraper.cookies.http_headers"],
+    ["pyscraper.session.lifecycle", "pyscraper.cookies.http_headers"],
 )
 def test_generic_http_modules_have_no_backend_imports(module_name):
     import ast
@@ -1360,3 +1360,586 @@ def test_curl_cffi_backend_does_not_import_requests():
     assert not any(
         name == "requests" or name.startswith("pyscraper.requests") for name in imported_modules
     )
+
+
+class _SpyLock:
+    def __init__(self):
+        self.depth = 0
+        self.entries = 0
+        self.exits = 0
+        self.events = []
+
+    def acquire(self):
+        self.depth += 1
+        self.entries += 1
+        self.events.append(("acquire", self.depth))
+
+    def release(self):
+        self.events.append(("release", self.depth))
+        self.depth -= 1
+        self.exits += 1
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.release()
+        return False
+
+
+def _http_cookie(name, value, *, domain="", path="/", rest=None, secure=False, expires=None):
+    from http.cookiejar import Cookie as HttpCookie
+
+    return HttpCookie(
+        version=0,
+        name=name,
+        value=value,
+        port=None,
+        port_specified=False,
+        domain=domain,
+        domain_specified=bool(domain),
+        domain_initial_dot=domain.startswith("."),
+        path=path,
+        path_specified=True,
+        secure=secure,
+        expires=expires,
+        discard=expires is None,
+        comment=None,
+        comment_url=None,
+        rest=rest or {},
+        rfc2109=False,
+    )
+
+
+@pytest.mark.no_mock_http
+class TestPublicSessionCookieStore:
+    def test_public_imports(self):
+        from pyscraper import (
+            SessionCookieMixin,
+        )
+        from pyscraper import (
+            read_session_cookie_jar as top_read,
+        )
+        from pyscraper import (
+            transform_session_cookie_jar as top_transform,
+        )
+        from pyscraper.session import (
+            SessionCookieMixin as sessions_mixin,
+        )
+        from pyscraper.session import (
+            read_session_cookie_jar,
+            transform_session_cookie_jar,
+        )
+
+        assert read_session_cookie_jar is top_read
+        assert transform_session_cookie_jar is top_transform
+        assert sessions_mixin is SessionCookieMixin
+
+    def test_owned_requests_session_provides_cookie_methods(self):
+        from pyscraper import apply_cookie_jar
+        from pyscraper.session.requests import Session
+
+        session = Session()
+        assert isinstance(session, requests.Session)
+        apply_cookie_jar(session, CookieJar([_cookie("sid", "1")]))
+
+        assert session.read_cookie_jar().get_dict() == {"sid": "1"}
+        updated = session.transform_cookie_jar(lambda jar: CookieJar([_cookie("new", "2")]))
+        assert updated.get_dict() == {"new": "2"}
+        assert session.read_cookie_jar().get_dict() == {"new": "2"}
+
+    def test_external_requests_session_and_subclass_are_supported(self):
+        from pyscraper import (
+            apply_cookie_jar,
+            read_session_cookie_jar,
+            transform_session_cookie_jar,
+        )
+
+        class CloudScraperLike(requests.Session):
+            pass
+
+        for session in (requests.Session(), CloudScraperLike()):
+            apply_cookie_jar(session, CookieJar([_cookie("sid", "1")]))
+            assert read_session_cookie_jar(session).get_dict() == {"sid": "1"}
+            assert transform_session_cookie_jar(
+                session, lambda jar: CookieJar([_cookie("new", "2")])
+            ).get_dict() == {"new": "2"}
+            assert not hasattr(session, "read_cookie_jar")
+
+    def test_custom_requests_session_with_mixin_gets_methods(self):
+        from pyscraper import SessionCookieMixin, apply_cookie_jar
+
+        class CustomSession(SessionCookieMixin, requests.Session):
+            pass
+
+        session = CustomSession()
+        apply_cookie_jar(session, CookieJar([_cookie("sid", "1")]))
+        assert session.read_cookie_jar().get_dict() == {"sid": "1"}
+        assert session.transform_cookie_jar(
+            lambda jar: CookieJar([_cookie("new", "2")])
+        ).get_dict() == {"new": "2"}
+
+    def test_create_requests_session_preserves_custom_class(self):
+        from pyscraper import create_requests_session
+
+        class CustomSession(requests.Session):
+            pass
+
+        session = create_requests_session(
+            session_class=CustomSession, cookies={"sid": "1"}, url="https://example.com/"
+        )
+        assert type(session) is CustomSession
+        assert not hasattr(session, "read_cookie_jar")
+
+    def test_mixin_on_unknown_session_is_rejected(self):
+
+        from pyscraper import SessionCookieMixin, UnsupportedCookieSessionError
+
+        class Unsupported(SessionCookieMixin):
+            cookies = {"sid": "1"}
+
+        with pytest.raises(UnsupportedCookieSessionError):
+            Unsupported().read_cookie_jar(url="https://example.com/")
+        with pytest.raises(UnsupportedCookieSessionError):
+            Unsupported().transform_cookie_jar(lambda jar: jar)
+
+    def test_read_is_detached_and_preserves_attributes(self):
+        from pyscraper import apply_cookie_jar, read_session_cookie_jar
+
+        session = requests.Session()
+        source = CookieJar(
+            [
+                _cookie(
+                    "sid",
+                    "1",
+                    domain="example.com",
+                    path="/app",
+                    secure=True,
+                    http_only=True,
+                    same_site="lax",
+                    expires=4102444800,
+                )
+            ]
+        )
+        apply_cookie_jar(session, source)
+
+        result = read_session_cookie_jar(session)
+        result.add(_cookie("extra", domain="example.com"))
+
+        assert [
+            (c.name, c.domain, c.path, c.secure, c.http_only, c.same_site, c.expires)
+            for c in result
+        ] == [
+            ("sid", "example.com", "/app", True, True, "lax", 4102444800),
+            ("extra", "example.com", "/", False, False, None, None),
+        ]
+        assert read_session_cookie_jar(session).get_dict() == {"sid": "1"}
+
+    def test_read_uses_transport_lock(self):
+        from pyscraper import read_session_cookie_jar
+
+        session = requests.Session()
+        jar = session.cookies
+        jar.set_cookie(_http_cookie("sid", "1", domain="example.com"))
+        lock = _SpyLock()
+        jar._cookies_lock = lock
+
+        result = read_session_cookie_jar(session)
+
+        assert result.get_dict() == {"sid": "1"}
+        assert lock.entries == 1
+        assert lock.exits == 1
+        assert lock.depth == 0
+
+    def test_read_domainless_requests_cookies_requires_binding(self):
+        from pyscraper import read_session_cookie_jar
+
+        session = requests.Session()
+        raw = session.cookies
+        raw.set_cookie(_http_cookie("sid", "1"))
+
+        with pytest.raises(ValueError):
+            read_session_cookie_jar(session)
+
+        by_url = read_session_cookie_jar(session, url="https://example.com/app")
+        by_domain = read_session_cookie_jar(session, domain="example.com")
+        assert {c.domain for c in by_url} == {"example.com"}
+        assert {c.domain for c in by_domain} == {"example.com"}
+        assert all(c.host_only for c in by_url)
+        assert all(c.host_only for c in by_domain)
+        assert by_url.get_dict() == by_domain.get_dict() == {"sid": "1"}
+
+    def test_read_unsupported_sessions_raise_public_error(self):
+        from types import SimpleNamespace
+
+        from pyscraper import UnsupportedCookieSessionError, read_session_cookie_jar
+
+        for session in (
+            SimpleNamespace(cookies=None),
+            SimpleNamespace(cookies=HttpCookieJar()),
+            SimpleNamespace(cookies={"sid": "1"}),
+            SimpleNamespace(),
+        ):
+            with pytest.raises(UnsupportedCookieSessionError):
+                read_session_cookie_jar(session, url="https://example.com/")
+
+    def test_known_requests_session_with_custom_container_is_rejected(self):
+        from collections.abc import Mapping
+
+        from pyscraper import UnsupportedCookieSessionError, read_session_cookie_jar
+
+        class ReadOnlyMapping(Mapping):
+            def __getitem__(self, key):
+                raise KeyError(key)
+
+            def __iter__(self):
+                return iter(())
+
+            def __len__(self):
+                return 0
+
+        session = requests.Session()
+        session.cookies = ReadOnlyMapping()
+        with pytest.raises(UnsupportedCookieSessionError):
+            read_session_cookie_jar(session, url="https://example.com/")
+
+    def test_transform_preserves_identity_attributes_and_lock(self):
+        from pyscraper import apply_cookie_jar, transform_session_cookie_jar
+
+        session = requests.Session()
+        apply_cookie_jar(
+            session,
+            CookieJar(
+                [
+                    _cookie(
+                        "sid",
+                        "1",
+                        domain="example.com",
+                        path="/app",
+                        secure=True,
+                        http_only=True,
+                    ),
+                    _cookie("sid", "sub", domain="sub.example.com", path="/"),
+                ]
+            ),
+        )
+        container = session.cookies
+        lock = _SpyLock()
+        container._cookies_lock = lock
+        real_set_cookie = container.set_cookie
+
+        def recording_set_cookie(cookie):
+            lock.events.append(("write", lock.depth))
+            return real_set_cookie(cookie)
+
+        container.set_cookie = recording_set_cookie
+
+        def transform(snapshot):
+            lock.events.append(("transform", lock.depth))
+            snapshot.add(_cookie("new", "2", domain="example.com", path="/"))
+            return snapshot
+
+        result = transform_session_cookie_jar(session, transform)
+
+        assert session.cookies is container
+        assert lock.entries == lock.exits
+        assert lock.depth == 0
+        assert ("transform", 1) in lock.events
+        assert any(event[0] == "write" for event in lock.events)
+        assert all(depth >= 1 for kind, depth in lock.events if kind in {"transform", "write"})
+        assert {(c.name, c.domain, c.path, c.secure, c.http_only) for c in result} == {
+            ("sid", "example.com", "/app", True, True),
+            ("sid", "sub.example.com", "/", False, False),
+            ("new", "example.com", "/", False, False),
+        }
+        assert {
+            (c.name, c.domain, c.path, c.secure, c.http_only)
+            for c in coerce_cookie_jar(session.cookies)
+        } == {
+            ("sid", "example.com", "/app", True, True),
+            ("sid", "sub.example.com", "/", False, False),
+            ("new", "example.com", "/", False, False),
+        }
+
+    def test_transform_callback_error_leaves_session_unchanged(self):
+        from pyscraper import apply_cookie_jar, transform_session_cookie_jar
+
+        session = requests.Session()
+        apply_cookie_jar(session, CookieJar([_cookie("old", "1")]))
+        original = session.cookies
+
+        def fail(snapshot):
+            snapshot.add(_cookie("new", "2"))
+            raise RuntimeError("boom")
+
+        with pytest.raises(RuntimeError, match="boom"):
+            transform_session_cookie_jar(session, fail)
+
+        assert session.cookies is original
+        assert {(c.name, c.value) for c in coerce_cookie_jar(session.cookies)} == {("old", "1")}
+
+    def test_transform_write_failure_rolls_back(self):
+        from pyscraper import apply_cookie_jar, transform_session_cookie_jar
+
+        session = requests.Session()
+        apply_cookie_jar(session, CookieJar([_cookie("old", "1")]))
+        jar = session.cookies
+        real_set_cookie = jar.set_cookie
+
+        def failing_set_cookie(cookie):
+            if cookie.name == "new":
+                raise RuntimeError("cannot store")
+            return real_set_cookie(cookie)
+
+        jar.set_cookie = failing_set_cookie
+
+        def transform(snapshot):
+            return CookieJar([_cookie("new", "2")])
+
+        with pytest.raises(RuntimeError, match="cannot store"):
+            transform_session_cookie_jar(session, transform)
+
+        assert session.cookies is jar
+        assert {(c.name, c.value) for c in coerce_cookie_jar(jar)} == {("old", "1")}
+
+    def test_transform_rejects_unknown_and_lockless_containers(self):
+        from types import SimpleNamespace
+
+        from pyscraper import UnsupportedCookieSessionError, transform_session_cookie_jar
+
+        called = False
+
+        def transform(snapshot):
+            nonlocal called
+            called = True
+            return snapshot
+
+        for session in (
+            SimpleNamespace(cookies={"old": "1"}),
+            SimpleNamespace(cookies=HttpCookieJar()),
+            SimpleNamespace(cookies=None),
+        ):
+            with pytest.raises(UnsupportedCookieSessionError):
+                transform_session_cookie_jar(session, transform, url="https://example.com/")
+        assert called is False
+
+        session = requests.Session()
+        del session.cookies._cookies_lock
+        with pytest.raises(UnsupportedCookieSessionError):
+            transform_session_cookie_jar(session, transform)
+        assert called is False
+
+    def test_transform_rejects_invalid_callback_result_without_writing(self):
+        from pyscraper import apply_cookie_jar, transform_session_cookie_jar
+
+        session = requests.Session()
+        apply_cookie_jar(session, CookieJar([_cookie("old", "1")]))
+
+        with pytest.raises(TypeError, match="must return CookieJar"):
+            transform_session_cookie_jar(session, lambda snapshot: None)
+
+        assert {(c.name, c.value) for c in coerce_cookie_jar(session.cookies)} == {("old", "1")}
+
+
+@pytest.mark.no_mock_http
+class TestCurlCffiCookiesConversion:
+    def test_coerce_preserves_curl_cookies_attributes(self):
+        curl_requests = pytest.importorskip("curl_cffi.requests")
+        from pyscraper import apply_cookie_jar
+
+        source = CookieJar(
+            [
+                _cookie(
+                    "sid",
+                    "1",
+                    domain="example.com",
+                    path="/app",
+                    secure=True,
+                    http_only=True,
+                    same_site="strict",
+                    expires=4102444800,
+                ),
+                _cookie("sid", "sub", domain="sub.example.com", path="/"),
+            ]
+        )
+        cookies = curl_requests.Cookies(source.to_http_cookiejar())
+        raw_jar = cookies.jar
+        before = {(c.name, c.domain, c.path) for c in cookies.jar}
+
+        jar = coerce_cookie_jar(cookies)
+        assert jar is not cookies
+        assert cookies.jar is raw_jar
+        assert {(c.name, c.domain, c.path) for c in cookies.jar} == before
+        assert {
+            (c.name, c.value, c.domain, c.path, c.secure, c.http_only, c.same_site, c.expires)
+            for c in jar
+        } == {
+            (
+                "sid",
+                "1",
+                "example.com",
+                "/app",
+                True,
+                True,
+                "strict",
+                4102444800,
+            ),
+            ("sid", "sub", "sub.example.com", "/", False, False, None, None),
+        }
+
+        session = requests.Session()
+        apply_cookie_jar(session, cookies)
+        assert {(c.name, c.value, c.domain, c.path, c.secure) for c in session.cookies} == {
+            ("sid", "1", "example.com", "/app", True),
+            ("sid", "sub", "sub.example.com", "/", False),
+        }
+
+    def test_curl_cookies_domain_binding_and_empty_jar(self):
+        curl_requests = pytest.importorskip("curl_cffi.requests")
+
+        empty = curl_requests.Cookies()
+        assert list(coerce_cookie_jar(empty)) == []
+
+        cookies = curl_requests.Cookies()
+        cookies.jar.set_cookie(_http_cookie("sid", "1"))
+        with pytest.raises(ValueError):
+            coerce_cookie_jar(cookies)
+
+        by_url = coerce_cookie_jar(cookies, url="https://example.com/app")
+        by_domain = coerce_cookie_jar(cookies, domain="example.com")
+        assert [(c.name, c.domain, c.path, c.host_only) for c in by_url] == [
+            ("sid", "example.com", "/", True)
+        ]
+        assert [(c.name, c.domain, c.path, c.host_only) for c in by_domain] == [
+            ("sid", "example.com", "/", True)
+        ]
+
+    def test_curl_session_read_and_transform_use_jar_lock_and_keep_identity(self):
+        curl_requests = pytest.importorskip("curl_cffi.requests")
+        from pyscraper import (
+            apply_cookie_jar,
+            read_session_cookie_jar,
+            transform_session_cookie_jar,
+        )
+
+        source = CookieJar(
+            [
+                _cookie(
+                    "sid",
+                    "1",
+                    domain="example.com",
+                    path="/app",
+                    secure=True,
+                    http_only=True,
+                    expires=4102444800,
+                )
+            ]
+        )
+        session = curl_requests.Session()
+        apply_cookie_jar(session, source)
+        cookies = session.cookies
+        raw_jar = cookies.jar
+        lock = _SpyLock()
+        raw_jar._cookies_lock = lock
+
+        read = read_session_cookie_jar(session)
+        assert read.get_dict() == {"sid": "1"}
+        assert next(iter(read)).host_only is True
+        assert next(iter(read)).secure is True
+        assert next(iter(read)).http_only is True
+        assert next(iter(read)).expires == 4102444800
+        assert lock.depth == 0
+        assert lock.entries == lock.exits
+
+        def transform(snapshot):
+            assert lock.depth == 1
+            snapshot.add(_cookie("new", "2", domain="example.com"))
+            return snapshot
+
+        updated = transform_session_cookie_jar(session, transform)
+        assert session.cookies is cookies
+        assert session.cookies.jar is raw_jar
+        assert lock.depth == 0
+        assert {(c.name, c.domain, c.path, c.secure) for c in updated} == {
+            ("sid", "example.com", "/app", True),
+            ("new", "example.com", "/", False),
+        }
+        assert {(c.name, c.domain, c.path, c.secure) for c in raw_jar} == {
+            ("sid", "example.com", "/app", True),
+            ("new", "example.com", "/", False),
+        }
+
+    def test_owned_curl_session_and_external_subclass_are_supported(self):
+        curl_requests = pytest.importorskip("curl_cffi.requests")
+        from pyscraper import SessionCookieMixin, create_curl_cffi_session, read_session_cookie_jar
+        from pyscraper.session.curl_cffi import Session as CurlCffiSession
+
+        owned = create_curl_cffi_session()
+        assert isinstance(owned, CurlCffiSession)
+        assert isinstance(owned, curl_requests.Session)
+        assert isinstance(owned, SessionCookieMixin)
+        assert hasattr(owned, "read_cookie_jar")
+        owned.cookies.jar.set_cookie(_http_cookie("sid", "1", domain="example.com"))
+        assert owned.read_cookie_jar().get_dict() == {"sid": "1"}
+        assert owned.transform_cookie_jar(
+            lambda jar: CookieJar([_cookie("new", "2")])
+        ).get_dict() == {"new": "2"}
+
+        class CustomCurlSession(curl_requests.Session):
+            pass
+
+        external = CustomCurlSession()
+        external.cookies.jar.set_cookie(_http_cookie("sid", "1", domain="example.com"))
+        assert not hasattr(external, "read_cookie_jar")
+        assert read_session_cookie_jar(external).get_dict() == {"sid": "1"}
+
+        session_class = create_curl_cffi_session(session_class=CustomCurlSession)
+        assert type(session_class) is CustomCurlSession
+
+    def test_structural_cookie_wrapper_preserves_attributes(self):
+        class Wrapper:
+            def __init__(self, jar):
+                self.jar = jar
+                self.mapping_calls = 0
+
+            def __getitem__(self, key):
+                self.mapping_calls += 1
+                raise KeyError(key)
+
+            def __iter__(self):
+                self.mapping_calls += 1
+                return iter(())
+
+            def __len__(self):
+                self.mapping_calls += 1
+                return 0
+
+            def clear(self):
+                self.mapping_calls += 1
+
+        source = CookieJar(
+            [
+                _cookie(
+                    "sid",
+                    "1",
+                    domain="example.com",
+                    path="/app",
+                    secure=True,
+                    http_only=True,
+                )
+            ]
+        )
+        wrapper = Wrapper(source.to_http_cookiejar())
+
+        jar = coerce_cookie_jar(wrapper)
+
+        assert jar.get_dict() == {"sid": "1"}
+        cookie = next(iter(jar))
+        assert (cookie.domain, cookie.path, cookie.secure, cookie.http_only) == (
+            "example.com",
+            "/app",
+            True,
+            True,
+        )
+        assert wrapper.mapping_calls == 0

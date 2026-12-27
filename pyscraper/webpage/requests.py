@@ -1,7 +1,7 @@
 import requests
 
 from pyscraper.cookies.http_headers import mark_cookie_attributes
-from pyscraper.requests import RequestsMixin
+from pyscraper.session.requests import RequestsMixin
 from pyscraper.webpage.base import (
     WebPage,
     WebPageConnectionError,

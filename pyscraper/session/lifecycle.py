@@ -1,18 +1,10 @@
 import logging
 from functools import lru_cache
-from threading import RLock
 
 from fake_useragent import UserAgent
 
-from pyscraper.cookies.model import (
-    CookieInput,
-    CookieJar,
-    coerce_cookie_jar,
-)
-from pyscraper.cookies.session_store import (
-    read_session_cookie_jar,
-    transform_session_cookie_jar,
-)
+from pyscraper.cookies.model import CookieInput, CookieJar
+from pyscraper.session.state import SessionCookieState
 
 logger = logging.getLogger(__name__)
 
@@ -33,8 +25,8 @@ def _get_user_agent():
     return _make_user_agent(UserAgent)
 
 
-class HTTPSessionMixin:
-    """Backend-independent HTTP session, header, and cookie state management."""
+class HTTPSessionLifecycleMixin:
+    """Consumer-side HTTP session lifecycle, header, and cookie state."""
 
     def _create_session(self):
         raise NotImplementedError
@@ -53,77 +45,90 @@ class HTTPSessionMixin:
     def _init_cookies(self, cookies: CookieInput = None, *, url=None):
         if url is None:
             url = getattr(self, "request_url", None)
-        self._cookie_jar = coerce_cookie_jar(cookies, url=url)
-        self._cookie_session = None
+        self._ensure_cookie_state()
+        self._cookie_state.initialize(cookies, url=url)
         self._owned_session = None
-        self._cookie_lock = RLock()
 
     def _ensure_cookie_state(self):
-        if not hasattr(self, "_cookie_jar"):
-            self._cookie_jar = CookieJar()
-        if not hasattr(self, "_cookie_lock"):
-            self._cookie_lock = RLock()
-        if not hasattr(self, "_cookie_session"):
-            self._cookie_session = None
+        if not hasattr(self, "_cookie_state"):
+            self._cookie_state = SessionCookieState()
         if not hasattr(self, "_owned_session"):
             self._owned_session = None
+
+    @property
+    def _cookie_jar(self):
+        self._ensure_cookie_state()
+        return self._cookie_state.jar
+
+    @_cookie_jar.setter
+    def _cookie_jar(self, value):
+        self._ensure_cookie_state()
+        self._cookie_state.jar = value
+
+    @property
+    def _cookie_session(self):
+        self._ensure_cookie_state()
+        return self._cookie_state.session
+
+    @_cookie_session.setter
+    def _cookie_session(self, value):
+        self._ensure_cookie_state()
+        self._cookie_state.session = value
+
+    @property
+    def _cookie_lock(self):
+        self._ensure_cookie_state()
+        return self._cookie_state.lock
 
     def _harvest_session_cookies(self):
         self._ensure_cookie_state()
         session = getattr(self, "session", None)
         if session is None:
             return
-        incoming = self._cookies_from_session(session)
-        if incoming is not None:
-            self._cookie_jar.replace(incoming)
+        self._cookie_state.harvest(session, url=self._current_cookie_url())
 
     def _cookies_from_session(self, session):
-        return read_session_cookie_jar(session, url=self._current_cookie_url())
+        self._ensure_cookie_state()
+        return self._cookie_state.read_session(session, url=self._current_cookie_url())
 
     def _bind_session_cookies(self):
         """Merge the object's jar with a newly attached session's cookies."""
         self._ensure_cookie_state()
-        session = self.session
-
-        def merge_into(merged):
-            for cookie in self._cookie_jar:
-                merged.add(cookie)
-            return merged
-
-        merged = transform_session_cookie_jar(session, merge_into, url=self._current_cookie_url())
-        if merged is not None:
-            self._cookie_jar.replace(merged)
-        self._cookie_session = session
+        self._cookie_state.bind(self.session, url=self._current_cookie_url())
 
     def _refresh_cookie_jar(self):
         self._ensure_cookie_state()
-        if self.session is not None and getattr(self, "_cookie_session", None) is self.session:
-            self._harvest_session_cookies()
-        return self._cookie_jar
+        return self._cookie_state.refresh(
+            getattr(self, "session", None), url=self._current_cookie_url()
+        )
 
     def _replace_cookie_jar(self, cookies: CookieInput):
         self._ensure_cookie_state()
-        with self._cookie_lock:
-            self._cookie_jar.replace(coerce_cookie_jar(cookies, url=self._current_cookie_url()))
+        self._cookie_state.replace(cookies, url=self._current_cookie_url())
+
+    def _harvest_replaced_session(self, session):
+        try:
+            incoming = self._cookies_from_session(session)
+            if incoming is not None:
+                for cookie in incoming:
+                    self._cookie_jar.add(cookie)
+        except Exception:
+            logger.debug("Failed to harvest replaced session cookies", exc_info=True)
+        self._close_session_safely(session)
+        self._owned_session = None
+
+    @staticmethod
+    def _close_session_safely(session):
+        try:
+            session.close()
+        except Exception:
+            logger.debug("Failed to close owned session", exc_info=True)
 
     def open_session(self):
         self._ensure_cookie_state()
         with self._cookie_lock:
             if self._owned_session is not None and self._owned_session is not self.session:
-                old_session = self._owned_session
-                try:
-                    incoming = self._cookies_from_session(old_session)
-                    if incoming is not None:
-                        for cookie in incoming:
-                            self._cookie_jar.add(cookie)
-                except Exception:
-                    logger.debug("Failed to harvest replaced session cookies", exc_info=True)
-                finally:
-                    try:
-                        old_session.close()
-                    except Exception:
-                        logger.debug("Failed to close replaced session", exc_info=True)
-                    self._owned_session = None
+                self._harvest_replaced_session(self._owned_session)
             if self.session is None:
                 self.session = self._create_session()
                 if self._should_inject_default_user_agent():
@@ -146,17 +151,11 @@ class HTTPSessionMixin:
             owned = self._owned_session
             try:
                 if self.session is not None and self.session is owned:
-                    try:
-                        self.session.close()
-                    except Exception:
-                        logger.debug("Failed to close session", exc_info=True)
+                    self._close_session_safely(self.session)
                     self.session = None
                     owned = None
                 if owned is not None and owned is not self.session:
-                    try:
-                        owned.close()
-                    except Exception:
-                        logger.debug("Failed to close owned session", exc_info=True)
+                    self._close_session_safely(owned)
             finally:
                 self._owned_session = None
                 self._cookie_session = None
@@ -167,32 +166,17 @@ class HTTPSessionMixin:
             owned = self._owned_session
             current = self.session
             if owned is not None and owned is not current:
-                try:
-                    incoming = self._cookies_from_session(owned)
-                    if incoming is not None:
-                        for cookie in incoming:
-                            self._cookie_jar.add(cookie)
-                except Exception:
-                    logger.debug("Failed to harvest replaced session cookies", exc_info=True)
-                try:
-                    owned.close()
-                except Exception:
-                    logger.debug("Failed to close replaced session", exc_info=True)
-                self._owned_session = None
+                self._harvest_replaced_session(owned)
                 owned = None
 
             if current is not None and getattr(self, "_cookie_session", None) is current:
                 self._harvest_session_cookies()
 
             if current is not None and current is owned:
-                try:
-                    current.close()
-                except Exception:
-                    logger.debug("Failed to close session", exc_info=True)
-                finally:
-                    self.session = None
-                    self._cookie_session = None
-                    self._owned_session = None
+                self._close_session_safely(current)
+                self.session = None
+                self._cookie_session = None
+                self._owned_session = None
 
     def _session_is_active(self):
         session = self.session
@@ -225,8 +209,9 @@ class HTTPSessionMixin:
     def cookies(self) -> CookieJar:
         """Return a detached canonical copy of the current cookies."""
         self._ensure_cookie_state()
-        with self._cookie_lock:
-            return self._refresh_cookie_jar().copy()
+        return self._cookie_state.snapshot(
+            getattr(self, "session", None), url=self._current_cookie_url()
+        )
 
     @property
     def user_agent(self):

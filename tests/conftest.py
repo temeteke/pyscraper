@@ -166,7 +166,7 @@ def mock_useragent(request, mocker):
     mock_ua = Mock()
     mock_ua.random = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
     mocker.patch("fake_useragent.UserAgent", return_value=mock_ua)
-    mocker.patch("pyscraper.http_session.UserAgent", return_value=mock_ua)
+    mocker.patch("pyscraper.session.lifecycle.UserAgent", return_value=mock_ua)
 
     yield
 
@@ -587,9 +587,10 @@ def mock_external_http(
 
     # Save original Session class
     OriginalSession = requests_module.Session
-    import pyscraper.requests as pyscraper_requests
+    import pyscraper.session._api as session_api
+    import pyscraper.session.requests as pyscraper_session_requests
 
-    OriginalPyscraperSession = pyscraper_requests.PyscraperRequestsSession
+    OriginalPyscraperSession = pyscraper_session_requests.Session
 
     def install_mocked_get(session):
         def mocked_get(url, **kw):
@@ -609,9 +610,21 @@ def mock_external_http(
 
     # Patch Session constructor to return our wrapped sessions
     mocker.patch("requests.Session", side_effect=mock_session_factory)
-    mocker.patch("pyscraper.requests.requests.Session", side_effect=mock_session_factory)
     mocker.patch(
-        "pyscraper.requests.PyscraperRequestsSession",
+        "pyscraper.session.requests.requests.Session",
+        side_effect=mock_session_factory,
+    )
+    mocker.patch(
+        "pyscraper.session.requests.Session",
+        side_effect=mock_pyscraper_session_factory,
+    )
+    mocker.patch(
+        "pyscraper.session._api.RequestsSession",
+        side_effect=mock_pyscraper_session_factory,
+    )
+    mocker.patch.object(
+        session_api,
+        "RequestsSession",
         side_effect=mock_pyscraper_session_factory,
     )
 

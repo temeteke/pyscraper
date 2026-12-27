@@ -16,9 +16,15 @@ pyscraper/
   errors.py                Common PyscraperError base for all families
   constants.py             Shared constants
   utils.py                 URL and file-name helpers
-  http_session.py          Backend-independent session/headers/cookie mixin
-  requests.py              requests session factory and cookie-policy helpers
-  sessions.py              Public session adoption/factories
+  session/
+    __init__.py            Public session adoption/factories and lazy exports
+    cookies.py             Known-session cookie adapters and SessionCookieMixin
+    lifecycle.py           Consumer-side HTTP session lifecycle/headers/UA mixin
+    state.py               Consumer-side canonical cookie and bound-session state
+    requests.py            requests session factory and cookie-policy helpers
+    curl_cffi.py           Optional owned curl_cffi session subclass
+  requests.py              Deprecated compatibility shim for session.requests
+  sessions.py              Deprecated compatibility shim for session
   webfile.py               File downloads (range, progress, file I/O)
   hlsfile.py               HLS playlists, segments, FFmpeg merging (optional hls extra)
   webpage/
@@ -36,7 +42,7 @@ pyscraper/
     http_headers.py        Set-Cookie parsing and cookie attribute marking
     selenium.py            Selenium cookie conversion
     playwright.py          Playwright cookie conversion
-    session_store.py       Session storage adapters (jar, wrapper, mapping)
+    session_store.py       Legacy storage helpers, CookieStore, apply_cookie_jar
     requests_adapter.py    requests jar and prepared-request host-only policy
 ```
 
@@ -44,9 +50,7 @@ pyscraper/
 
 - Public API: [`pyscraper/__init__.py`](../../pyscraper/__init__.py)
 - Shared sessions and file handling:
-  [`pyscraper/http_session.py`](../../pyscraper/http_session.py),
-  [`pyscraper/requests.py`](../../pyscraper/requests.py),
-  [`pyscraper/sessions.py`](../../pyscraper/sessions.py),
+  [`pyscraper/session/`](../../pyscraper/session),
   [`pyscraper/webfile.py`](../../pyscraper/webfile.py),
   [`pyscraper/hlsfile.py`](../../pyscraper/hlsfile.py)
 - Services: [`servers/playwright_hub.py`](../../servers/playwright_hub.py),
@@ -82,10 +86,10 @@ pyscraper/
 
 ## Shared session and file architecture
 
-- `HTTPSessionMixin` owns the backend-independent HTTP session lifecycle,
+- `HTTPSessionLifecycleMixin` owns the backend-independent HTTP session lifecycle,
   headers, cookies, and default User-Agent handling. `RequestsMixin` subclasses
   it to supply a requests session factory. `WebPageRequests`, `WebFile`, and
-  `HlsFile` use `RequestsMixin`; `WebPageCurlCffi` uses `HTTPSessionMixin`
+  `HlsFile` use `RequestsMixin`; `WebPageCurlCffi` uses `HTTPSessionLifecycleMixin`
   directly. The full contract is in [Sessions](../spec/sessions.md).
 - `WebFile` (`WebFileMixin`, `RequestsMixin`, `FileIOBase`) handles downloads
   with range requests, progress callbacks, and seek support.

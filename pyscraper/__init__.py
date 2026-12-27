@@ -1,4 +1,5 @@
 import importlib
+import warnings
 from importlib.metadata import PackageNotFoundError, version
 from importlib.util import find_spec
 
@@ -31,10 +32,24 @@ from .cookies.session_store import (
     apply_cookie_jar as apply_cookie_jar,
 )
 from .errors import PyscraperError as PyscraperError
-from .requests import PyscraperRequestsSession as PyscraperRequestsSession
-from .sessions import adopt_cookie_policy as adopt_cookie_policy
-from .sessions import create_curl_cffi_session as create_curl_cffi_session
-from .sessions import create_requests_session as create_requests_session
+from .session import (
+    SessionCookieMixin as SessionCookieMixin,
+)
+from .session import (
+    adopt_cookie_policy as adopt_cookie_policy,
+)
+from .session import (
+    create_curl_cffi_session as create_curl_cffi_session,
+)
+from .session import (
+    create_requests_session as create_requests_session,
+)
+from .session import (
+    read_session_cookie_jar as read_session_cookie_jar,
+)
+from .session import (
+    transform_session_cookie_jar as transform_session_cookie_jar,
+)
 from .webfile import WebFile as WebFile
 from .webfile import WebFileClientError as WebFileClientError
 from .webfile import WebFileConnectionError as WebFileConnectionError
@@ -51,6 +66,19 @@ from .webpage import WebPageTimeoutError as WebPageTimeoutError
 from .webpage.curl import WebPageCurl as WebPageCurl
 from .webpage.requests import WebPageRequests as WebPageRequests
 
+_DEPRECATED_EXPORTS = {
+    "PyscraperRequestsSession": (
+        ".session.requests",
+        "Session",
+        "PyscraperRequestsSession is deprecated; use pyscraper.session.requests.Session instead",
+    ),
+    "PyscraperCurlCffiSession": (
+        ".session.curl_cffi",
+        "Session",
+        "PyscraperCurlCffiSession is deprecated; use pyscraper.session.curl_cffi.Session instead",
+    ),
+}
+
 _LAZY_EXPORTS = {
     "CaptureSession": (".webpage.playwright", "CaptureSession"),
     "HlsFile": (".hlsfile", "HlsFile"),
@@ -66,6 +94,13 @@ _LAZY_EXPORTS = {
 
 
 def __getattr__(name):
+    deprecated = _DEPRECATED_EXPORTS.get(name)
+    if deprecated is not None:
+        module_name, attr_name, message = deprecated
+        module = importlib.import_module(module_name, __name__)
+        value = getattr(module, attr_name)
+        warnings.warn(message, DeprecationWarning, stacklevel=2)
+        return value
     target = _LAZY_EXPORTS.get(name)
     if target is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
@@ -92,9 +127,12 @@ _CORE_EXPORTS = [
     "ResponseCookie",
     "UnsupportedCookieSessionError",
     "apply_cookie_jar",
+    "read_session_cookie_jar",
+    "transform_session_cookie_jar",
     "mark_cookie_attributes",
     "parse_response_cookies",
     "PyscraperRequestsSession",
+    "SessionCookieMixin",
     "adopt_cookie_policy",
     "sync_response_cookies",
     "create_requests_session",
@@ -132,7 +170,7 @@ _OPTIONAL_EXPORTS = (
             "WebPagePlaywrightWebKit",
         ),
     ),
-    ("curl-cffi", ("curl_cffi",), ("WebPageCurlCffi",)),
+    ("curl-cffi", ("curl_cffi",), ("PyscraperCurlCffiSession", "WebPageCurlCffi")),
     ("hls", ("m3u8", "ffmpy"), ("HlsFile", "HlsFileError")),
 )
 

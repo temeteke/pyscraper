@@ -14,7 +14,7 @@ from tqdm import tqdm
 from pyscraper.cookies.http_headers import mark_cookie_attributes
 from pyscraper.cookies.model import CookieInput
 from pyscraper.errors import PyscraperError
-from pyscraper.requests import RequestsMixin
+from pyscraper.session.requests import RequestsMixin
 from pyscraper.utils import URLComparisonMixin, safe_file_name_from_url
 
 logger = logging.getLogger(__name__)

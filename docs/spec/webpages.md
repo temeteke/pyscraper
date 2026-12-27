@@ -30,7 +30,7 @@ XPath selectors). Each backend subclasses it:
 
 - `WebPageRequests` (`WebPageHTTPMixin`, `RequestsMixin`, `WebPage`) - plain
   HTTP via `requests`
-- `WebPageCurlCffi` (`WebPageHTTPMixin`, `HTTPSessionMixin`, `WebPage`) -
+- `WebPageCurlCffi` (`WebPageHTTPMixin`, `HTTPSessionLifecycleMixin`, `WebPage`) -
   optional curl_cffi backend (extra `curl-cffi`) with TLS impersonation
 - `WebPageCurl` (`WebPage`) - `curl` subprocess for restricted environments
 - `WebPageSelenium` (`WebPage`, abstract) - optional Selenium WebDriver backend

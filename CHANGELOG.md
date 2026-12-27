@@ -8,6 +8,44 @@ tag.
 
 ## [Unreleased]
 
+### Changed
+
+- Moved HTTP session implementations into the `pyscraper.session` package.
+  Owned transport classes are now `pyscraper.session.requests.Session` and
+  `pyscraper.session.curl_cffi.Session`; the latter is a regular subclass of
+  `curl_cffi.requests.Session`. Direct construction is the standard class API,
+  while `create_requests_session()` / `create_curl_cffi_session()` remain
+  convenience factories for setup and extension options. Consumer-side
+  canonical cookie and bound-session state moved out of the session mixin into
+  a dedicated session-layer state object. The remaining lifecycle/header mixin
+  moved to `pyscraper.session.lifecycle.HTTPSessionLifecycleMixin`; page/file
+  lifecycle behavior is unchanged.
+
+### Deprecated
+
+- `PyscraperRequestsSession` and `PyscraperCurlCffiSession` are deprecated
+  aliases for `pyscraper.session.requests.Session` and
+  `pyscraper.session.curl_cffi.Session`. Accessing the old names emits
+  `DeprecationWarning`.
+- `pyscraper.requests` and `pyscraper.sessions` are compatibility shims that
+  emit `DeprecationWarning` on import. Use `pyscraper.session.requests` and
+  `pyscraper.session` respectively. Old paths and class aliases will be removed
+  in a future major release.
+
+### Added
+
+- Added session-owned cookie access: `SessionCookieMixin` provides
+  `read_cookie_jar()` / `transform_cookie_jar()` on
+  `pyscraper.session.requests.Session` and
+  `pyscraper.session.curl_cffi.Session`, while public
+  `read_session_cookie_jar()` / `transform_session_cookie_jar()` helpers cover
+  known external requests and curl_cffi sessions. Updates hold the transport
+  cookie lock, preserve container identity and cookie attributes, and restore
+  the previous cookies on write failure.
+- `coerce_cookie_jar()` and `apply_cookie_jar()` now recognize stdlib-compatible
+  `.jar` containers such as curl_cffi `Cookies` and preserve their cookie
+  attributes instead of treating them as plain mappings.
+
 ## [5.0.0]
 
 ### Added

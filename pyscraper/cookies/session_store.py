@@ -1,19 +1,19 @@
 from collections.abc import Mapping
 from contextlib import nullcontext
-from http.cookiejar import CookieJar as HttpCookieJar
 from typing import Protocol, runtime_checkable
 
-from .model import CookieJar, coerce_cookie_jar, cookie_to_http_cookie
+from .model import CookieJar, coerce_cookie_jar, cookie_to_http_cookie, is_http_cookie_jar
 
 
 @runtime_checkable
 class CookieStore(Protocol):
-    """Storage adapter for explicit response-cookie attribute synchronization.
+    """Explicit hook for custom response-cookie attribute synchronization.
 
     Implementations convert a custom session's cookie storage to the canonical
     :class:`CookieJar` and write it back. Pass an implementation explicitly to
-    :func:`pyscraper.sync_response_cookies`; it is never installed implicitly
-    on a session.
+    :func:`pyscraper.sync_response_cookies`; it is never installed or discovered
+    implicitly. This narrow metadata-sync hook is separate from pyscraper's
+    session cookie adapters for known requests and curl_cffi sessions.
     """
 
     def read(self, session) -> CookieJar: ...
@@ -22,16 +22,7 @@ class CookieStore(Protocol):
 
 
 class UnsupportedCookieSessionError(TypeError):
-    """Raised when a session has no supported writable cookie storage."""
-
-
-def is_http_cookie_jar(value):
-    """Return whether ``value`` provides the stdlib cookie-jar operations."""
-    if isinstance(value, HttpCookieJar):
-        return True
-    return all(
-        callable(getattr(value, name, None)) for name in ("__iter__", "clear", "set_cookie")
-    )
+    """Raised when a session has no supported cookie storage for the operation."""
 
 
 def _http_cookie_store(raw):
@@ -41,6 +32,15 @@ def _http_cookie_store(raw):
     store = getattr(raw, "jar", None)
     if is_http_cookie_jar(store):
         return store
+    return None
+
+
+def _cookie_lock(raw, store):
+    """Return the transport cookie lock for a jar-backed container, if any."""
+    for candidate in (store, raw):
+        lock = getattr(candidate, "_cookies_lock", None)
+        if lock is not None and hasattr(lock, "__enter__") and hasattr(lock, "__exit__"):
+            return lock
     return None
 
 
@@ -62,23 +62,18 @@ def _replace_http_cookie_jar(raw, cookies):
         raise
 
 
-def _write_http_cookie_jar(store, jar: CookieJar):
-    prepared = [cookie_to_http_cookie(cookie) for cookie in jar]
-    lock = getattr(store, "_cookies_lock", None)
-    with lock if lock is not None else nullcontext():
-        _replace_http_cookie_jar(store, prepared)
+def _prepared_http_cookies(jar: CookieJar):
+    return [cookie_to_http_cookie(cookie) for cookie in jar]
 
 
-def read_session_cookie_jar(session, *, url=None, domain=None):
-    """Return a detached :class:`CookieJar` read from ``session.cookies``.
-
-    Plain mapping containers and domainless stdlib/requests cookies need
-    ``url`` or ``domain`` to bind their entries as host-only cookies.
-    """
+def _read_session_cookie_jar(session, *, url=None, domain=None):
+    """Compatibility reader for legacy structural cookie containers."""
     raw = getattr(session, "cookies", None)
     store = _http_cookie_store(raw)
     if store is not None:
-        return CookieJar.from_http_cookiejar(store, url=url, domain=domain)
+        lock = _cookie_lock(raw, store)
+        with lock if lock is not None else nullcontext():
+            return CookieJar.from_http_cookiejar(store, url=url, domain=domain)
     if isinstance(raw, Mapping):
         return CookieJar.from_mapping(raw, url=url, domain=domain)
     return None
@@ -89,7 +84,10 @@ def write_session_cookie_jar(session, jar: CookieJar) -> bool:
     raw = getattr(session, "cookies", None)
     store = _http_cookie_store(raw)
     if store is not None:
-        _write_http_cookie_jar(store, jar)
+        lock = _cookie_lock(raw, store)
+        prepared = _prepared_http_cookies(jar)
+        with lock if lock is not None else nullcontext():
+            _replace_http_cookie_jar(store, prepared)
         return True
     if isinstance(raw, Mapping):
         if not (hasattr(raw, "clear") and hasattr(raw, "update")):
@@ -106,23 +104,26 @@ def write_session_cookie_jar(session, jar: CookieJar) -> bool:
     return False
 
 
-def transform_session_cookie_jar(session, transform, *, url=None, domain=None):
-    """Atomically update a session's cookies and return the resulting jar.
-
-    ``transform`` receives a detached snapshot and returns its replacement.
-    The update is performed while holding the underlying jar lock when one is
-    available. Returns ``None`` when the session has no supported store.
-    """
+def _transform_session_cookie_jar(session, transform, *, url=None, domain=None):
+    """Compatibility updater for legacy structural cookie containers."""
     raw = getattr(session, "cookies", None)
     native = _http_cookie_store(raw)
     if native is not None:
-        lock = getattr(native, "_cookies_lock", None)
+        lock = _cookie_lock(raw, native)
         with lock if lock is not None else nullcontext():
             updated = transform(CookieJar.from_http_cookiejar(native, url=url, domain=domain))
-            _write_http_cookie_jar(native, updated)
+            if not isinstance(updated, CookieJar):
+                raise TypeError(
+                    f"Cookie transform must return CookieJar, got {type(updated).__name__}"
+                )
+            _replace_http_cookie_jar(native, _prepared_http_cookies(updated))
         return updated
     if isinstance(raw, Mapping):
         updated = transform(CookieJar.from_mapping(raw, url=url, domain=domain))
+        if not isinstance(updated, CookieJar):
+            raise TypeError(
+                f"Cookie transform must return CookieJar, got {type(updated).__name__}"
+            )
         if not write_session_cookie_jar(session, updated):
             return None
         return updated

@@ -405,9 +405,9 @@ def test_exception_translator_none_falls_back_to_default():
 
 
 def test_adopt_cookie_policy_is_idempotent_on_pyscraper_session():
-    from pyscraper import PyscraperRequestsSession
+    from pyscraper.session.requests import Session
 
-    session = PyscraperRequestsSession()
+    session = Session()
     assert session._pyscraper_cookie_policy_adopted is True
     session.cookies.set("domainless", "1")
     assert adopt_cookie_policy(session) is session
@@ -549,10 +549,31 @@ def fake_curl(monkeypatch):
     monkeypatch.setitem(sys.modules, "curl_cffi", SimpleNamespace(requests=module))
     monkeypatch.setitem(sys.modules, "curl_cffi.requests", module)
     webpage_module = importlib.import_module(module_name)
-    monkeypatch.setattr(webpage_module, "curl_requests", module)
+    from pyscraper.session.cookies import SessionCookieMixin
+
+    class FakeOwnedCurlSession(SessionCookieMixin, _FakeCurlSession):
+        pass
+
+    fake_package = SimpleNamespace(requests=module)
+    monkeypatch.setattr(webpage_module, "curl_cffi", fake_package, raising=False)
+    monkeypatch.setattr(webpage_module, "CurlCffiSession", FakeOwnedCurlSession)
+    session_curl_module_name = "pyscraper.session.curl_cffi"
+    had_session_curl_module = session_curl_module_name in sys.modules
+    session_package = importlib.import_module("pyscraper.session")
+    had_session_curl_attr = "curl_cffi" in session_package.__dict__
+    original_session_curl_attr = session_package.__dict__.get("curl_cffi")
+    session_curl_module = importlib.import_module(session_curl_module_name)
+
+    monkeypatch.setattr(session_curl_module, "Session", FakeOwnedCurlSession)
     yield module
     if not had_module:
         sys.modules.pop(module_name, None)
+    if not had_session_curl_module:
+        sys.modules.pop(session_curl_module_name, None)
+        if had_session_curl_attr:
+            session_package.__dict__["curl_cffi"] = original_session_curl_attr
+        else:
+            session_package.__dict__.pop("curl_cffi", None)
     if had_package_attr:
         webpage_package.__dict__["curl_cffi"] = original_package_attr
     else:
@@ -600,7 +621,97 @@ def test_borrowed_session_survives_close_and_is_reused():
 
 
 def test_create_requests_session_defaults_to_public_session_class():
-    from pyscraper import PyscraperRequestsSession
+    from pyscraper.session.requests import Session
 
     session = create_requests_session()
-    assert isinstance(session, PyscraperRequestsSession)
+    assert isinstance(session, Session)
+
+
+def test_legacy_session_modules_warn_and_reexport_public_objects():
+    import importlib
+    import sys
+
+    from pyscraper.session.requests import Session
+
+    pairs = [
+        (
+            "pyscraper.requests",
+            "pyscraper.session.requests",
+            (("PyscraperRequestsSession", "Session"), ("RequestsMixin", "RequestsMixin")),
+        ),
+        (
+            "pyscraper.sessions",
+            "pyscraper.session",
+            (
+                ("SessionCookieMixin", "SessionCookieMixin"),
+                ("adopt_cookie_policy", "adopt_cookie_policy"),
+                ("create_curl_cffi_session", "create_curl_cffi_session"),
+                ("create_requests_session", "create_requests_session"),
+                ("read_session_cookie_jar", "read_session_cookie_jar"),
+                ("transform_session_cookie_jar", "transform_session_cookie_jar"),
+            ),
+        ),
+    ]
+    for old_name, new_name, attributes in pairs:
+        sys.modules.pop(old_name, None)
+        try:
+            with pytest.warns(DeprecationWarning, match="deprecated"):
+                old_module = importlib.import_module(old_name)
+        finally:
+            sys.modules.pop(old_name, None)
+        new_module = importlib.import_module(new_name)
+        for old_attribute, new_attribute in attributes:
+            assert getattr(old_module, old_attribute) is getattr(new_module, new_attribute)
+        assert old_module.PyscraperRequestsSession is Session
+
+
+def test_new_session_imports_do_not_emit_deprecation_warnings():
+    import subprocess
+    import sys
+
+    code = """
+import warnings
+
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    import pyscraper
+    from pyscraper import create_requests_session
+    from pyscraper.session import SessionCookieMixin
+    from pyscraper.session.requests import Session
+messages = [
+    str(item.message)
+    for item in caught
+    if "pyscraper.requests" in str(item.message)
+    or "pyscraper.sessions" in str(item.message)
+]
+assert not messages, messages
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_deprecated_class_aliases_warn_and_return_canonical_classes():
+    import importlib
+
+    import pyscraper
+    import pyscraper.session
+    from pyscraper.session.requests import Session
+
+    requests_module = importlib.import_module("pyscraper.session.requests")
+    for getter in (
+        lambda: pyscraper.PyscraperRequestsSession,
+        lambda: pyscraper.session.PyscraperRequestsSession,
+        lambda: requests_module.PyscraperRequestsSession,
+    ):
+        with pytest.warns(DeprecationWarning, match="PyscraperRequestsSession"):
+            assert getter() is Session
+
+    curl_requests = pytest.importorskip("curl_cffi.requests")
+    curl_module = importlib.import_module("pyscraper.session.curl_cffi")
+    for getter in (
+        lambda: pyscraper.PyscraperCurlCffiSession,
+        lambda: pyscraper.session.PyscraperCurlCffiSession,
+        lambda: curl_module.PyscraperCurlCffiSession,
+    ):
+        with pytest.warns(DeprecationWarning, match="PyscraperCurlCffiSession"):
+            assert getter() is curl_module.Session
+    assert issubclass(curl_module.Session, curl_requests.Session)

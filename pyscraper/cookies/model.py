@@ -505,6 +505,15 @@ class CookieJar:
 CookieInput = CookieJar | Cookie | Mapping[str, str] | HttpCookieJar | Iterable[Cookie] | None
 
 
+def is_http_cookie_jar(value) -> bool:
+    """Return whether ``value`` provides the stdlib cookie-jar operations."""
+    if isinstance(value, HttpCookieJar):
+        return True
+    return all(
+        callable(getattr(value, name, None)) for name in ("__iter__", "clear", "set_cookie")
+    )
+
+
 def coerce_cookie_jar(
     cookies: Any,
     *,
@@ -515,7 +524,9 @@ def coerce_cookie_jar(
 
     Non-empty plain mappings require a ``url`` or ``domain`` so they can be
     bound as host-only cookies instead of being sent to every host. An empty
-    mapping produces an empty jar.
+    mapping produces an empty jar. Containers such as curl_cffi ``Cookies``
+    that expose a stdlib-compatible ``.jar`` are read from that jar so cookie
+    attributes are preserved even when the container is also a mapping.
     """
     if cookies is None:
         return CookieJar()
@@ -523,6 +534,9 @@ def coerce_cookie_jar(
         return cookies.copy()
     if isinstance(cookies, HttpCookieJar):
         return CookieJar.from_http_cookiejar(cookies, url=url, domain=domain)
+    store = getattr(cookies, "jar", None)
+    if store is not None and is_http_cookie_jar(store):
+        return CookieJar.from_http_cookiejar(store, url=url, domain=domain)
     if isinstance(cookies, Mapping):
         return CookieJar.from_mapping(cookies, url=url, domain=domain)
     if isinstance(cookies, Cookie):

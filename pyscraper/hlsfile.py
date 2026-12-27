@@ -11,7 +11,7 @@ from urllib.parse import urljoin, urlparse, urlunparse
 
 from pyscraper.cookies.model import CookieInput, coerce_cookie_jar
 from pyscraper.errors import PyscraperError
-from pyscraper.requests import RequestsMixin
+from pyscraper.session.requests import RequestsMixin
 from pyscraper.utils import safe_file_name_from_url
 from pyscraper.webfile import (
     FileIOBase,

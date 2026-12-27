@@ -1,7 +1,8 @@
 import logging
 
 from pyscraper.cookies.http_headers import sync_response_cookies
-from pyscraper.http_session import HTTPSessionMixin
+from pyscraper.session.curl_cffi import Session as CurlCffiSession
+from pyscraper.session.lifecycle import HTTPSessionLifecycleMixin
 from pyscraper.webpage.base import (
     WebPage,
     WebPageConnectionError,
@@ -17,14 +18,14 @@ _CURL_CFFI_INSTALL_HINT = (
 )
 
 try:
-    import curl_cffi.requests as curl_requests
+    import curl_cffi.requests
 except ImportError as exc:
     if (exc.name or "").split(".")[0] != "curl_cffi":
         raise
     raise ImportError(_CURL_CFFI_INSTALL_HINT) from exc
 
 
-class WebPageCurlCffi(WebPageHTTPMixin, HTTPSessionMixin, WebPage):
+class WebPageCurlCffi(WebPageHTTPMixin, HTTPSessionLifecycleMixin, WebPage):
     """HTTP page backend powered by the optional ``curl-cffi`` package."""
 
     def __init__(
@@ -75,7 +76,7 @@ class WebPageCurlCffi(WebPageHTTPMixin, HTTPSessionMixin, WebPage):
         kwargs = {}
         if self.impersonate is not None:
             kwargs["impersonate"] = self.impersonate
-        return curl_requests.Session(**kwargs)
+        return CurlCffiSession(**kwargs)
 
     def _should_inject_default_user_agent(self):
         return not self.impersonate and not getattr(
@@ -86,7 +87,7 @@ class WebPageCurlCffi(WebPageHTTPMixin, HTTPSessionMixin, WebPage):
         return self.session.get(self.request_url, timeout=self.timeout)
 
     def _translate_request_exception(self, exc):
-        exceptions = curl_requests.exceptions
+        exceptions = curl_cffi.requests.exceptions
         if isinstance(exc, (exceptions.ConnectionError, exceptions.Timeout)):
             return WebPageConnectionError(exc)
         proxy_error = getattr(exceptions, "ProxyError", None)
