@@ -27,6 +27,14 @@ code from adding case-only duplicates later through direct container updates.
 Implementation details live in
 [Architecture](../development/architecture.md#shared-session-and-file-architecture).
 
+`RequestsMixin` (`pyscraper.session.requests.RequestsMixin`) is a public
+extension point for custom requests-backed page/file consumers. It subclasses
+`HTTPSessionLifecycleMixin` to create owned `pyscraper.session.requests.Session`
+objects and provides the shared lifecycle, request-header/User-Agent handling,
+and canonical cookie state. `WebPageRequests`, `WebFile`, and `HlsFile` use this
+mixin; callers extending those families can subclass it without reimplementing
+session lifecycle management.
+
 ## Borrowed sessions
 
 Sessions supplied through `session=` without `adopt_cookie_policy()` remain
@@ -59,7 +67,8 @@ rather than a lockable local cookie jar and cannot provide the same atomic
 read-transform-write contract. Arbitrary requests-like objects and replaced or
 unknown cookie containers raise `UnsupportedCookieSessionError`.
 
-pyscraper-owned sessions mix in `SessionCookieMixin`, which provides
+pyscraper-owned sessions mix in `pyscraper.session.cookies.SessionCookieMixin`,
+which provides
 `read_cookie_jar(url=None, domain=None)` and
 `transform_cookie_jar(transform, url=None, domain=None)`. `transform` receives
 a detached canonical `CookieJar` and returns its replacement. The transport
@@ -73,7 +82,8 @@ Use `read_session_cookie_jar(session, ...)` and
 `transform_session_cookie_jar(session, ...)` from `pyscraper` or
 `pyscraper.session`; they resolve the same known-type adapters. A custom
 session class can inherit `pyscraper.session.requests.Session`, inherit
-`SessionCookieMixin` alongside a known transport base, or remain a plain known
+`pyscraper.session.cookies.SessionCookieMixin` alongside a known transport
+base, or remain a plain known
 subclass and use the helpers without gaining methods. Session factories do not
 wrap or subclass a supplied `session_class`; they instantiate that class
 directly and apply the requested setup.

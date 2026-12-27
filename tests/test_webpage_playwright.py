@@ -16,7 +16,7 @@ from pyscraper.webpage import (
     WebPageBrowserError,
     WebPageError,
 )
-from pyscraper.webpage.playwright import CaptureSession, PlaywrightWebPageElement
+from pyscraper.webpage.playwright.base import CaptureSession, PlaywrightWebPageElement
 from pyscraper.webpage.playwright.base import PlaywrightWebPage as WebPagePlaywright
 from pyscraper.webpage.playwright.chromium import WebPage as WebPagePlaywrightChromium
 from pyscraper.webpage.playwright.firefox import WebPage as WebPagePlaywrightFirefox
@@ -1775,3 +1775,21 @@ class TestWebPagePlaywrightIntegration:
             assert isinstance(saved, dict)
         with WebPagePlaywrightChromium(self.TARGET, storage_state=str(state_file)) as wp2:
             assert "<h1>Header</h1>" in wp2.html or "<h1>Test</h1>" in wp2.html
+
+
+def test_playwright_package_public_all_excludes_internal_exports():
+    from pyscraper.webpage import playwright
+
+    assert playwright.__all__ == [
+        "WebPagePlaywright",
+        "WebPagePlaywrightChromium",
+        "WebPagePlaywrightFirefox",
+        "WebPagePlaywrightWebKit",
+    ]
+    assert hasattr(playwright, "CaptureSession")
+    assert hasattr(playwright, "PlaywrightWebPage")
+    assert hasattr(playwright, "PlaywrightWebPageElement")
+    assert hasattr(playwright, "RequestEntry")
+    assert hasattr(playwright, "PlaywrightError")
+    assert hasattr(playwright, "PlaywrightTimeoutError")
+    assert hasattr(playwright, "logger")

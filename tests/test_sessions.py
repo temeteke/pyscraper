@@ -643,7 +643,6 @@ def test_legacy_session_modules_warn_and_reexport_public_objects():
             "pyscraper.sessions",
             "pyscraper.session",
             (
-                ("SessionCookieMixin", "SessionCookieMixin"),
                 ("adopt_cookie_policy", "adopt_cookie_policy"),
                 ("create_curl_cffi_session", "create_curl_cffi_session"),
                 ("create_requests_session", "create_requests_session"),
@@ -662,6 +661,10 @@ def test_legacy_session_modules_warn_and_reexport_public_objects():
         new_module = importlib.import_module(new_name)
         for old_attribute, new_attribute in attributes:
             assert getattr(old_module, old_attribute) is getattr(new_module, new_attribute)
+        if old_name == "pyscraper.sessions":
+            from pyscraper.session.cookies import SessionCookieMixin
+
+            assert old_module.SessionCookieMixin is SessionCookieMixin
         assert old_module.PyscraperRequestsSession is Session
 
 
@@ -676,7 +679,7 @@ with warnings.catch_warnings(record=True) as caught:
     warnings.simplefilter("always")
     import pyscraper
     from pyscraper import create_requests_session
-    from pyscraper.session import SessionCookieMixin
+    from pyscraper.session.cookies import SessionCookieMixin
     from pyscraper.session.requests import Session
 messages = [
     str(item.message)
@@ -1357,3 +1360,18 @@ def test_session_package_modules_are_documented():
     architecture = Path("docs/development/architecture.md").read_text()
     for module in package_dir.glob("*.py"):
         assert module.name in architecture
+
+
+def test_requests_mixin_is_public_extension_point():
+    import pyscraper.session.requests as session_requests
+    from pyscraper.session.lifecycle import HTTPSessionLifecycleMixin
+    from pyscraper.session.requests import RequestsMixin, Session
+
+    assert session_requests.__all__ == ["Session", "RequestsMixin"]
+    assert issubclass(RequestsMixin, HTTPSessionLifecycleMixin)
+
+    class CustomRequestsMixin(RequestsMixin):
+        pass
+
+    mixin = CustomRequestsMixin()
+    assert isinstance(mixin._create_session(), Session)

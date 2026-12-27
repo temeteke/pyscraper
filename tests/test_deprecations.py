@@ -159,6 +159,14 @@ def test_public_and_deprecated_export_membership():
     for name in ("PyscraperRequestsSession", "PyscraperCurlCffiSession"):
         assert name not in pyscraper.__all__
         assert name not in pyscraper.session.__all__
+    assert "CaptureSession" not in pyscraper.__all__
+    assert "RequestEntry" not in pyscraper.__all__
+    assert "SessionCookieMixin" not in pyscraper.__all__
+    assert "SessionCookieMixin" not in pyscraper.session.__all__
+    assert not hasattr(pyscraper, "CaptureSession")
+    assert not hasattr(pyscraper, "RequestEntry")
+    assert not hasattr(pyscraper, "SessionCookieMixin")
+    assert not hasattr(pyscraper.session, "SessionCookieMixin")
     for name in (
         "configure_no_proxy_for_remote",
         "dump_html",

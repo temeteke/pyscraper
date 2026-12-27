@@ -22,15 +22,8 @@ WebPagePlaywright = PlaywrightWebPage
 logger = _base.logger
 
 __all__ = [
-    "CaptureSession",
-    "PlaywrightError",
-    "PlaywrightTimeoutError",
-    "PlaywrightWebPage",
-    "PlaywrightWebPageElement",
-    "RequestEntry",
     "WebPagePlaywright",
     "WebPagePlaywrightChromium",
     "WebPagePlaywrightFirefox",
     "WebPagePlaywrightWebKit",
-    "logger",
 ]

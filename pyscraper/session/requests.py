@@ -52,7 +52,12 @@ def _create_requests_session():
 
 
 class RequestsMixin(HTTPSessionLifecycleMixin):
-    """requests-backed HTTP session mixin with host-only cookie preparation."""
+    """Public consumer-side requests lifecycle mixin.
+
+    Subclasses use it to create owned pyscraper requests sessions with
+    host-only cookie preparation, request-header/User-Agent handling, and
+    canonical cookie state.
+    """
 
     def _create_session(self):
         return _create_requests_session()

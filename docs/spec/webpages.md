@@ -46,10 +46,10 @@ fetching/parsing contract, XPath selectors). Each backend subclasses it:
   variant lives in its own submodule and exposes its canonical class as
   `WebPage`: `pyscraper.webpage.playwright.chromium.WebPage`,
   `pyscraper.webpage.playwright.firefox.WebPage`, and
-  `pyscraper.webpage.playwright.webkit.WebPage`. The `playwright` package also
-  exports `RequestEntry` / `CaptureSession` for network capture, and
-  `PlaywrightWebPage` provides `save_storage_state()` for client-owned
-  persistence.
+  `pyscraper.webpage.playwright.webkit.WebPage`.
+  `pyscraper.webpage.playwright.base` provides `RequestEntry` /
+  `CaptureSession` for network capture, and `PlaywrightWebPage` provides
+  `save_storage_state()` for client-owned persistence.
 
 Legacy class names remain supported compatibility aliases to the same canonical
 classes: `WebPageRequests`, `WebPageCurlCffi`, and `WebPageCurl` are also

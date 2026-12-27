@@ -34,9 +34,6 @@ from .cookies.store import (
 from .errors import ExceptionTranslator as ExceptionTranslator
 from .errors import PyscraperError as PyscraperError
 from .session import (
-    SessionCookieMixin as SessionCookieMixin,
-)
-from .session import (
     adopt_cookie_policy as adopt_cookie_policy,
 )
 from .session import (
@@ -84,10 +81,8 @@ _DEPRECATED_EXPORTS = {
 }
 
 _LAZY_EXPORTS = {
-    "CaptureSession": (".webpage.playwright", "CaptureSession"),
     "HlsFile": (".hlsfile", "HlsFile"),
     "HlsFileError": (".hlsfile", "HlsFileError"),
-    "RequestEntry": (".webpage.playwright", "RequestEntry"),
     "WebPageCurlCffi": (".webpage.curl_cffi", "WebPage"),
     "WebPagePlaywrightChromium": (".webpage.playwright.chromium", "WebPage"),
     "WebPagePlaywrightFirefox": (".webpage.playwright.firefox", "WebPage"),
@@ -137,7 +132,6 @@ _CORE_EXPORTS = [
     "transform_session_cookie_jar",
     "mark_cookie_attributes",
     "parse_response_cookies",
-    "SessionCookieMixin",
     "adopt_cookie_policy",
     "sync_response_cookies",
     "create_requests_session",
@@ -168,8 +162,6 @@ _OPTIONAL_EXPORTS = (
         "playwright",
         ("playwright",),
         (
-            "CaptureSession",
-            "RequestEntry",
             "WebPagePlaywrightChromium",
             "WebPagePlaywrightFirefox",
             "WebPagePlaywrightWebKit",

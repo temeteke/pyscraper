@@ -25,12 +25,7 @@ logger = _base.logger
 webdriver = _base.webdriver
 
 __all__ = [
-    "SeleniumWebPage",
-    "SeleniumWebPageElement",
-    "WebDriverWait",
     "WebPageSelenium",
     "WebPageSeleniumChrome",
     "WebPageSeleniumFirefox",
-    "logger",
-    "webdriver",
 ]

@@ -27,7 +27,7 @@ from pyscraper.webpage import (
 )
 from pyscraper.webpage.curl import WebPage as WebPageCurl
 from pyscraper.webpage.requests import WebPage as WebPageRequests
-from pyscraper.webpage.selenium import SeleniumWebPageElement
+from pyscraper.webpage.selenium.base import SeleniumWebPageElement
 from pyscraper.webpage.selenium.firefox import WebPage as WebPageSeleniumFirefox
 
 
@@ -754,7 +754,7 @@ class TestPlaywrightTranslation:
     def test_element_property_translates(self, mocker):
         from playwright.sync_api import Error as PlaywrightError
 
-        from pyscraper.webpage.playwright import PlaywrightWebPageElement
+        from pyscraper.webpage.playwright.base import PlaywrightWebPageElement
 
         locator = mocker.Mock()
         failure = PlaywrightError("detached")

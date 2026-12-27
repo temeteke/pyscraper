@@ -49,12 +49,12 @@ pyscraper/
     curl.py                curl subprocess backend (WebPage; compatibility alias WebPageCurl)
     curl_cffi.py           Optional curl_cffi backend (guarded import; WebPage; compatibility alias WebPageCurlCffi)
     selenium/
-      __init__.py          Selenium package exports and deprecated legacy aliases
+      __init__.py          Selenium package exports and compatibility aliases
       base.py              Shared Selenium helpers, element, SeleniumWebPage base
       firefox.py           Selenium Firefox variant (WebPage)
       chrome.py            Selenium Chrome variant (WebPage)
     playwright/
-      __init__.py          Playwright package exports and deprecated legacy aliases
+      __init__.py          Playwright package exports and compatibility aliases
       base.py              Shared Playwright helpers, element, PlaywrightWebPage base, CaptureSession
       chromium.py          Playwright Chromium variant (WebPage)
       firefox.py           Playwright Firefox variant (WebPage)
@@ -77,8 +77,16 @@ Public imports are the names documented in the
 [specifications](../spec/README.md) and exported by public package
 namespaces: `pyscraper`, `pyscraper.cookies`, `pyscraper.session`,
 `pyscraper.webpage` (base API and canonical backend modules), `pyscraper.webfile`,
-and `pyscraper.hlsfile`. Legacy backend class names and their top-level/package
-exports (`WebPageRequests`, `WebPageCurl`, `WebPageCurlCffi`, `WebPageSelenium*`,
+and `pyscraper.hlsfile`. Each public package's `__all__` defines its supported
+star-import surface; attributes outside `__all__` are internal implementation
+details without an import-compatibility guarantee. `RequestsMixin` in
+`pyscraper.session.requests` and `SessionCookieMixin` in
+`pyscraper.session.cookies` are public extension points for custom HTTP
+session integration; they are imported from those modules rather than from the
+`pyscraper` or `pyscraper.session` packages.
+
+Legacy backend class names and their top-level/package exports
+(`WebPageRequests`, `WebPageCurl`, `WebPageCurlCffi`, `WebPageSelenium*`,
 `WebPagePlaywright*`) are supported compatibility aliases to the same canonical
 classes and remain in their public `__all__` exports.
 

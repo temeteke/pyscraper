@@ -19,8 +19,8 @@ from pyscraper.webpage import (
 )
 from pyscraper.webpage.curl import WebPage as WebPageCurl
 from pyscraper.webpage.requests import WebPage as WebPageRequests
-from pyscraper.webpage.selenium import SeleniumWebPageElement
 from pyscraper.webpage.selenium.base import SeleniumWebPage as WebPageSelenium
+from pyscraper.webpage.selenium.base import SeleniumWebPageElement
 from pyscraper.webpage.selenium.chrome import WebPage as WebPageSeleniumChrome
 from pyscraper.webpage.selenium.firefox import WebPage as WebPageSeleniumFirefox
 
@@ -1834,3 +1834,18 @@ class TestWebPageGetInnerhtml:
             assert results
             for result in results:
                 assert isinstance(result, str)
+
+
+def test_selenium_package_public_all_excludes_internal_exports():
+    from pyscraper.webpage import selenium
+
+    assert selenium.__all__ == [
+        "WebPageSelenium",
+        "WebPageSeleniumChrome",
+        "WebPageSeleniumFirefox",
+    ]
+    assert hasattr(selenium, "SeleniumWebPage")
+    assert hasattr(selenium, "SeleniumWebPageElement")
+    assert hasattr(selenium, "webdriver")
+    assert hasattr(selenium, "WebDriverWait")
+    assert hasattr(selenium, "logger")

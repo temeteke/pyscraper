@@ -1416,26 +1416,27 @@ def _http_cookie(name, value, *, domain="", path="/", rest=None, secure=False, e
 @pytest.mark.no_mock_http
 class TestPublicSessionCookieStore:
     def test_public_imports(self):
-        from pyscraper import (
-            SessionCookieMixin,
-        )
+        import pyscraper
+        import pyscraper.session
         from pyscraper import (
             read_session_cookie_jar as top_read,
         )
         from pyscraper import (
             transform_session_cookie_jar as top_transform,
         )
-        from pyscraper.session import (
-            SessionCookieMixin as sessions_mixin,
-        )
-        from pyscraper.session import (
+        from pyscraper.session.cookies import (
+            SessionCookieMixin,
             read_session_cookie_jar,
             transform_session_cookie_jar,
         )
 
         assert read_session_cookie_jar is top_read
         assert transform_session_cookie_jar is top_transform
-        assert sessions_mixin is SessionCookieMixin
+        assert SessionCookieMixin.__module__ == "pyscraper.session.cookies"
+        assert "SessionCookieMixin" not in pyscraper.__all__
+        assert "SessionCookieMixin" not in pyscraper.session.__all__
+        assert not hasattr(pyscraper, "SessionCookieMixin")
+        assert not hasattr(pyscraper.session, "SessionCookieMixin")
 
     def test_owned_requests_session_provides_cookie_methods(self):
         from pyscraper import apply_cookie_jar
@@ -1469,7 +1470,8 @@ class TestPublicSessionCookieStore:
             assert not hasattr(session, "read_cookie_jar")
 
     def test_custom_requests_session_with_mixin_gets_methods(self):
-        from pyscraper import SessionCookieMixin, apply_cookie_jar
+        from pyscraper.cookies import apply_cookie_jar
+        from pyscraper.session.cookies import SessionCookieMixin
 
         class CustomSession(SessionCookieMixin, requests.Session):
             pass
@@ -1495,7 +1497,8 @@ class TestPublicSessionCookieStore:
 
     def test_mixin_on_unknown_session_is_rejected(self):
 
-        from pyscraper import SessionCookieMixin, UnsupportedCookieSessionError
+        from pyscraper.cookies import UnsupportedCookieSessionError
+        from pyscraper.session.cookies import SessionCookieMixin
 
         class Unsupported(SessionCookieMixin):
             cookies = {"sid": "1"}
@@ -1873,7 +1876,8 @@ class TestCurlCffiCookiesConversion:
 
     def test_owned_curl_session_and_external_subclass_are_supported(self):
         curl_requests = pytest.importorskip("curl_cffi.requests")
-        from pyscraper import SessionCookieMixin, create_curl_cffi_session, read_session_cookie_jar
+        from pyscraper import create_curl_cffi_session, read_session_cookie_jar
+        from pyscraper.session.cookies import SessionCookieMixin
         from pyscraper.session.curl_cffi import Session as CurlCffiSession
 
         owned = create_curl_cffi_session()

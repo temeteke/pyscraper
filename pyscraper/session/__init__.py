@@ -12,7 +12,6 @@ import importlib
 import warnings
 
 from .cookies import (
-    SessionCookieMixin,
     read_session_cookie_jar,
     transform_session_cookie_jar,
 )
@@ -38,7 +37,6 @@ _DEPRECATED_EXPORTS = {
 }
 
 __all__ = [
-    "SessionCookieMixin",
     "adopt_cookie_policy",
     "adopt_exception_translator",
     "create_curl_cffi_session",

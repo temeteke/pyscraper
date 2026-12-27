@@ -36,6 +36,13 @@ tag.
   (`WebPageRequests`, `WebPageCurl`, `WebPageCurlCffi`, `WebPageSelenium*`,
   `WebPagePlaywright*`) remain supported compatibility aliases to the
   canonical `WebPage` classes.
+- `SessionCookieMixin` is imported from `pyscraper.session.cookies` instead of
+  `pyscraper` or `pyscraper.session`. `CaptureSession` and `RequestEntry` are
+  imported from `pyscraper.webpage.playwright.base` instead of the top-level
+  package. Selenium and Playwright package `__all__` exports contain only
+  compatibility aliases; base classes, element classes, and capture helpers
+  remain available from their `base` modules (package attributes outside
+  `__all__` are internal and not public exports).
 
 ### Deprecated
 

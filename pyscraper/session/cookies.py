@@ -171,3 +171,10 @@ def transform_session_cookie_jar(session, transform, *, url=None, domain=None) -
     containers, or containers without a usable transport lock.
     """
     return resolve_session_cookie_adapter(session).transform(transform, url=url, domain=domain)
+
+
+__all__ = [
+    "SessionCookieMixin",
+    "read_session_cookie_jar",
+    "transform_session_cookie_jar",
+]

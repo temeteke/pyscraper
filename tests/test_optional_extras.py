@@ -236,7 +236,6 @@ import pyscraper
 
 for accessor in (
     lambda: pyscraper.WebPagePlaywrightChromium,
-    lambda: pyscraper.CaptureSession,
     lambda: __import__("pyscraper.webpage.playwright"),
     lambda: __import__("pyscraper.webpage.playwright.chromium"),
 ):
@@ -312,18 +311,17 @@ def test_playwright_backend_imports_when_extra_installed():
         """
 import pyscraper
 from pyscraper import (
-    CaptureSession,
-    RequestEntry,
     WebPagePlaywrightChromium,
     WebPagePlaywrightFirefox,
     WebPagePlaywrightWebKit,
 )
+from pyscraper.webpage.playwright.base import CaptureSession, RequestEntry
 
 assert pyscraper.WebPagePlaywrightChromium is WebPagePlaywrightChromium
 assert pyscraper.WebPagePlaywrightFirefox is WebPagePlaywrightFirefox
 assert pyscraper.WebPagePlaywrightWebKit is WebPagePlaywrightWebKit
-assert pyscraper.CaptureSession is CaptureSession
-assert pyscraper.RequestEntry is RequestEntry
+assert CaptureSession.__module__ == "pyscraper.webpage.playwright.base"
+assert RequestEntry.__module__ == "pyscraper.webpage.playwright.base"
 """
     )
 
