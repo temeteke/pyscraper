@@ -22,9 +22,15 @@ opening the response and retained as the instance's resolved file name so
 returned paths, repeated downloads, and `unlink()` stay consistent.
 
 Both classes accept `headers`, `cookies`, `session`, `timeout`, `directory`,
-`file_name`, `file_stem`, `file_suffix`, and `exception_translator`. Status
-exceptions raised by the response object's `raise_for_status()` (including
-custom Response subclasses) are passed to the translator while preserving the
+`file_name`, `file_stem`, `file_suffix`, and `exception_translator`. `WebFile`
+also accepts `raise_for_status: bool = True`: automatic status checking remains
+on by default for compatibility and can be disabled with
+`raise_for_status=False`. `WebFile.raise_for_status()` can be called manually;
+it raises `WebFileClientError` / `WebFileServerError` (with `status_code` and
+`url`) for 4xx/5xx, does nothing for 2xx/3xx, raises `WebFileError` when the
+response is not open, and does not close the response. Automatic checking still
+passes exceptions raised by the response object's `raise_for_status()`
+(including custom Response subclasses) to the translator while preserving the
 standard `requests.HTTPError` default mapping. Prefer
 keyword arguments: `WebFile` positions `timeout` before `directory`, while
 `HlsFile` positions `directory` before `timeout`. `HlsFile` passes those
@@ -135,15 +141,15 @@ failure.
 
 ## Recommended pattern
 
-`exists()` answers reachability only (first resource, 4xx maps to
-`False`). It cannot distinguish "unreachable" from "broken playlist":
+`exists()` answers reachability only (first resource, 2xx/3xx `True`,
+4xx/5xx `False`). It cannot distinguish "unreachable" from "broken playlist":
 an empty or invalid playlist also yields `False`. Connection failures
 propagate. Call `download()` to surface the real cause as
 `HlsFileError` / `WebFileError`:
 
 ```python
 if not hls_file.exists():
-    ...  # client error or invalid/empty playlist; skip quietly
+    ...  # 4xx/5xx or invalid/empty playlist; skip quietly
 try:
     hls_file.download()
 except (WebFileError, HlsFileError):

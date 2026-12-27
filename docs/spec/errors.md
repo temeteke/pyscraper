@@ -2,9 +2,9 @@
 
 Implementation: `PyscraperError` in
 [`pyscraper/errors.py`](../../pyscraper/errors.py), `WebPage*` in
-[`pyscraper/webpage/base.py`](../../pyscraper/webpage/base.py), `WebFile*` in
-[`pyscraper/webfile/`](../../pyscraper/webfile), and `HlsFileError` in
-[`pyscraper/hlsfile/`](../../pyscraper/hlsfile).
+[`pyscraper/webpage/errors.py`](../../pyscraper/webpage/errors.py), `WebFile*`
+in [`pyscraper/webfile/errors.py`](../../pyscraper/webfile/errors.py), and
+`HlsFileError` in [`pyscraper/hlsfile/`](../../pyscraper/hlsfile).
 
 `pyscraper.errors.PyscraperError` is the common base class for the
 `WebPage*` / `WebFile*` / `HlsFile*` families, so callers can catch failures
@@ -26,6 +26,12 @@ receives the original exception and the layer's built-in default translation
   translator; if the translated call occurs inside an outer page/file layer
   that also has a translator, the outer translator may receive it.
 
+Built-in translation classifies transport failures into the typed exception
+hierarchies below. A configured translator receives that typed exception as
+its `default` and is intended for mapping to application-specific errors or
+adding context; it does not need to inspect raw causes for timeout, TLS, or
+proxy classification.
+
 Session translators run for calls through a translated session boundary and
 receive `default=None`; page/file translators run after exceptions escape the
 transport call. If a concrete session has a compatibility in-place session
@@ -34,6 +40,55 @@ translator runs first and the page/file translator receives the resulting
 exception. An `ExceptionTranslatedSession` does not proxy session state and
 is not passed to page or file session arguments. See
 [Sessions](sessions.md#exception-translators).
+
+## Exception hierarchies
+
+```text
+PyscraperError
+└─ WebPageError
+   ├─ WebPageRequestError
+   │  ├─ WebPageConnectionError
+   │  │  ├─ WebPageSSLError
+   │  │  └─ WebPageProxyError
+   │  ├─ WebPageRequestTimeoutError
+   │  │  ├─ WebPageConnectTimeoutError
+   │  │  └─ WebPageReadTimeoutError
+   │  └─ WebPageRedirectError
+   ├─ WebPageResponseError
+   │  ├─ WebPageClientError
+   │  └─ WebPageServerError
+   └─ browser automation errors
+      ├─ WebPageTimeoutError
+      ├─ WebPageNoSuchElementError
+      ├─ WebPageClickInterceptedError
+      ├─ WebPageStaleElementReferenceError
+      └─ WebPageBrowserError
+
+PyscraperError
+└─ WebFileError
+   ├─ WebFileRequestError
+   │  ├─ WebFileConnectionError
+   │  │  ├─ WebFileSSLError
+   │  │  └─ WebFileProxyError
+   │  ├─ WebFileRequestTimeoutError
+   │  │  ├─ WebFileConnectTimeoutError
+   │  │  └─ WebFileReadTimeoutError
+   │  └─ WebFileRedirectError
+   ├─ WebFileResponseError
+   │  ├─ WebFileClientError
+   │  └─ WebFileServerError
+   └─ WebFileSeekError
+```
+
+`WebPageConnectionError` and `WebFileConnectionError` are the bases for SSL
+and proxy failures. Request timeouts are siblings under `WebPageRequestError` /
+`WebFileRequestError` (`WebPageRequestTimeoutError` /
+`WebFileRequestTimeoutError` and their connect/read subclasses), not
+connection errors. `WebPageTimeoutError` is reserved for browser interaction
+timeouts and is not a transport timeout.
+`WebPageResponseError` / `WebFileResponseError` carry `status_code` and `url`
+(`url` is `None` when unavailable). Client errors cover 4xx and server errors
+cover 5xx.
 
 ## Browser backends
 
@@ -44,35 +99,71 @@ public boundary (`open`, `click`, `wait`, navigation, scripts,
 `NoSuchElement` / `Timeout` where applicable, click interception and stale
 references (Selenium), and anything else as `WebPageBrowserError`. Playwright
 `TimeoutError` maps to `WebPageTimeoutError` by type, never by message.
-`WebPageTimeoutError` is reserved for browser interaction timeouts (`wait()` /
-`click()` and related operations), not HTTP request timeouts. Callers catch
-`WebPageError` without naming Selenium or Playwright exceptions. The original
-cause is preserved via `__cause__` and the message is kept (`raise X(e) from e`).
+Callers catch `WebPageError` without naming Selenium or Playwright exceptions.
+The original cause is preserved via `__cause__` and the message is kept
+(`raise X(e) from e`).
 
 ## HTTP page backends
 
-HTTP backends translate connection failures, including request timeouts, into
-`WebPageConnectionError` (requests, curl_cffi, and curl backends) without
-changing success semantics: the HTTP page backends still have no
-`raise_for_status`, so non-2xx responses remain successful fetches. Invalid
-URLs and redirect loops are wrapped too, so no `except ValueError` is needed
-for fetch failures. The curl_cffi backend maps curl_cffi connection/proxy/timeout
-failures to `WebPageConnectionError` and other request failures to
-`WebPageError`. Curl decode failures surface as `WebPageError`. Timeout causes
-remain available through `__cause__`.
+Requests and curl_cffi translate transport failures into the `WebPageRequestError`
+hierarchy (`WebPageConnectionError`, `WebPageRequestTimeoutError`, and
+`WebPageRedirectError` are sibling branches). Specific types are checked before
+their bases:
+
+- both clients' connect timeout → `WebPageConnectTimeoutError`
+- read timeout → `WebPageReadTimeoutError`; generic timeout → `WebPageRequestTimeoutError`
+- `SSLError` / `CertificateVerifyError` → `WebPageSSLError`
+- `ProxyError` → `WebPageProxyError`
+- `TooManyRedirects` → `WebPageRedirectError`
+- other `ConnectionError` / DNS errors → `WebPageConnectionError`
+- other `RequestException` / `CurlError` → `WebPageRequestError`
+
+Invalid URLs are wrapped as `WebPageRequestError` so no `except ValueError` is
+needed for fetch failures. Curl decode failures surface as `WebPageError`.
+Timeout causes remain available through `__cause__`.
+
+By default non-2xx responses remain successful fetches
+(`raise_for_status=False`). Passing `raise_for_status=True` to the HTTP page
+constructor, or calling `WebPage.raise_for_status()` explicitly, raises
+`WebPageClientError` for 4xx and `WebPageServerError` for 5xx with
+`status_code` and `url`; 2xx/3xx do nothing. Calling the method before the
+response is open raises `WebPageError`. The method does not close the
+response. Automatic checking on a failed open passes the generated
+`WebPageResponseError` to the configured translator (which can replace it),
+then closes the response and an owned session before propagating (borrowed
+sessions remain open). The manual `raise_for_status()` method does not invoke
+the translator.
 
 ## WebFile
 
-`WebFile` maps `requests` / `urllib3` failures to `WebFileConnectionError`
-(connection, timeout, protocol, and proxy failures), `WebFileClientError` /
-`WebFileServerError` (HTTP status errors with `status_code`), and
-`WebFileError` for other request or read failures. Timeout causes remain
-available through `__cause__`. Any exception raised by
-`response.raise_for_status()` is passed to the configured translator. Standard
-`requests.HTTPError` keeps the status-code default mapping; a custom Response
-status exception has `default=None` and propagates unchanged unless the
-translator returns a replacement. Returning the original exception re-raises it
-without creating a self-referential `__cause__`.
+`WebFile` translates `requests` failures on open and `urllib3` failures while
+reading with the same semantic granularity as HTTP pages: TLS, proxy, connect
+read/timeout, redirect, other connection, and generic request failures map to
+the matching `WebFile*` types. `urllib3` `NewConnectionError` /
+`NameResolutionError` map to `WebFileConnectionError` before their
+`ConnectTimeoutError` base, and `MaxRetryError` classifies its `reason` when
+possible. `ResponseNotChunked` is checked before `ProtocolError` and maps to
+`WebFileError` because it signals response-format misuse rather than a broken
+connection. Other `urllib3` errors map to `WebFileError`; exceptions outside
+`urllib3.exceptions.HTTPError` propagate unchanged. Original causes remain
+available through `__cause__`.
+
+`WebFile` status failures map to `WebFileClientError` /
+`WebFileServerError` (`WebFileResponseError` carries `status_code` and `url`).
+`WebFile.open()` checks status by default; passing `raise_for_status=False`
+disables the automatic check. `WebFile.raise_for_status()` performs the same
+2xx/3xx no-op, 4xx `WebFileClientError`, 5xx `WebFileServerError` inspection
+manually and raises `WebFileError` when the response is not open; it does not
+close the response or invoke the translator. Automatic status checking still
+calls `response.raise_for_status()`: exceptions it raises are passed to the
+configured translator. Standard `requests.HTTPError` keeps the status-code
+default mapping; a custom Response status exception has `default=None` and
+propagates unchanged unless the translator returns a replacement. Returning
+the original exception re-raises it without creating a self-referential
+`__cause__`. `exists()` is a simple reachability check independent of automatic
+status checking and status translator mapping: 2xx/3xx return `True` and
+4xx/5xx return `False`. Use `open()` and `raise_for_status()` when status-code
+details or exceptions are needed.
 `WebFileSeekError` is raised for seek-range/offset failures as specified in
 [Downloads](downloads.md#seeking). Calling `seek()` before the response is open
 raises `WebFileError`.
@@ -100,8 +191,9 @@ and [Downloads](downloads.md#recommended-pattern).
 ## Status codes
 
 HTTP-origin failures carry `status_code` on the exception (client and server
-errors). Non-HTTP failures (browser interaction, connection errors including
-timeouts, HLS-level errors) leave it as `None`.
+errors). Non-HTTP failures (browser interaction, transport failures including
+connection, timeout, TLS, proxy, and redirect errors, and HLS-level errors)
+leave it as `None`.
 
 ## Deliberately not wrapped
 

@@ -771,14 +771,11 @@ class TestWebPageRequests(MixinTestWebPage, MixinTestWebPageOpenClose):
         assert page.exists() is False
         assert page.response is None
 
-    def test_exists_server_error_carries_status_code(self, mocker, mock_http_response):
+    def test_exists_server_error_returns_false(self, mocker, mock_http_response):
         session = self._exists_session(mocker, mock_http_response, 503)
         page = WebPageRequests("https://example.com/", session=session)
 
-        with pytest.raises(WebPageError) as exc:
-            page.exists()
-
-        assert exc.value.status_code == 503
+        assert page.exists() is False
         assert page.response is None
 
     def test_exists_open_reuses_response(self, mocker, mock_http_response):

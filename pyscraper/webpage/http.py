@@ -2,14 +2,24 @@ import codecs
 import logging
 import re
 from collections.abc import Mapping
+from contextvars import ContextVar
 from functools import lru_cache
 from html.parser import HTMLParser
 
 from pyscraper.cookies.model import CookieInput
 from pyscraper.errors import ExceptionTranslator
-from pyscraper.webpage.base import WebPageError
+from pyscraper.webpage.errors import (
+    WebPageClientError,
+    WebPageError,
+    WebPageResponseError,
+    WebPageServerError,
+)
 
 logger = logging.getLogger(__name__)
+
+_SUPPRESS_AUTO_RAISE_FOR_STATUS = ContextVar(
+    "pyscraper_webpage_suppress_auto_raise_for_status", default=False
+)
 
 _XML_ENCODING_RE = re.compile(
     rb"^\s*<\?xml\b[^>]*?\bencoding\s*=\s*[\"']([^\"']+)[\"']",
@@ -154,19 +164,28 @@ def _decode_html(content, encoding):
         return content.decode("utf-8", errors="replace")
 
 
+def _response_url(response):
+    url = getattr(response, "url", None)
+    return url if isinstance(url, str) else None
+
+
+def _response_status_error(response):
+    status_code = getattr(response, "status_code", None)
+    url = _response_url(response)
+    if status_code is not None and 400 <= status_code < 500:
+        return WebPageClientError(f"HTTP {status_code}", status_code=status_code, url=url)
+    if status_code is not None and 500 <= status_code < 600:
+        return WebPageServerError(f"HTTP {status_code}", status_code=status_code, url=url)
+    return None
+
+
 def _response_exists(response):
     """Map an HTTP response to the ``exists()`` contract.
 
-    A 4xx response is treated as "not reachable" (``False``). A 5xx
-    response is inconclusive, so it propagates as a ``WebPageError``
-    carrying its ``status_code`` instead of being reported as absent.
+    Any HTTP response with a status below 400 is reachable; 4xx and 5xx
+    responses are not. Transport failures propagate separately.
     """
-    status_code = response.status_code
-    if status_code < 400:
-        return True
-    if status_code < 500:
-        return False
-    raise WebPageError(f"HTTP {status_code}", status_code=status_code)
+    return response.status_code < 400
 
 
 class WebPageHTTPMixin:
@@ -182,6 +201,7 @@ class WebPageHTTPMixin:
         session=None,
         timeout=10,
         exception_translator: ExceptionTranslator | None = None,
+        raise_for_status: bool = False,
     ):
         self.response = None
 
@@ -192,6 +212,7 @@ class WebPageHTTPMixin:
         self.session = session
         self.timeout = timeout
         self.exception_translator = exception_translator
+        self._raise_for_status = raise_for_status
         self._resolved_encoding_cache = None
 
     @property
@@ -296,13 +317,24 @@ class WebPageHTTPMixin:
     def _after_response(self, response):
         pass
 
+    def raise_for_status(self):
+        """Raise a response-status exception for 4xx/5xx responses.
+
+        Does nothing for 2xx/3xx responses and leaves the response open.
+        """
+        if self.response is None:
+            raise WebPageError("Response is not opened yet")
+        error = _response_status_error(self.response)
+        if error is not None:
+            raise error
+
     def open_response(self):
         logger.debug("Getting {}".format(self.request_url))
         logger.debug("Request Headers: " + str(self.session.headers))
 
         # Order matters: ConnectionError/Timeout subclass RequestException.
-        # Status errors are intentionally not raised here (no raise_for_status):
-        # a non-2xx response is still a successful fetch at this layer.
+        # Status errors are optional here: when raise_for_status is enabled
+        # they are raised after the response has been fully prepared.
         try:
             self.response = self._request_page()
         except Exception as exc:
@@ -322,6 +354,15 @@ class WebPageHTTPMixin:
 
             if encoding := getattr(self, "request_encoding", None):
                 self.response.encoding = encoding
+            if self._raise_for_status and not _SUPPRESS_AUTO_RAISE_FOR_STATUS.get():
+                try:
+                    self.raise_for_status()
+                except WebPageResponseError as error:
+                    if self.exception_translator is not None:
+                        custom = self.exception_translator(error, error)
+                        if custom is not None and custom is not error:
+                            raise custom from error
+                    raise
         except BaseException:
             try:
                 self.close_response()
@@ -357,15 +398,19 @@ class WebPageHTTPMixin:
     def exists(self):
         """Check reachability with a GET request.
 
-        Returns False for 4xx client errors and raises
-        :class:`WebPageError` (with ``status_code``) for 5xx responses;
+        Returns True for 2xx/3xx and False for 4xx/5xx responses;
         connection and timeout failures propagate. An already-open page
-        is inspected without refetching and is left open. This is a
-        reachability check only, not a validity check (same contract as
-        :meth:`WebFile.exists() <pyscraper.webfile.WebFile.exists>`).
+        is inspected without refetching and is left open. Automatic status
+        checking and status translator mapping are bypassed for this check.
+        This is a reachability check only, not a validity check (same
+        contract as :meth:`WebFile.exists() <pyscraper.webfile.WebFile.exists>`).
         """
         if self.response is None:
-            with self as page:
-                return _response_exists(page.response)
+            token = _SUPPRESS_AUTO_RAISE_FOR_STATUS.set(True)
+            try:
+                with self as page:
+                    return _response_exists(page.response)
+            finally:
+                _SUPPRESS_AUTO_RAISE_FOR_STATUS.reset(token)
 
         return _response_exists(self.response)

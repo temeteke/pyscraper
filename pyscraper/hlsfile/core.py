@@ -644,7 +644,7 @@ class HlsFile(HlsFileMixin, RequestsMixin, FileIOBase):
 
         For fMP4 this is the EXT-X-MAP init section, not necessarily a
         segment. Not a complete validity check for all segments.
-        Returns False for empty or invalid playlists and 4xx client errors;
+        Returns False for empty or invalid playlists and 4xx/5xx HTTP errors;
         connection, timeout, and other failures propagate.
         """
         with self._operation_session():

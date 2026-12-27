@@ -12,16 +12,34 @@ from pyscraper import (
     WebFile,
     WebFileClientError,
     WebFileConnectionError,
+    WebFileConnectTimeoutError,
     WebFileError,
+    WebFileProxyError,
+    WebFileReadTimeoutError,
+    WebFileRedirectError,
+    WebFileRequestError,
+    WebFileRequestTimeoutError,
+    WebFileResponseError,
     WebFileSeekError,
     WebFileServerError,
+    WebFileSSLError,
 )
 from pyscraper.webpage import (
     WebPageBrowserError,
     WebPageClickInterceptedError,
+    WebPageClientError,
     WebPageConnectionError,
+    WebPageConnectTimeoutError,
     WebPageError,
     WebPageNoSuchElementError,
+    WebPageProxyError,
+    WebPageReadTimeoutError,
+    WebPageRedirectError,
+    WebPageRequestError,
+    WebPageRequestTimeoutError,
+    WebPageResponseError,
+    WebPageServerError,
+    WebPageSSLError,
     WebPageStaleElementReferenceError,
     WebPageTimeoutError,
 )
@@ -65,6 +83,181 @@ class TestPyscraperErrorBase:
         assert WebPageError("x").status_code is None
         assert WebFileError("x").status_code is None
         assert HlsFileError("x").status_code is None
+
+
+class TestResponseErrorHierarchy:
+    def test_webpage_response_hierarchy(self):
+        assert issubclass(WebPageResponseError, WebPageError)
+        assert issubclass(WebPageClientError, WebPageResponseError)
+        assert issubclass(WebPageServerError, WebPageResponseError)
+        assert not issubclass(WebPageTimeoutError, WebPageRequestError)
+
+        exc = WebPageClientError("HTTP 404", status_code=404, url="https://example.com/")
+        assert exc.status_code == 404
+        assert exc.url == "https://example.com/"
+
+    def test_webfile_response_hierarchy(self):
+        assert issubclass(WebFileResponseError, WebFileError)
+        assert issubclass(WebFileClientError, WebFileResponseError)
+        assert issubclass(WebFileServerError, WebFileResponseError)
+
+        exc = WebFileServerError("HTTP 503", status_code=503, url="https://example.com/f")
+        assert exc.status_code == 503
+        assert exc.url == "https://example.com/f"
+
+    def test_direct_construction_remains_compatible(self):
+        assert WebFileClientError("client").status_code is None
+        assert WebFileClientError("client").url is None
+        assert WebPageClientError("client").status_code is None
+
+    @pytest.mark.parametrize("derived", [WebPageSSLError, WebPageProxyError])
+    def test_webpage_connection_catches_derived(self, derived):
+        assert issubclass(derived, WebPageConnectionError)
+        with pytest.raises(WebPageConnectionError):
+            raise derived("failure")
+
+    @pytest.mark.parametrize(
+        "derived",
+        [
+            WebPageRequestTimeoutError,
+            WebPageConnectTimeoutError,
+            WebPageReadTimeoutError,
+        ],
+    )
+    def test_webpage_timeout_is_not_connection_error(self, derived):
+        assert issubclass(derived, WebPageRequestTimeoutError)
+        assert issubclass(derived, WebPageRequestError)
+        assert not issubclass(derived, WebPageConnectionError)
+        with pytest.raises(WebPageRequestTimeoutError):
+            raise derived("failure")
+
+    @pytest.mark.parametrize(
+        "derived",
+        [
+            WebPageRequestError,
+            WebPageConnectionError,
+            WebPageSSLError,
+            WebPageProxyError,
+            WebPageRequestTimeoutError,
+            WebPageConnectTimeoutError,
+            WebPageReadTimeoutError,
+            WebPageRedirectError,
+        ],
+    )
+    def test_webpage_request_error_catches_transport(self, derived):
+        assert issubclass(derived, WebPageRequestError)
+        with pytest.raises(WebPageRequestError):
+            raise derived("failure")
+
+    @pytest.mark.parametrize(
+        "derived",
+        [
+            WebPageRedirectError,
+            WebPageResponseError,
+            WebPageClientError,
+            WebPageServerError,
+        ],
+    )
+    def test_webpage_error_catches_new_families(self, derived):
+        assert issubclass(derived, WebPageError)
+        with pytest.raises(WebPageError):
+            raise derived("failure")
+
+    @pytest.mark.parametrize("derived", [WebFileSSLError, WebFileProxyError])
+    def test_webfile_connection_catches_derived(self, derived):
+        assert issubclass(derived, WebFileConnectionError)
+        with pytest.raises(WebFileConnectionError):
+            raise derived("failure")
+
+    @pytest.mark.parametrize(
+        "derived",
+        [
+            WebFileRequestTimeoutError,
+            WebFileConnectTimeoutError,
+            WebFileReadTimeoutError,
+        ],
+    )
+    def test_webfile_timeout_is_not_connection_error(self, derived):
+        assert issubclass(derived, WebFileRequestTimeoutError)
+        assert issubclass(derived, WebFileRequestError)
+        assert not issubclass(derived, WebFileConnectionError)
+        with pytest.raises(WebFileRequestTimeoutError):
+            raise derived("failure")
+
+    @pytest.mark.parametrize(
+        "derived",
+        [
+            WebFileRequestError,
+            WebFileConnectionError,
+            WebFileSSLError,
+            WebFileProxyError,
+            WebFileRequestTimeoutError,
+            WebFileConnectTimeoutError,
+            WebFileReadTimeoutError,
+            WebFileRedirectError,
+        ],
+    )
+    def test_webfile_request_error_catches_transport(self, derived):
+        assert issubclass(derived, WebFileRequestError)
+        with pytest.raises(WebFileRequestError):
+            raise derived("failure")
+
+    @pytest.mark.parametrize(
+        "derived",
+        [
+            WebFileRedirectError,
+            WebFileResponseError,
+            WebFileClientError,
+            WebFileServerError,
+        ],
+    )
+    def test_webfile_error_catches_new_families(self, derived):
+        assert issubclass(derived, WebFileError)
+        with pytest.raises(WebFileError):
+            raise derived("failure")
+
+    def test_new_errors_exported(self):
+        import pyscraper
+        import pyscraper.webfile as webfile
+        import pyscraper.webpage as webpage
+
+        for name in (
+            "WebPageRequestError",
+            "WebPageSSLError",
+            "WebPageProxyError",
+            "WebPageRequestTimeoutError",
+            "WebPageConnectTimeoutError",
+            "WebPageReadTimeoutError",
+            "WebPageRedirectError",
+            "WebPageResponseError",
+            "WebPageClientError",
+            "WebPageServerError",
+        ):
+            assert name in pyscraper.__all__
+            assert getattr(pyscraper, name) is getattr(webpage, name)
+            assert name in webpage.__all__
+            assert getattr(webpage.errors, name).__module__ == "pyscraper.webpage.errors"
+
+        for name in (
+            "WebFileRequestError",
+            "WebFileSSLError",
+            "WebFileProxyError",
+            "WebFileRequestTimeoutError",
+            "WebFileConnectTimeoutError",
+            "WebFileReadTimeoutError",
+            "WebFileRedirectError",
+            "WebFileResponseError",
+        ):
+            assert name in pyscraper.__all__
+            assert getattr(pyscraper, name) is getattr(webfile, name)
+            assert name in webfile.__all__
+            assert getattr(webfile.errors, name).__module__ == "pyscraper.webfile.errors"
+
+    def test_webpage_errors_are_not_reexported_from_base(self):
+        import pyscraper.webpage.base as base
+
+        assert not hasattr(base, "WebPageError")
+        assert not hasattr(base, "WebPageConnectionError")
 
 
 class TestSeleniumClickTranslation:
@@ -254,14 +447,15 @@ class TestStatusCode:
         ],
         ids=["timeout", "connect-timeout", "read-timeout"],
     )
-    def test_timeout_is_connection_error_without_status_code(self, mocker, failure):
+    def test_timeout_is_request_timeout_without_status_code(self, mocker, failure):
         session = mocker.Mock()
         session.headers = {}
         session.cookies = {}
         session.get.side_effect = failure
-        with pytest.raises(WebFileConnectionError) as exc:
+        with pytest.raises(WebFileRequestTimeoutError) as exc:
             with WebFile("https://example.com/file", session=session):
                 pass
+        assert not isinstance(exc.value, WebFileConnectionError)
         assert exc.value.__cause__ is failure
         assert exc.value.status_code is None
 
@@ -288,6 +482,395 @@ class TestStatusCode:
                 pass
         assert exc.value.__cause__ is failure
 
+    @pytest.mark.parametrize(
+        ("failure", "expected"),
+        [
+            (requests.exceptions.ConnectionError("dns"), WebFileConnectionError),
+            (requests.exceptions.Timeout("slow"), WebFileRequestTimeoutError),
+            (requests.exceptions.ConnectTimeout("slow"), WebFileConnectTimeoutError),
+            (requests.exceptions.ReadTimeout("slow"), WebFileReadTimeoutError),
+            (requests.exceptions.SSLError("bad cert"), WebFileSSLError),
+            (requests.exceptions.ProxyError("proxy"), WebFileProxyError),
+            (requests.exceptions.TooManyRedirects("loop"), WebFileRedirectError),
+            (requests.exceptions.InvalidURL("bad"), WebFileRequestError),
+        ],
+        ids=[
+            "connection",
+            "timeout",
+            "connect-timeout",
+            "read-timeout",
+            "ssl",
+            "proxy",
+            "redirects",
+            "invalid-url",
+        ],
+    )
+    def test_requests_transport_exceptions_are_normalized(self, mocker, failure, expected):
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.side_effect = failure
+        with pytest.raises(expected) as exc:
+            with WebFile("https://example.com/file", session=session):
+                pass
+        assert type(exc.value) is expected
+        assert exc.value.__cause__ is failure
+        assert exc.value.status_code is None
+
+    def test_webpage_response_errors_carry_status_and_url(self, mocker, mock_http_response):
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.return_value = mock_http_response(404, b"", {}, "https://example.com/missing")
+        with pytest.raises(WebPageClientError) as exc:
+            with WebPageRequests(
+                "https://example.com/missing",
+                session=session,
+                raise_for_status=True,
+            ):
+                pass
+        assert exc.value.status_code == 404
+        assert exc.value.url == "https://example.com/missing"
+
+    def test_webfile_response_errors_carry_status_and_url(self, mocker, mock_http_response):
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.return_value = mock_http_response(503, b"", {}, "https://example.com/file")
+        with pytest.raises(WebFileServerError) as exc:
+            with WebFile("https://example.com/file", session=session):
+                pass
+        assert exc.value.status_code == 503
+        assert exc.value.url == "https://example.com/file"
+
+    def test_webpage_raise_for_status(self, mocker, mock_http_response):
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        page = WebPageRequests("https://example.com/", session=session)
+
+        with pytest.raises(WebPageError, match="not opened"):
+            page.raise_for_status()
+
+        for status in (200, 301):
+            response = mock_http_response(status, b"", {}, "https://example.com/")
+            session.get.return_value = response
+            page.open()
+            assert page.raise_for_status() is None
+            response.close.assert_not_called()
+            page.close()
+
+        for status, expected in ((404, WebPageClientError), (500, WebPageServerError)):
+            response = mock_http_response(status, b"", {}, "https://example.com/err")
+            session.get.return_value = response
+            page.open()
+            with pytest.raises(expected) as exc:
+                page.raise_for_status()
+            assert type(exc.value) is expected
+            assert exc.value.status_code == status
+            assert exc.value.url == "https://example.com/err"
+            response.close.assert_not_called()
+            page.close()
+
+        response = mock_http_response(200, b"", {}, "https://example.com/")
+        response.status_code = None
+        page.response = response
+        assert page.raise_for_status() is None
+        page.response = None
+
+    def test_webpage_auto_raise_for_status_closes_response_and_borrowed_session_stays_open(
+        self, mocker, mock_http_response
+    ):
+        response = mock_http_response(503, b"", {}, "https://example.com/err")
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.return_value = response
+        page = WebPageRequests(
+            "https://example.com/err",
+            session=session,
+            raise_for_status=True,
+        )
+        assert page._raise_for_status is True
+        assert callable(page.raise_for_status)
+
+        with pytest.raises(WebPageServerError) as exc:
+            page.open()
+
+        assert exc.value.status_code == 503
+        assert exc.value.url == "https://example.com/err"
+        assert page.response is None
+        response.close.assert_called_once()
+        session.close.assert_not_called()
+
+    def test_webpage_auto_raise_for_status_uses_translator(self, mocker, mock_http_response):
+        class CustomError(Exception):
+            pass
+
+        response = mock_http_response(404, b"", {}, "https://example.com/missing")
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.return_value = response
+        seen = []
+
+        def translator(exc, default):
+            seen.append((exc, default))
+            return CustomError("custom")
+
+        page = WebPageRequests(
+            "https://example.com/missing",
+            session=session,
+            raise_for_status=True,
+            exception_translator=translator,
+        )
+
+        with pytest.raises(CustomError) as exc:
+            page.open()
+
+        assert page.response is None
+        response.close.assert_called_once()
+        assert len(seen) == 1
+        assert isinstance(seen[0][0], WebPageClientError)
+        assert seen[0][0] is seen[0][1]
+        assert exc.value.__cause__ is seen[0][0]
+
+    @pytest.mark.parametrize("translator", [lambda exc, default: None, lambda exc, default: exc])
+    def test_webpage_auto_raise_for_status_preserves_default_translation(
+        self, mocker, mock_http_response, translator
+    ):
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.return_value = mock_http_response(404, b"", {}, "https://example.com/missing")
+        page = WebPageRequests(
+            "https://example.com/missing",
+            session=session,
+            raise_for_status=True,
+            exception_translator=translator,
+        )
+
+        with pytest.raises(WebPageClientError) as exc:
+            page.open()
+
+        assert exc.value.status_code == 404
+        assert exc.value.url == "https://example.com/missing"
+        assert exc.value.__cause__ is None
+        assert page.response is None
+
+    def test_webpage_auto_raise_for_status_closes_owned_session(self, mocker, mock_http_response):
+        response = mock_http_response(404, b"", {}, "https://example.com/missing")
+        owned_session = mocker.Mock()
+        owned_session.headers = {}
+        owned_session.cookies = {}
+        owned_session.get.return_value = response
+        page = WebPageRequests("https://example.com/missing", raise_for_status=True)
+        page._create_session = mocker.Mock(return_value=owned_session)
+
+        with pytest.raises(WebPageClientError):
+            page.open()
+
+        assert page.session is None
+        owned_session.close.assert_called_once()
+        assert page.response is None
+        response.close.assert_called_once()
+
+    def test_webpage_default_keeps_non_2xx_open(self, mocker, mock_http_response):
+        session = mocker.Mock()
+        session.headers = {"User-Agent": "test"}
+        session.cookies = {}
+        session.get.return_value = mock_http_response(
+            404, b"not found", {}, "https://example.com/missing"
+        )
+        page = WebPageRequests("https://example.com/missing", session=session)
+        page.open()
+        assert page.response is not None
+        page.close()
+
+    def test_webpage_exists_ignores_auto_raise_for_status_and_translator(
+        self, mocker, mock_http_response
+    ):
+        class CustomError(Exception):
+            pass
+
+        class RecordingPage(WebPageRequests):
+            def __init__(self, *args, **kwargs):
+                self.open_calls = 0
+                self.response_calls = 0
+                super().__init__(*args, **kwargs)
+
+            def open(self):
+                self.open_calls += 1
+                return super().open()
+
+            def open_response(self):
+                self.response_calls += 1
+                return super().open_response()
+
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.return_value = mock_http_response(404, b"", {}, "https://example.com/missing")
+        seen = []
+
+        def translator(exc, default):
+            seen.append((exc, default))
+            return CustomError("custom")
+
+        page = RecordingPage(
+            "https://example.com/missing",
+            session=session,
+            raise_for_status=True,
+            exception_translator=translator,
+        )
+        assert page.exists() is False
+        assert page.response is None
+        assert page._raise_for_status is True
+        assert page.open_calls == 1
+        assert page.response_calls == 1
+        assert seen == []
+
+    def test_webpage_exists_server_error_returns_false(self, mocker, mock_http_response):
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.return_value = mock_http_response(503, b"", {}, "https://example.com/err")
+        page = WebPageRequests("https://example.com/err", session=session)
+        assert page.exists() is False
+        assert page.response is None
+
+    def test_webfile_raise_for_status(self, mocker, mock_http_response):
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        wf = WebFile("https://example.com/file", session=session)
+
+        with pytest.raises(WebFileError, match="not opened"):
+            wf.raise_for_status()
+
+        for status in (200, 301):
+            response = mock_http_response(status, b"<html></html>", {}, "https://example.com/file")
+            session.get.return_value = response
+            wf.open()
+            assert wf.raise_for_status() is None
+            response.close.assert_not_called()
+            wf.close()
+
+        for status, expected in ((404, WebFileClientError), (500, WebFileServerError)):
+            response = mock_http_response(status, b"", {}, "https://example.com/err")
+            session.get.return_value = response
+            wf = WebFile(
+                "https://example.com/err",
+                session=session,
+                raise_for_status=False,
+            )
+            wf.open()
+            with pytest.raises(expected) as exc:
+                wf.raise_for_status()
+            assert type(exc.value) is expected
+            assert exc.value.status_code == status
+            assert exc.value.url == "https://example.com/err"
+            response.close.assert_not_called()
+            wf.close()
+
+    def test_webfile_auto_raise_for_status_default_and_opt_out(self, mocker, mock_http_response):
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        response = mock_http_response(404, b"not found", {}, "https://example.com/err")
+        session.get.return_value = response
+
+        with pytest.raises(WebFileClientError) as exc:
+            with WebFile("https://example.com/err", session=session):
+                pass
+        assert exc.value.status_code == 404
+        assert exc.value.url == "https://example.com/err"
+        response.close.assert_called_once()
+
+        session.get.return_value = mock_http_response(
+            404, b"not found", {}, "https://example.com/err"
+        )
+        wf = WebFile(
+            "https://example.com/err",
+            session=session,
+            raise_for_status=False,
+        )
+        assert wf._raise_for_status is False
+        assert callable(wf.raise_for_status)
+        wf.open()
+        assert wf.response is not None
+        wf.close()
+
+    def test_webfile_auto_raise_for_status_closes_owned_session(self, mocker, mock_http_response):
+        response = mock_http_response(503, b"", {}, "https://example.com/err")
+        owned_session = mocker.Mock()
+        owned_session.headers = {}
+        owned_session.cookies = {}
+        owned_session.get.return_value = response
+        wf = WebFile("https://example.com/err")
+        wf._create_session = mocker.Mock(return_value=owned_session)
+
+        with pytest.raises(WebFileServerError) as exc:
+            wf.open()
+
+        assert exc.value.status_code == 503
+        assert exc.value.url == "https://example.com/err"
+        assert wf.response is None
+        assert wf.session is None
+        owned_session.close.assert_called_once()
+        response.close.assert_called_once()
+
+    def test_webfile_exists_server_error_returns_false(self, mock_http_response):
+        wf = WebFile("https://example.com/file")
+        response = mock_http_response(503, b"", {}, "https://example.com/file")
+        wf.response = response
+        assert wf.exists() is False
+        assert wf.response is response
+
+    def test_webfile_raise_for_status_handles_missing_status_code(self, mock_http_response):
+        wf = WebFile("https://example.com/file")
+        response = mock_http_response(200, b"", {}, "https://example.com/file")
+        response.status_code = None
+        wf.response = response
+        assert wf.raise_for_status() is None
+
+    def test_webfile_exists_ignores_auto_raise_for_status_and_translator(
+        self, mocker, mock_http_response
+    ):
+        class CustomError(Exception):
+            pass
+
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.return_value = mock_http_response(
+            404, b"not found", {}, "https://example.com/missing"
+        )
+        seen = []
+
+        def translator(exc, default):
+            seen.append((exc, default))
+            return CustomError("custom")
+
+        wf = WebFile(
+            "https://example.com/missing",
+            session=session,
+            raise_for_status=True,
+            exception_translator=translator,
+        )
+
+        assert wf.exists() is False
+        assert wf.response is None
+        assert wf._raise_for_status is True
+        assert seen == []
+
+        session.get.return_value = mock_http_response(
+            503, b"unavailable", {}, "https://example.com/missing"
+        )
+        assert wf.exists() is False
+        assert wf.response is None
+        assert seen == []
+
 
 class _ChunkLengthStub:
     """Minimal response stub for ``InvalidChunkLength``."""
@@ -312,10 +895,10 @@ class TestWebFileReadErrors:
         [
             (
                 lambda: urllib3.exceptions.ReadTimeoutError(None, "/", "Read timed out."),
-                WebFileConnectionError,
+                WebFileReadTimeoutError,
             ),
-            (lambda: urllib3.exceptions.TimeoutError("timed out"), WebFileConnectionError),
-            (lambda: urllib3.exceptions.ConnectTimeoutError(), WebFileConnectionError),
+            (lambda: urllib3.exceptions.TimeoutError("timed out"), WebFileRequestTimeoutError),
+            (lambda: urllib3.exceptions.ConnectTimeoutError(), WebFileConnectTimeoutError),
             (
                 lambda: urllib3.exceptions.NewConnectionError(None, "refused"),
                 WebFileConnectionError,
@@ -329,10 +912,10 @@ class TestWebFileReadErrors:
                 lambda: urllib3.exceptions.MaxRetryError(None, "/", "retries"),
                 WebFileConnectionError,
             ),
-            (lambda: urllib3.exceptions.SSLError("bad cert"), WebFileConnectionError),
+            (lambda: urllib3.exceptions.SSLError("bad cert"), WebFileSSLError),
             (
                 lambda: urllib3.exceptions.ProxyError("proxy", OSError("down")),
-                WebFileConnectionError,
+                WebFileProxyError,
             ),
             (lambda: urllib3.exceptions.IncompleteRead(1, 2), WebFileConnectionError),
             (
@@ -383,6 +966,24 @@ class TestWebFileReadErrors:
         with pytest.raises(ValueError) as exc:
             wf.read()
         assert exc.value is failure
+
+    def test_max_retry_reason_is_classified(self, mocker, mock_http_response):
+        failure = urllib3.exceptions.MaxRetryError(
+            None,
+            "/",
+            reason=urllib3.exceptions.SSLError("bad cert"),
+        )
+        wf = self._webfile_with_read_failure(mocker, mock_http_response, failure)
+        with pytest.raises(WebFileSSLError) as exc:
+            wf.read()
+        assert exc.value.__cause__ is failure
+
+    def test_new_connection_is_not_connect_timeout(self, mocker, mock_http_response):
+        failure = urllib3.exceptions.NewConnectionError(None, "refused")
+        wf = self._webfile_with_read_failure(mocker, mock_http_response, failure)
+        with pytest.raises(WebFileConnectionError) as exc:
+            wf.read()
+        assert type(exc.value) is WebFileConnectionError
 
 
 class TestWebFileSizeHeader:
@@ -769,17 +1370,21 @@ class TestRequestsCurlTranslation:
         ("failure", "expected"),
         [
             (requests.exceptions.ConnectionError("dns"), WebPageConnectionError),
-            (requests.exceptions.Timeout("slow"), WebPageConnectionError),
-            (requests.exceptions.ConnectTimeout("slow"), WebPageConnectionError),
-            (requests.exceptions.ReadTimeout("slow"), WebPageConnectionError),
-            (requests.exceptions.TooManyRedirects("loop"), WebPageError),
-            (requests.exceptions.InvalidURL("bad"), WebPageError),
+            (requests.exceptions.Timeout("slow"), WebPageRequestTimeoutError),
+            (requests.exceptions.ConnectTimeout("slow"), WebPageConnectTimeoutError),
+            (requests.exceptions.ReadTimeout("slow"), WebPageReadTimeoutError),
+            (requests.exceptions.SSLError("bad cert"), WebPageSSLError),
+            (requests.exceptions.ProxyError("proxy"), WebPageProxyError),
+            (requests.exceptions.TooManyRedirects("loop"), WebPageRedirectError),
+            (requests.exceptions.InvalidURL("bad"), WebPageRequestError),
         ],
         ids=[
             "connection",
             "timeout",
             "connect-timeout",
             "read-timeout",
+            "ssl",
+            "proxy",
             "redirects",
             "invalid-url",
         ],
@@ -792,8 +1397,20 @@ class TestRequestsCurlTranslation:
         with pytest.raises(expected) as exc:
             with WebPageRequests("https://example.com", session=session):
                 pass
+        assert type(exc.value) is expected
         assert exc.value.__cause__ is failure
         assert exc.value.status_code is None
+
+    def test_requests_connect_timeout_is_not_connection_error(self, mocker):
+        session = mocker.Mock()
+        session.headers = {}
+        session.cookies = {}
+        session.get.side_effect = requests.exceptions.ConnectTimeout("slow")
+        with pytest.raises(WebPageConnectTimeoutError) as exc:
+            WebPageRequests("https://example.com", session=session).open()
+        assert not isinstance(exc.value, WebPageConnectionError)
+        assert isinstance(exc.value, WebPageRequestTimeoutError)
+        assert isinstance(exc.value, WebPageRequestError)
 
     def test_requests_exists_propagates_connection_error(self, mocker):
         failure = requests.exceptions.ConnectionError("dns")

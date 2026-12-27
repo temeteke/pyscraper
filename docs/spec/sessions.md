@@ -129,8 +129,12 @@ attributes absent from the latest response); see [Cookies](cookies.md).
 `ExceptionTranslator` callback semantics are defined in
 [Errors](errors.md#translator-callbacks). HTTP `WebPage` backends (requests /
 curl_cffi), `WebFile`, and `HlsFile` accept an explicit
-`exception_translator=` constructor argument (covering HTTP request/status/read
-translation and HLS resource requests; not Selenium/Playwright).
+`exception_translator=` constructor argument. It covers transport translation,
+automatic HTTP status checks on open, `WebFile` read translation, and HLS
+resource requests (not Selenium/Playwright). Explicit `raise_for_status()`
+method calls raise their response errors directly without invoking the
+translator, and `exists()` performs its Boolean status classification
+(2xx/3xx `True`, 4xx/5xx `False`) without translator mapping.
 
 `ExceptionTranslatedSession(session, exception_translator=None)` is the
 translation boundary for direct session calls, for both pyscraper-owned and

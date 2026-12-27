@@ -6,6 +6,38 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Sections are numbered by version without dates; the release date is the Git
 tag.
 
+## [Unreleased]
+
+### Added
+
+- Typed HTTP transport and response exception hierarchies for `WebPage`
+  (`WebPageRequestError`, `WebPageConnectionError`, `WebPageSSLError`,
+  `WebPageProxyError`, `WebPageRequestTimeoutError`,
+  `WebPageConnectTimeoutError`, `WebPageReadTimeoutError`,
+  `WebPageRedirectError`, `WebPageResponseError`, `WebPageClientError`,
+  `WebPageServerError`) and the matching `WebFile*` types. Existing
+  `*ConnectionError` and `*Error` catches remain compatible for SSL and proxy
+  failures. Request timeouts now derive from `*RequestTimeoutError` under
+  `*RequestError`, not from `*ConnectionError`.
+- `WebPage.raise_for_status()` / `WebFile.raise_for_status()` and constructor
+  `raise_for_status=` options. `WebPage` defaults to `False` to preserve
+  existing non-2xx success behavior; `WebFile` defaults to `True` to preserve
+  its existing automatic HTTP status check. Automatic checks close failed open
+  responses and owned sessions.
+
+### Changed
+
+- `WebPage*` exception definitions moved from `pyscraper.webpage.base` to
+  `pyscraper.webpage.errors`. Public exports from `pyscraper` and
+  `pyscraper.webpage` remain available, but direct imports from the internal
+  `pyscraper.webpage.base` module are no longer supported.
+- `WebPage.exists()` / `WebFile.exists()` are simple reachability checks
+  independent of automatic status checking and status translator mapping:
+  2xx/3xx responses return `True`, and 4xx/5xx responses return `False`.
+  Previously 5xx responses raised `WebPageError` / `WebFileServerError`; use
+  `open()` and `raise_for_status()` when status details or exceptions are
+  needed.
+
 ## [5.2.0]
 
 ### Added

@@ -9,8 +9,8 @@ import lxml.html
 from retry import retry
 
 from pyscraper._deprecation import warn_deprecated
-from pyscraper.errors import PyscraperError
 from pyscraper.utils import URLComparisonMixin
+from pyscraper.webpage.errors import WebPageNoSuchElementError as _WebPageNoSuchElementError
 from pyscraper.webpage.helpers import dump_html as _dump_html
 from pyscraper.webpage.helpers import merge_url_params as _merge_url_params
 
@@ -63,42 +63,6 @@ def _serialize_inner_html(element, encoding):
             lxml.html.tostring(child, encoding=output_encoding).decode(encoding=output_encoding)
         )
     return "".join(parts).strip()
-
-
-class WebPageError(PyscraperError):
-    """Base class for WebPage failures.
-
-    ``status_code`` defaults to None: browser interaction failures do not
-    originate from an HTTP response.
-    """
-
-
-class WebPageTimeoutError(WebPageError):
-    """A browser wait for an element or a clickable state timed out."""
-
-
-class WebPageNoSuchElementError(WebPageError):
-    """An element referenced by XPath could not be found."""
-
-
-class WebPageClickInterceptedError(WebPageError):
-    """A click was intercepted by another element (e.g. an overlay)."""
-
-
-class WebPageStaleElementReferenceError(WebPageError):
-    """A referenced element is no longer attached to the DOM."""
-
-
-class WebPageBrowserError(WebPageError):
-    """Any other browser automation failure, wrapped with its cause."""
-
-
-class WebPageConnectionError(WebPageError):
-    """A connection-level failure while fetching a page, including timeouts.
-
-    ``status_code`` is None: no HTTP response was received. The original
-    exception (for example a request timeout) is preserved as ``__cause__``.
-    """
 
 
 class WebPageElement:
@@ -177,13 +141,13 @@ class WebPageParserMixin(ABC):
 
         return [_serialize_inner_html(x, self.encoding) for x in root.xpath(xpath)]
 
-    @retry(WebPageNoSuchElementError, tries=10, delay=1, logger=logger)
+    @retry(_WebPageNoSuchElementError, tries=10, delay=1, logger=logger)
     def get_with_retry(self, xpath):
         results = self.get(xpath)
         if results:
             return results
         else:
-            raise WebPageNoSuchElementError
+            raise _WebPageNoSuchElementError
 
     def xpath(self, xpath):
         root = self.lxml_html

@@ -122,9 +122,18 @@ Cookie construction and session ownership are specified in
 
 ## HTTP backends
 
-HTTP page backends do not call `raise_for_status()`: non-2xx responses remain
-successful fetches, and callers inspect status codes where available. Fetch
-failures are translated as described in [Errors](errors.md).
+HTTP page backends (requests and curl_cffi) accept
+`raise_for_status: bool = False` (stored privately and never overriding the
+public `raise_for_status()` method); the curl subprocess backend has no
+response status and does not expose this option. By default the HTTP backends
+do not raise on non-2xx responses: callers inspect status codes or call
+`raise_for_status()`, which raises `WebPageClientError` for 4xx and
+`WebPageServerError` for 5xx (carrying `status_code` and `url`), does nothing
+for 2xx/3xx, raises `WebPageError` if the response is not open, and does not
+close the response. With `raise_for_status=True`, the check runs after a
+response is opened; a failure closes the response and any owned session before
+propagating, leaving borrowed sessions open. Fetch failures are translated as
+described in [Errors](errors.md).
 
 The curl_cffi backend converts the canonical `CookieJar` into curl_cffi's
 cookie container, preserving host-only and domain flags. curl_cffi/libcurl handles
@@ -205,12 +214,15 @@ documented in [Playwright Hub operations](../operations/playwright.md).
 The requests and curl_cffi page backends expose page-family reachability
 checks via `exists()`. They use a GET when the page is not open (and close it
 again), leave an already-open response intact, return `True` for 2xx/3xx and
-`False` for 4xx, raise `WebPageError` with `status_code` for 5xx, and let
-connection/timeout failures propagate. They are reachability checks, not
-validity checks.
+`False` for 4xx/5xx, and let transport failures (connection, timeout, SSL,
+proxy, redirect) propagate. The internal reachability fetch bypasses automatic
+status checking and status translator mapping, so `raise_for_status=True` on
+the page constructor does not change `exists()` results. Use `open()` followed
+by `raise_for_status()` or inspect `response.status_code` for status details.
+They are reachability checks, not validity checks.
 
 Selenium and Playwright page backends, and the curl subprocess backend, do not
 expose an HTTP status, so they intentionally have no `exists()`; inspect the expected
-content instead. `WebFile.exists()` / `HlsFile.exists()` keep their own
-contract (first resource only, 4xx maps to `False`); see
-[Downloads](downloads.md) and [Errors](errors.md).
+content instead. `WebFile.exists()` / `HlsFile.exists()` use the same simple
+reachability check (first resource only, 2xx/3xx `True`, 4xx/5xx `False`);
+see [Downloads](downloads.md) and [Errors](errors.md).

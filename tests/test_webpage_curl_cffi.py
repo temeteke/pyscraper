@@ -15,8 +15,17 @@ try:
     from pyscraper import (
         Cookie,
         CookieJar,
+        WebPageClientError,
         WebPageConnectionError,
+        WebPageConnectTimeoutError,
         WebPageError,
+        WebPageProxyError,
+        WebPageReadTimeoutError,
+        WebPageRedirectError,
+        WebPageRequestError,
+        WebPageRequestTimeoutError,
+        WebPageServerError,
+        WebPageSSLError,
     )
     from pyscraper.webpage.curl_cffi import WebPage as WebPageCurlCffi
 except ImportError as exc:
@@ -50,11 +59,31 @@ class FakeConnectTimeout(FakeTimeout, FakeConnectionError):
     pass
 
 
+class FakeReadTimeout(FakeTimeout):
+    pass
+
+
+class FakeSSLError(FakeConnectionError):
+    pass
+
+
+class FakeCertificateVerifyError(FakeSSLError):
+    pass
+
+
+class FakeDNSError(FakeConnectionError):
+    pass
+
+
 class FakeProxyError(FakeRequestException):
     pass
 
 
 class FakeTooManyRedirects(FakeRequestException):
+    pass
+
+
+class FakeCurlError(Exception):
     pass
 
 
@@ -133,8 +162,14 @@ class FakeCurlCffi:
             RequestException=FakeRequestException,
             ConnectionError=FakeConnectionError,
             Timeout=FakeTimeout,
+            ConnectTimeout=FakeConnectTimeout,
+            ReadTimeout=FakeReadTimeout,
+            SSLError=FakeSSLError,
+            CertificateVerifyError=FakeCertificateVerifyError,
+            DNSError=FakeDNSError,
             ProxyError=FakeProxyError,
             TooManyRedirects=FakeTooManyRedirects,
+            CurlError=FakeCurlError,
         )
         requests_module.Cookies = FakeCookies
         self.responses = []
@@ -502,12 +537,30 @@ def test_response_cookies_capture_attributes_and_deletions(fake_curl_cffi):
     ("failure_factory", "expected"),
     [
         (FakeConnectionError, WebPageConnectionError),
-        (FakeTimeout, WebPageConnectionError),
-        (FakeConnectTimeout, WebPageConnectionError),
-        (FakeProxyError, WebPageConnectionError),
-        (FakeRequestException, WebPageError),
+        (FakeTimeout, WebPageRequestTimeoutError),
+        (FakeConnectTimeout, WebPageConnectTimeoutError),
+        (FakeReadTimeout, WebPageReadTimeoutError),
+        (FakeSSLError, WebPageSSLError),
+        (FakeCertificateVerifyError, WebPageSSLError),
+        (FakeProxyError, WebPageProxyError),
+        (FakeDNSError, WebPageConnectionError),
+        (FakeTooManyRedirects, WebPageRedirectError),
+        (FakeRequestException, WebPageRequestError),
+        (FakeCurlError, WebPageRequestError),
     ],
-    ids=["connection", "timeout", "connect-timeout", "proxy", "request"],
+    ids=[
+        "connection",
+        "timeout",
+        "connect-timeout",
+        "read-timeout",
+        "ssl",
+        "certificate-verify",
+        "proxy",
+        "dns",
+        "redirects",
+        "request",
+        "curl",
+    ],
 )
 def test_exception_translation_and_owned_session_cleanup(
     fake_curl_cffi, failure_factory, expected
@@ -523,22 +576,24 @@ def test_exception_translation_and_owned_session_cleanup(
     with pytest.raises(expected) as exc:
         page.open()
 
+    assert type(exc.value) is expected
     assert exc.value.__cause__ is failure
     assert exc.value.status_code is None
     assert page.session is None
     assert fake_curl_cffi.sessions[0].closed is True
 
 
-def test_too_many_redirects_translates_to_webpage_error(fake_curl_cffi):
+def test_too_many_redirects_translates_to_redirect_error(fake_curl_cffi):
     def fail(session, url, kwargs):
         raise FakeTooManyRedirects("Exceeded 30 redirects")
 
     fake_curl_cffi.on_get = fail
     page = WebPageCurlCffi("https://example.com/")
 
-    with pytest.raises(WebPageError) as exc:
+    with pytest.raises(WebPageRedirectError) as exc:
         page.open()
 
+    assert type(exc.value) is WebPageRedirectError
     assert isinstance(exc.value.__cause__, FakeTooManyRedirects)
     assert page.session is None
 
@@ -556,15 +611,48 @@ def test_exists_reachability_contract(fake_curl_cffi, status, result):
     assert page.response is None
 
 
-def test_exists_server_error_carries_status_code(fake_curl_cffi):
+def test_exists_server_error_returns_false(fake_curl_cffi):
     fake_curl_cffi.responses = [FakeResponse(503, url="https://example.com/")]
     page = WebPageCurlCffi("https://example.com/")
 
-    with pytest.raises(WebPageError) as exc:
-        page.exists()
+    assert page.exists() is False
+    assert page.response is None
+
+
+def test_raise_for_status_manual_and_existing_contract(fake_curl_cffi):
+    fake_curl_cffi.responses = [FakeResponse(404, url="https://example.com/missing")]
+    page = WebPageCurlCffi("https://example.com/missing")
+    page.open()
+    assert page.response is not None
+    with pytest.raises(WebPageClientError) as exc:
+        page.raise_for_status()
+    assert exc.value.status_code == 404
+    assert exc.value.url == "https://example.com/missing"
+    assert page.response.closed is False
+    page.close()
+
+
+def test_auto_raise_for_status_closes_response_and_owned_session(fake_curl_cffi):
+    fake_curl_cffi.responses = [FakeResponse(503, url="https://example.com/err")]
+    page = WebPageCurlCffi("https://example.com/err", raise_for_status=True)
+
+    with pytest.raises(WebPageServerError) as exc:
+        page.open()
 
     assert exc.value.status_code == 503
+    assert exc.value.url == "https://example.com/err"
     assert page.response is None
+    assert page.session is None
+    assert fake_curl_cffi.sessions[0].closed is True
+
+
+def test_exists_ignores_auto_raise_for_status(fake_curl_cffi):
+    fake_curl_cffi.responses = [FakeResponse(404, url="https://example.com/missing")]
+    page = WebPageCurlCffi("https://example.com/missing", raise_for_status=True)
+
+    assert page.exists() is False
+    assert page.response is None
+    assert fake_curl_cffi.sessions[0].closed is True
 
 
 def test_shared_http_page_behaviour(fake_curl_cffi):

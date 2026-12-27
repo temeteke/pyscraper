@@ -10,7 +10,6 @@ from pyscraper.webfile import (
     WebFileConnectionError,
     WebFileError,
     WebFileSeekError,
-    WebFileServerError,
 )
 
 
@@ -712,12 +711,12 @@ class TestWebFile:
         wf.response = mock_http_response(status, b"", {}, "https://example.com/file")
         assert wf.exists() is expected
 
-    def test_exists_open_server_error_raises(self, mock_http_response):
+    def test_exists_open_server_error_returns_false(self, mock_http_response):
         wf = WebFile("https://example.com/file")
-        wf.response = mock_http_response(503, b"", {}, "https://example.com/file")
-        with pytest.raises(WebFileServerError) as exc:
-            wf.exists()
-        assert exc.value.status_code == 503
+        response = mock_http_response(503, b"", {}, "https://example.com/file")
+        wf.response = response
+        assert wf.exists() is False
+        assert wf.response is response
 
     def test_not_exists_close(self):
         assert WebFile("https://httpbin.org/status/404").exists() is False

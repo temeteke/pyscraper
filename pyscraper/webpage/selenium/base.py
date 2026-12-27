@@ -19,9 +19,11 @@ from pyscraper.cookies.model import (
 )
 from pyscraper.webpage.base import (
     WebPage,
+    WebPageElement,
+)
+from pyscraper.webpage.errors import (
     WebPageBrowserError,
     WebPageClickInterceptedError,
-    WebPageElement,
     WebPageError,
     WebPageNoSuchElementError,
     WebPageStaleElementReferenceError,

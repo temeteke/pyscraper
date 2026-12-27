@@ -19,8 +19,10 @@ from pyscraper.cookies.model import (
 )
 from pyscraper.webpage.base import (
     WebPage,
-    WebPageBrowserError,
     WebPageElement,
+)
+from pyscraper.webpage.errors import (
+    WebPageBrowserError,
     WebPageError,
     WebPageTimeoutError,
 )

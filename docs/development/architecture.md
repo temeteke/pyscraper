@@ -42,7 +42,8 @@ pyscraper/
     paths.py               Temporary directory and URL path helpers
     core.py                HlsFile
   webpage/
-    __init__.py            WebPage base API re-exports
+    __init__.py            WebPage public exports
+    errors.py              WebPage* exception hierarchy
     base.py                Abstract WebPage base, parser mixin, element class
     http.py                Shared HTTP page lifecycle mixin and reachability
     helpers.py             Generic URL, proxy, dump, and scroll helpers
@@ -311,16 +312,26 @@ automatic transient/permanent classification or retries.
 with every published advisory fixed, 1.26 is EOL, and the tests cover the
 2.x-only `NameResolutionError`; the `<3` cap matches requests' own constraint.
 
-`open_response()` maps request-side failures (connection or timeout →
-`WebFileConnectionError`, other `RequestException` → `WebFileError`). `read()`
-narrows its `urllib3` mapping by category:
+`open_response()` maps request-side failures into the `WebFileRequestError`
+hierarchy: `ConnectTimeout` → `WebFileConnectTimeoutError`, `SSLError` →
+`WebFileSSLError`, `ProxyError` → `WebFileProxyError`, `ReadTimeout` →
+`WebFileReadTimeoutError`, generic `Timeout` → `WebFileRequestTimeoutError`,
+`TooManyRedirects` → `WebFileRedirectError`, other `ConnectionError` →
+`WebFileConnectionError`, and other `RequestException` →
+`WebFileRequestError`. `read()` maps `urllib3` failures by type, checking
+specific types before their bases:
 
-- `NewConnectionError` (which covers `NameResolutionError`), the `TimeoutError`
-  family (including `ConnectTimeoutError` / `ReadTimeoutError`),
-  `ProtocolError`, `MaxRetryError`, `SSLError`, `ProxyError`,
-  `IncompleteRead`, and `InvalidChunkLength` become `WebFileConnectionError`.
-- Everything else (`ResponseNotChunked`, `DecodeError`, other `HTTPError` such
-  as `PoolError` or `LocationValueError`) becomes the base `WebFileError`.
+- `SSLError` / `ProxyError` → `WebFileSSLError` / `WebFileProxyError`.
+- `NameResolutionError` / `NewConnectionError` → `WebFileConnectionError`
+  (before `ConnectTimeoutError`, which they subclass).
+- `ConnectTimeoutError` → `WebFileConnectTimeoutError`; `ReadTimeoutError` →
+  `WebFileReadTimeoutError`; `TimeoutError` → `WebFileRequestTimeoutError`.
+- `MaxRetryError` classifies its `reason` when possible, otherwise
+  `WebFileConnectionError`.
+- `ProtocolError`, `IncompleteRead`, and `InvalidChunkLength` become
+  `WebFileConnectionError`.
+- Everything else (`ResponseNotChunked`, `DecodeError`, other `HTTPError`
+  such as `PoolError`) becomes the base `WebFileError`.
 
 `ResponseNotChunked` is matched before `ProtocolError` because it subclasses
 it. `ResponseNotChunked` is response-format misuse (also a `ValueError`), so it
@@ -328,10 +339,13 @@ is deliberately not a connection failure. Exceptions outside the
 `urllib3.exceptions.HTTPError` hierarchy propagate unchanged. The original
 timeout exception remains available as `__cause__`.
 
-For `WebFile` status handling, standard `requests.HTTPError` calls
-`WebFile.close()` as before. A custom Response status exception is handled at
-`open_response()` with response-only cleanup; the normal `open()` wrapper then
-runs the existing open-failure cleanup for an owned session.
+`WebFile` status handling keeps `response.raise_for_status()` as the automatic
+check (controlled by `raise_for_status=True` by default). Standard
+`requests.HTTPError` calls `WebFile.close()` as before. A custom Response
+status exception is handled at `open_response()` with response-only cleanup;
+the normal `open()` wrapper then runs the existing open-failure cleanup for an
+owned session. `WebFile.raise_for_status()` is a direct status-code check that
+does not invoke the translator.
 
 ### Version from Git tags
 

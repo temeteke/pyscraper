@@ -1,5 +1,6 @@
 import mimetypes
 import shutil
+from contextvars import ContextVar
 from functools import partial
 from pathlib import Path
 
@@ -15,14 +16,98 @@ from .base import FileIOBase, MyTqdm, WebFileMixin
 from .errors import (
     WebFileClientError,
     WebFileConnectionError,
+    WebFileConnectTimeoutError,
     WebFileError,
+    WebFileProxyError,
+    WebFileReadTimeoutError,
+    WebFileRedirectError,
+    WebFileRequestError,
+    WebFileRequestTimeoutError,
     WebFileSeekError,
     WebFileServerError,
+    WebFileSSLError,
 )
 from .naming import _file_name_from_content_disposition
 from .range import _is_encoded_response, _parse_content_range
 
 _READ_CHUNK_SIZE = 8192
+_SUPPRESS_AUTO_RAISE_FOR_STATUS = ContextVar(
+    "pyscraper_webfile_suppress_auto_raise_for_status", default=False
+)
+
+
+def _response_url(response):
+    url = getattr(response, "url", None)
+    return url if isinstance(url, str) else None
+
+
+def _response_status_error(response):
+    status_code = getattr(response, "status_code", None)
+    url = _response_url(response)
+    if status_code is not None and 400 <= status_code < 500:
+        return WebFileClientError(f"HTTP {status_code}", status_code=status_code, url=url)
+    if status_code is not None and 500 <= status_code < 600:
+        return WebFileServerError(f"HTTP {status_code}", status_code=status_code, url=url)
+    return None
+
+
+def _translate_request_exception(exc):
+    exceptions = requests.exceptions
+    if isinstance(exc, exceptions.ConnectTimeout):
+        return WebFileConnectTimeoutError(exc)
+    if isinstance(exc, exceptions.SSLError):
+        return WebFileSSLError(exc)
+    if isinstance(exc, exceptions.ProxyError):
+        return WebFileProxyError(exc)
+    if isinstance(exc, exceptions.ReadTimeout):
+        return WebFileReadTimeoutError(exc)
+    if isinstance(exc, exceptions.Timeout):
+        return WebFileRequestTimeoutError(exc)
+    if isinstance(exc, exceptions.TooManyRedirects):
+        return WebFileRedirectError(exc)
+    if isinstance(exc, exceptions.ConnectionError):
+        return WebFileConnectionError(exc)
+    if isinstance(exc, exceptions.RequestException):
+        return WebFileRequestError(exc)
+    return None
+
+
+def _translate_urllib3_exception(exc):
+    exceptions = urllib3.exceptions
+    if isinstance(exc, exceptions.ResponseNotChunked):
+        return WebFileError(exc)
+    if isinstance(exc, exceptions.SSLError):
+        return WebFileSSLError(exc)
+    if isinstance(exc, exceptions.ProxyError):
+        return WebFileProxyError(exc)
+    # NameResolutionError and NewConnectionError subclass ConnectTimeoutError.
+    if isinstance(exc, exceptions.NameResolutionError):
+        return WebFileConnectionError(exc)
+    if isinstance(exc, exceptions.NewConnectionError):
+        return WebFileConnectionError(exc)
+    if isinstance(exc, exceptions.ConnectTimeoutError):
+        return WebFileConnectTimeoutError(exc)
+    if isinstance(exc, exceptions.ReadTimeoutError):
+        return WebFileReadTimeoutError(exc)
+    if isinstance(exc, exceptions.TimeoutError):
+        return WebFileRequestTimeoutError(exc)
+    if isinstance(exc, exceptions.MaxRetryError):
+        reason = getattr(exc, "reason", None)
+        if isinstance(reason, Exception):
+            translated = _translate_urllib3_exception(reason)
+            if isinstance(translated, WebFileRequestError):
+                return translated
+        return WebFileConnectionError(exc)
+    if isinstance(
+        exc,
+        (
+            exceptions.ProtocolError,
+            exceptions.IncompleteRead,
+            exceptions.InvalidChunkLength,
+        ),
+    ):
+        return WebFileConnectionError(exc)
+    return WebFileError(exc)
 
 
 class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
@@ -38,6 +123,7 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         file_stem: str = None,
         file_suffix: str = None,
         exception_translator: ExceptionTranslator | None = None,
+        raise_for_status: bool = True,
     ):
         self.response = None
 
@@ -57,6 +143,7 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         self.file_stem = file_stem
         self.file_suffix = file_suffix
         self.exception_translator = exception_translator
+        self._raise_for_status = raise_for_status
 
     def __enter__(self):
         return self.open()
@@ -193,6 +280,17 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
             raise
         raise translated from exc
 
+    def raise_for_status(self):
+        """Raise a response-status exception for 4xx/5xx responses.
+
+        Does nothing for 2xx/3xx responses and leaves the response open.
+        """
+        if self.response is None:
+            raise WebFileError("Response is not opened.")
+        error = _response_status_error(self.response)
+        if error is not None:
+            raise error
+
     def _open_request_kwargs(self):
         kwargs = {"stream": True, "timeout": self.timeout}
         if self._seek_range is not None:
@@ -208,13 +306,7 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
         try:
             self.response = self.session.get(self.request_url, **self._open_request_kwargs())
         except Exception as e:
-            if isinstance(e, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)):
-                translated = WebFileConnectionError(e)
-            elif isinstance(e, requests.exceptions.RequestException):
-                translated = WebFileError(e)
-            else:
-                translated = None
-            self._raise_translated(e, translated)
+            self._raise_translated(e, _translate_request_exception(e))
 
         try:
             self.logger.debug("Response Headers: " + str(self.response.headers))
@@ -223,17 +315,18 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
             self._close_response_after_open_failure()
             raise
 
-        try:
-            self.response.raise_for_status()
-        except requests.exceptions.HTTPError as e:
-            self.close()
-            self._raise_translated(e, self._status_error_default(e))
-        except Exception as e:
-            self._close_response_after_open_failure()
-            self._raise_translated(e, None)
-        except BaseException:
-            self._close_response_after_open_failure()
-            raise
+        if self._raise_for_status and not _SUPPRESS_AUTO_RAISE_FOR_STATUS.get():
+            try:
+                self.response.raise_for_status()
+            except requests.exceptions.HTTPError as e:
+                self.close()
+                self._raise_translated(e, self._status_error_default(e))
+            except Exception as e:
+                self._close_response_after_open_failure()
+                self._raise_translated(e, None)
+            except BaseException:
+                self._close_response_after_open_failure()
+                raise
 
         try:
             self.response.raw.decode_content = True
@@ -251,11 +344,13 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
     def _status_error_default(exc):
         if not isinstance(exc, requests.exceptions.HTTPError):
             return None
-        status_code = exc.response.status_code if exc.response is not None else None
+        response = exc.response
+        status_code = response.status_code if response is not None else None
+        url = _response_url(response) if response is not None else None
         if status_code is not None and 400 <= status_code < 500:
-            return WebFileClientError(exc, status_code=status_code)
+            return WebFileClientError(exc, status_code=status_code, url=url)
         if status_code is not None and 500 <= status_code < 600:
-            return WebFileServerError(exc, status_code=status_code)
+            return WebFileServerError(exc, status_code=status_code, url=url)
         return WebFileError(exc, status_code=status_code)
 
     def close_response(self):
@@ -287,9 +382,10 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
     def read(self, size=None):
         """Read and return contents.
 
-        urllib3 residue is translated by category: connection setup, timeout,
-        and mid-stream protocol failures become ``WebFileConnectionError``,
-        and other urllib3 errors (response decoding, response-format misuse,
+        ``urllib3`` failures are translated by category: TLS, proxy, timeout,
+        connection, and mid-stream protocol failures become the corresponding
+        ``WebFileRequestError`` / ``WebFileConnectionError`` subclasses, and
+        other ``urllib3`` errors (response decoding, response-format misuse,
         pool state) become the base ``WebFileError``. Exceptions outside the
         ``urllib3.exceptions.HTTPError`` hierarchy propagate unchanged.
         """
@@ -298,26 +394,8 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
 
         try:
             chunk = self.response.raw.read(size)
-        except urllib3.exceptions.ResponseNotChunked as e:
-            # Subclasses ProtocolError, but signals response-format misuse
-            # (and is a ValueError), not a broken connection.
-            self._raise_translated(e, WebFileError(e))
-        except (
-            # Also covers NameResolutionError; NewConnectionError is a
-            # TimeoutError via ConnectTimeoutError.
-            urllib3.exceptions.NewConnectionError,
-            urllib3.exceptions.TimeoutError,
-            urllib3.exceptions.ProtocolError,
-            urllib3.exceptions.MaxRetryError,
-            urllib3.exceptions.SSLError,
-            urllib3.exceptions.ProxyError,
-            urllib3.exceptions.IncompleteRead,
-            urllib3.exceptions.InvalidChunkLength,
-        ) as e:
-            self._raise_translated(e, WebFileConnectionError(e))
         except urllib3.exceptions.HTTPError as e:
-            # DecodeError, PoolError, LocationValueError, generic HTTPError...
-            self._raise_translated(e, WebFileError(e))
+            self._raise_translated(e, _translate_urllib3_exception(e))
         if chunk:
             self.position += len(chunk)
         return chunk
@@ -556,23 +634,21 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
     def exists(self):
         """Check reachability with a GET request.
 
-        Returns False for 4xx client errors; other failures propagate,
-        including 5xx server errors carrying ``status_code``. This is a
-        reachability check only, not a validity check.
+        Returns True for 2xx/3xx and False for 4xx/5xx responses; transport
+        failures propagate. An already-open response is inspected without
+        refetching and is left open. Automatic status checking and status
+        translator mapping are bypassed for this check. This is a reachability
+        check only, not a validity check.
         """
         if self.response is None:
+            token = _SUPPRESS_AUTO_RAISE_FOR_STATUS.set(True)
             try:
                 with self as wf:
                     return self._exists_response_status(wf.response)
-            except WebFileClientError:
-                return False
+            finally:
+                _SUPPRESS_AUTO_RAISE_FOR_STATUS.reset(token)
         return self._exists_response_status(self.response)
 
     @staticmethod
     def _exists_response_status(response):
-        status_code = response.status_code
-        if status_code < 400:
-            return True
-        if status_code < 500:
-            return False
-        raise WebFileServerError(f"HTTP {status_code}", status_code=status_code)
+        return response.status_code < 400

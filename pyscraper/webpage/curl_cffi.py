@@ -7,9 +7,15 @@ from pyscraper.session.lifecycle import HTTPSessionLifecycleMixin
 from pyscraper.webpage.base import (
     WebPage as BaseWebPage,
 )
-from pyscraper.webpage.base import (
+from pyscraper.webpage.errors import (
     WebPageConnectionError,
-    WebPageError,
+    WebPageConnectTimeoutError,
+    WebPageProxyError,
+    WebPageReadTimeoutError,
+    WebPageRedirectError,
+    WebPageRequestError,
+    WebPageRequestTimeoutError,
+    WebPageSSLError,
 )
 from pyscraper.webpage.http import WebPageHTTPMixin
 
@@ -42,6 +48,7 @@ class WebPage(WebPageHTTPMixin, HTTPSessionLifecycleMixin, BaseWebPage):
         timeout=10,
         impersonate=None,
         exception_translator: ExceptionTranslator | None = None,
+        raise_for_status: bool = False,
     ):
         if session is not None and impersonate is not None:
             raise ValueError("session and impersonate cannot be used together")
@@ -57,6 +64,7 @@ class WebPage(WebPageHTTPMixin, HTTPSessionLifecycleMixin, BaseWebPage):
             session=session,
             timeout=timeout,
             exception_translator=exception_translator,
+            raise_for_status=raise_for_status,
         )
 
     @property
@@ -91,16 +99,30 @@ class WebPage(WebPageHTTPMixin, HTTPSessionLifecycleMixin, BaseWebPage):
 
     def _translate_request_exception(self, exc):
         exceptions = curl_cffi.requests.exceptions
-        if isinstance(exc, (exceptions.ConnectionError, exceptions.Timeout)):
+
+        def matches(*names):
+            for name in names:
+                exception_class = getattr(exceptions, name, None)
+                if exception_class is not None and isinstance(exc, exception_class):
+                    return True
+            return False
+
+        if matches("ConnectTimeout"):
+            return WebPageConnectTimeoutError(exc)
+        if matches("SSLError", "CertificateVerifyError"):
+            return WebPageSSLError(exc)
+        if matches("ProxyError"):
+            return WebPageProxyError(exc)
+        if matches("ReadTimeout"):
+            return WebPageReadTimeoutError(exc)
+        if matches("Timeout"):
+            return WebPageRequestTimeoutError(exc)
+        if matches("TooManyRedirects"):
+            return WebPageRedirectError(exc)
+        if matches("ConnectionError", "DNSError"):
             return WebPageConnectionError(exc)
-        proxy_error = getattr(exceptions, "ProxyError", None)
-        if proxy_error is not None and isinstance(exc, proxy_error):
-            return WebPageConnectionError(exc)
-        curl_error = getattr(exceptions, "CurlError", None)
-        if curl_error is not None and isinstance(exc, curl_error):
-            return WebPageError(exc)
-        if isinstance(exc, exceptions.RequestException):
-            return WebPageError(exc)
+        if matches("CurlError", "RequestException"):
+            return WebPageRequestError(exc)
         return None
 
     def _after_response(self, response):
