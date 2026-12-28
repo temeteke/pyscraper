@@ -46,5 +46,4 @@ class WebPage(WebPageHTTPMixin, RequestsMixin, BaseWebPage):
         mark_cookie_attributes(response, self.session.cookies)
 
 
-WebPageRequests = WebPage
-__all__ = ["WebPage", "WebPageRequests"]
+__all__ = ["WebPage"]

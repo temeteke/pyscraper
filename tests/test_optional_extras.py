@@ -39,8 +39,10 @@ def test_core_and_http_work_without_optional_extras():
         + """
 sys.meta_path.insert(0, _Block(["selenium", "playwright", "curl_cffi", "m3u8", "ffmpy"]))
 import pyscraper
-from pyscraper import Cookie, CookieJar, WebFile, WebPageRequests
-from pyscraper.webpage.requests import WebPage
+from pyscraper import Cookie, CookieJar, WebFile, WebPage
+from pyscraper.webpage.requests import WebPage as RequestsWebPage
+
+assert WebPage is RequestsWebPage
 
 assert "selenium" not in sys.modules
 assert "playwright" not in sys.modules
@@ -49,18 +51,11 @@ assert "pyscraper.webpage.playwright" not in sys.modules
 assert "curl_cffi" not in sys.modules
 assert "m3u8" not in sys.modules
 assert "ffmpy" not in sys.modules
-assert "WebPageSeleniumChrome" not in pyscraper.__all__
-assert "WebPagePlaywrightChromium" not in pyscraper.__all__
-assert "WebPageCurlCffi" not in pyscraper.__all__
 assert "HlsFile" not in pyscraper.__all__
 assert "HlsFileError" not in pyscraper.__all__
 
 namespace = {}
 exec("from pyscraper import *", namespace)
-assert namespace["WebPageRequests"] is WebPageRequests
-assert "WebPageSeleniumChrome" not in namespace
-assert "WebPagePlaywrightChromium" not in namespace
-assert "WebPageCurlCffi" not in namespace
 assert "HlsFile" not in namespace
 assert "HlsFileError" not in namespace
 
@@ -71,9 +66,6 @@ assert Cookie("a", "1", domain="example.com")
 assert len(CookieJar()) == 0
 
 for name, extra in (
-    ("WebPageSeleniumChrome", "selenium"),
-    ("WebPagePlaywrightChromium", "playwright"),
-    ("WebPageCurlCffi", "curl-cffi"),
     ("HlsFile", "hls"),
     ("HlsFileError", "hls"),
 ):
@@ -213,7 +205,6 @@ sys.meta_path.insert(0, _Block(["selenium"]))
 import pyscraper
 
 for accessor in (
-    lambda: pyscraper.WebPageSeleniumChrome,
     lambda: __import__("pyscraper.webpage.selenium"),
     lambda: __import__("pyscraper.webpage.selenium.firefox"),
 ):
@@ -235,8 +226,6 @@ sys.meta_path.insert(0, _Block(["playwright"]))
 import pyscraper
 
 for accessor in (
-    lambda: pyscraper.WebPagePlaywrightChromium,
-    lambda: pyscraper.CaptureSession,
     lambda: __import__("pyscraper.webpage.playwright"),
     lambda: __import__("pyscraper.webpage.playwright.chromium"),
 ):
@@ -260,7 +249,6 @@ import pyscraper
 from pyscraper import create_curl_cffi_session
 
 for accessor in (
-    lambda: pyscraper.WebPageCurlCffi,
     lambda: __import__("pyscraper.webpage.curl_cffi"),
     lambda: create_curl_cffi_session(),
 ):
@@ -281,10 +269,11 @@ def test_curl_cffi_backend_imports_when_extra_installed():
     _run(
         """
 import pyscraper
-from pyscraper import WebPageCurlCffi
+from pyscraper.webpage.curl_cffi import WebPage
 
-assert pyscraper.WebPageCurlCffi is WebPageCurlCffi
-assert "WebPageCurlCffi" in pyscraper.__all__
+assert WebPage.__name__ == "WebPage"
+assert "WebPageCurlCffi" not in pyscraper.__all__
+assert not hasattr(pyscraper, "WebPageCurlCffi")
 """
     )
 
@@ -296,10 +285,12 @@ def test_selenium_backend_imports_when_extra_installed():
     _run(
         """
 import pyscraper
-from pyscraper import WebPageSeleniumChrome, WebPageSeleniumFirefox
+from pyscraper.webpage.selenium.chrome import WebPage as ChromeWebPage
+from pyscraper.webpage.selenium.firefox import WebPage as FirefoxWebPage
 
-assert pyscraper.WebPageSeleniumChrome is WebPageSeleniumChrome
-assert pyscraper.WebPageSeleniumFirefox is WebPageSeleniumFirefox
+assert ChromeWebPage.__name__ == FirefoxWebPage.__name__ == "WebPage"
+assert not hasattr(pyscraper, "WebPageSeleniumChrome")
+assert not hasattr(pyscraper, "WebPageSeleniumFirefox")
 """
     )
 
@@ -311,23 +302,17 @@ def test_playwright_backend_imports_when_extra_installed():
     _run(
         """
 import pyscraper
-from pyscraper import (
-    WebPagePlaywrightChromium,
-    WebPagePlaywrightFirefox,
-    WebPagePlaywrightWebKit,
-)
 from pyscraper.webpage.playwright.base import CaptureSession, RequestEntry
+from pyscraper.webpage.playwright.chromium import WebPage as ChromiumWebPage
+from pyscraper.webpage.playwright.firefox import WebPage as FirefoxWebPage
+from pyscraper.webpage.playwright.webkit import WebPage as WebKitWebPage
 
-assert pyscraper.WebPagePlaywrightChromium is WebPagePlaywrightChromium
-assert pyscraper.WebPagePlaywrightFirefox is WebPagePlaywrightFirefox
-assert pyscraper.WebPagePlaywrightWebKit is WebPagePlaywrightWebKit
+assert ChromiumWebPage.__name__ == FirefoxWebPage.__name__ == WebKitWebPage.__name__ == "WebPage"
 assert CaptureSession.__module__ == "pyscraper.webpage.playwright.base"
 assert RequestEntry.__module__ == "pyscraper.webpage.playwright.base"
-import warnings
-with warnings.catch_warnings(record=True) as caught:
-    warnings.simplefilter("always")
-    assert pyscraper.CaptureSession is CaptureSession
-assert any("CaptureSession is deprecated" in str(item.message) for item in caught)
+assert not hasattr(pyscraper, "CaptureSession")
+assert not hasattr(pyscraper, "RequestEntry")
+assert not hasattr(pyscraper, "WebPagePlaywrightChromium")
 """
     )
 
@@ -339,14 +324,11 @@ assert any("CaptureSession is deprecated" in str(item.message) for item in caugh
 def test_both_backends_import_when_both_extras_installed():
     _run(
         """
-from pyscraper import WebPagePlaywrightChromium, WebPageSeleniumChrome
 from pyscraper.webpage.playwright.chromium import WebPage as PlaywrightWebPage
 from pyscraper.webpage.selenium.chrome import WebPage as SeleniumWebPage
 
-assert WebPagePlaywrightChromium.__name__ == "WebPage"
-assert WebPageSeleniumChrome.__name__ == "WebPage"
-assert WebPagePlaywrightChromium is PlaywrightWebPage
-assert WebPageSeleniumChrome is SeleniumWebPage
+assert PlaywrightWebPage.__name__ == "WebPage"
+assert SeleniumWebPage.__name__ == "WebPage"
 """
     )
 

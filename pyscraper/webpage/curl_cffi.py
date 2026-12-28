@@ -127,5 +127,4 @@ class WebPage(WebPageHTTPMixin, HTTPSessionLifecycleMixin, BaseWebPage):
         self._refresh_cookie_jar()
 
 
-WebPageCurlCffi = WebPage
-__all__ = ["WebPage", "WebPageCurlCffi"]
+__all__ = ["WebPage"]

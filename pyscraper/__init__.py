@@ -1,5 +1,4 @@
 import importlib
-import warnings
 from importlib.metadata import PackageNotFoundError, version
 from importlib.util import find_spec
 
@@ -78,52 +77,15 @@ from .webpage import WebPageServerError as WebPageServerError
 from .webpage import WebPageSSLError as WebPageSSLError
 from .webpage import WebPageStaleElementReferenceError as WebPageStaleElementReferenceError
 from .webpage import WebPageTimeoutError as WebPageTimeoutError
-from .webpage.curl import WebPageCurl as WebPageCurl
-from .webpage.requests import WebPageRequests as WebPageRequests
-
-_DEPRECATED_EXPORTS = {
-    "PyscraperRequestsSession": (
-        ".session.requests",
-        "Session",
-        "PyscraperRequestsSession is deprecated; use pyscraper.session.requests.Session instead",
-    ),
-    "PyscraperCurlCffiSession": (
-        ".session.curl_cffi",
-        "Session",
-        "PyscraperCurlCffiSession is deprecated; use pyscraper.session.curl_cffi.Session instead",
-    ),
-    "CaptureSession": (
-        ".webpage.playwright.base",
-        "CaptureSession",
-        "CaptureSession is deprecated; use pyscraper.webpage.playwright.base.CaptureSession instead",
-    ),
-    "RequestEntry": (
-        ".webpage.playwright.base",
-        "RequestEntry",
-        "RequestEntry is deprecated; use pyscraper.webpage.playwright.base.RequestEntry instead",
-    ),
-}
+from .webpage.requests import WebPage as WebPage
 
 _LAZY_EXPORTS = {
     "HlsFile": (".hlsfile", "HlsFile"),
     "HlsFileError": (".hlsfile", "HlsFileError"),
-    "WebPageCurlCffi": (".webpage.curl_cffi", "WebPage"),
-    "WebPagePlaywrightChromium": (".webpage.playwright.chromium", "WebPage"),
-    "WebPagePlaywrightFirefox": (".webpage.playwright.firefox", "WebPage"),
-    "WebPagePlaywrightWebKit": (".webpage.playwright.webkit", "WebPage"),
-    "WebPageSeleniumChrome": (".webpage.selenium.chrome", "WebPage"),
-    "WebPageSeleniumFirefox": (".webpage.selenium.firefox", "WebPage"),
 }
 
 
 def __getattr__(name):
-    deprecated = _DEPRECATED_EXPORTS.get(name)
-    if deprecated is not None:
-        module_name, attr_name, message = deprecated
-        module = importlib.import_module(module_name, __name__)
-        value = getattr(module, attr_name)
-        warnings.warn(message, DeprecationWarning, stacklevel=2)
-        return value
     target = _LAZY_EXPORTS.get(name)
     if target is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
@@ -154,13 +116,11 @@ _CORE_EXPORTS = [
     "transform_session_cookie_jar",
     "mark_cookie_attributes",
     "parse_response_cookies",
-    "PyscraperRequestsSession",
     "adopt_cookie_policy",
     "sync_response_cookies",
     "create_requests_session",
     "create_curl_cffi_session",
-    "WebPageRequests",
-    "WebPageCurl",
+    "WebPage",
     "WebPageError",
     "WebPageRequestError",
     "WebPageConnectionError",
@@ -197,22 +157,7 @@ _CORE_EXPORTS = [
     "__version__",
 ]
 
-_OPTIONAL_EXPORTS = (
-    ("selenium", ("selenium",), ("WebPageSeleniumFirefox", "WebPageSeleniumChrome")),
-    (
-        "playwright",
-        ("playwright",),
-        (
-            "CaptureSession",
-            "RequestEntry",
-            "WebPagePlaywrightChromium",
-            "WebPagePlaywrightFirefox",
-            "WebPagePlaywrightWebKit",
-        ),
-    ),
-    ("curl-cffi", ("curl_cffi",), ("WebPageCurlCffi",)),
-    ("hls", ("m3u8", "ffmpy"), ("HlsFile", "HlsFileError")),
-)
+_OPTIONAL_EXPORTS = (("hls", ("m3u8", "ffmpy"), ("HlsFile", "HlsFileError")),)
 
 
 def _optional_available(module_name):

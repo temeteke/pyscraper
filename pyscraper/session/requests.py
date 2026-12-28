@@ -1,5 +1,3 @@
-import warnings
-
 import requests
 
 from pyscraper.cookies.http_headers import sync_response_cookies
@@ -57,15 +55,3 @@ class RequestsMixin(HTTPSessionLifecycleMixin):
 
 
 __all__ = ["Session", "RequestsMixin"]
-
-
-def __getattr__(name):
-    if name == "PyscraperRequestsSession":
-        warnings.warn(
-            "PyscraperRequestsSession is deprecated; "
-            "use pyscraper.session.requests.Session instead",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return Session
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

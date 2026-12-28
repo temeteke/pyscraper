@@ -187,7 +187,7 @@ class FakeCurlCffi:
                 )
                 state.sessions.append(self)
 
-        requests_module.Session = Session
+        requests_module.Session = FakeSession
         self.requests = requests_module
 
         module = SimpleNamespace(requests=requests_module)
@@ -235,16 +235,13 @@ from pyscraper.webpage.requests import WebPage as WebPageRequests
 assert "curl_cffi" not in sys.modules
 assert "WebPageCurlCffi" not in pyscraper.__all__
 assert WebPageRequests("https://example.com/").url == "https://example.com/"
-for accessor in (
-    lambda: pyscraper.WebPageCurlCffi,
-    lambda: __import__("pyscraper.webpage.curl_cffi"),
-):
-    try:
-        accessor()
-    except ImportError as exc:
-        assert "pyscraper[curl-cffi]" in str(exc)
-    else:
-        raise AssertionError("WebPageCurlCffi should require the optional extra")
+assert not hasattr(pyscraper, "WebPageCurlCffi")
+try:
+    __import__("pyscraper.webpage.curl_cffi")
+except ImportError as exc:
+    assert "pyscraper[curl-cffi]" in str(exc)
+else:
+    raise AssertionError("curl_cffi backend should require the optional extra")
 """
     proc = subprocess.run(
         [sys.executable, "-c", code],
@@ -263,8 +260,8 @@ def test_public_export():
     assert WebPage.__name__ == "WebPage"
     assert WebPage.__module__ == "pyscraper.webpage.curl_cffi"
     assert issubclass(WebPage, BaseWebPage)
-    assert pyscraper.WebPageCurlCffi is WebPage
-    assert "WebPageCurlCffi" in pyscraper.__all__
+    assert not hasattr(pyscraper, "WebPageCurlCffi")
+    assert "WebPageCurlCffi" not in pyscraper.__all__
 
 
 def test_session_and_impersonate_are_mutually_exclusive():

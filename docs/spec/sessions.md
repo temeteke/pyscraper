@@ -5,8 +5,7 @@ points shared by the HTTP page backends and file handlers.
 
 Implementation: the [`pyscraper/session/`](../../pyscraper/session) package.
 See [Architecture](../development/architecture.md#module-responsibilities) for
-the module inventory. The legacy `pyscraper.requests`, `pyscraper.sessions`, and
-`pyscraper.http_session` module paths are deprecated compatibility shims.
+the module inventory.
 
 ## Shared session lifecycle
 
@@ -31,8 +30,9 @@ Implementation details live in
 extension point for custom requests-backed page/file consumers. It subclasses
 `HTTPSessionLifecycleMixin` to create owned `pyscraper.session.requests.Session`
 objects and provides the shared lifecycle, request-header/User-Agent handling,
-and canonical cookie state. `WebPageRequests`, `WebFile`, and `HlsFile` use this
-mixin; callers extending those families can subclass it without reimplementing
+and canonical cookie state. `pyscraper.webpage.requests.WebPage`,
+`WebFile`, and `HlsFile` use this mixin; callers extending those families can
+subclass it without reimplementing
 session lifecycle management.
 
 ## Borrowed sessions
@@ -90,12 +90,10 @@ directly and apply the requested setup.
 
 Direct construction of `pyscraper.session.requests.Session` and
 `pyscraper.session.curl_cffi.Session` is the standard Python API when no setup
-options are needed. The old `PyscraperRequestsSession` and
-`PyscraperCurlCffiSession` names remain deprecated aliases that return the
-same canonical classes. Accessing them from canonical namespaces emits
-`DeprecationWarning`; importing a legacy shim module emits the module warning,
-and legacy class attributes on those shims add no second warning. These
-deprecated names and shims will be removed in a future major release.
+options are needed. Page and file cookie state uses the same known-session
+adapters: unsupported session objects and unsupported cookie containers raise
+`UnsupportedCookieSessionError`. This is narrower than the explicit
+`apply_cookie_jar()` helper, which can also write to a plain writable mapping.
 
 `CookieStore` remains the separate explicit hook for custom wrappers that only
 need response-cookie attribute synchronization via

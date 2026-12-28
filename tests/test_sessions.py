@@ -555,99 +555,6 @@ def test_create_requests_session_defaults_to_public_session_class():
     assert isinstance(session, Session)
 
 
-def test_legacy_session_modules_warn_and_reexport_public_objects():
-    import importlib
-    import sys
-
-    from pyscraper.session.requests import Session
-
-    pairs = [
-        (
-            "pyscraper.requests",
-            "pyscraper.session.requests",
-            (("PyscraperRequestsSession", "Session"), ("RequestsMixin", "RequestsMixin")),
-        ),
-        (
-            "pyscraper.sessions",
-            "pyscraper.session",
-            (
-                ("adopt_cookie_policy", "adopt_cookie_policy"),
-                ("create_curl_cffi_session", "create_curl_cffi_session"),
-                ("create_requests_session", "create_requests_session"),
-                ("read_session_cookie_jar", "read_session_cookie_jar"),
-                ("transform_session_cookie_jar", "transform_session_cookie_jar"),
-            ),
-        ),
-    ]
-    for old_name, new_name, attributes in pairs:
-        sys.modules.pop(old_name, None)
-        try:
-            with pytest.warns(DeprecationWarning, match="deprecated"):
-                old_module = importlib.import_module(old_name)
-        finally:
-            sys.modules.pop(old_name, None)
-        new_module = importlib.import_module(new_name)
-        for old_attribute, new_attribute in attributes:
-            assert getattr(old_module, old_attribute) is getattr(new_module, new_attribute)
-        if old_name == "pyscraper.sessions":
-            from pyscraper.session.cookies import SessionCookieMixin
-
-            assert old_module.SessionCookieMixin is SessionCookieMixin
-        assert old_module.PyscraperRequestsSession is Session
-
-
-def test_new_session_imports_do_not_emit_deprecation_warnings():
-    import subprocess
-    import sys
-
-    code = """
-import warnings
-
-with warnings.catch_warnings(record=True) as caught:
-    warnings.simplefilter("always")
-    import pyscraper
-    from pyscraper import create_requests_session
-    from pyscraper.session.cookies import SessionCookieMixin
-    from pyscraper.session.requests import Session
-messages = [
-    str(item.message)
-    for item in caught
-    if "pyscraper.requests" in str(item.message)
-    or "pyscraper.sessions" in str(item.message)
-]
-assert not messages, messages
-"""
-    subprocess.run([sys.executable, "-c", code], check=True)
-
-
-def test_deprecated_class_aliases_warn_and_return_canonical_classes():
-    import importlib
-
-    import pyscraper
-    import pyscraper.session
-    from pyscraper.session.requests import Session
-
-    requests_module = importlib.import_module("pyscraper.session.requests")
-    for getter in (
-        lambda: pyscraper.PyscraperRequestsSession,
-        lambda: pyscraper.session.PyscraperRequestsSession,
-        lambda: requests_module.PyscraperRequestsSession,
-    ):
-        with pytest.warns(DeprecationWarning, match="PyscraperRequestsSession"):
-            assert getter() is Session
-
-    curl_requests = pytest.importorskip("curl_cffi.requests")
-    curl_module = importlib.import_module("pyscraper.session.curl_cffi")
-    for getter in (
-        lambda: pyscraper.PyscraperCurlCffiSession,
-        lambda: pyscraper.session.PyscraperCurlCffiSession,
-        lambda: curl_module.PyscraperCurlCffiSession,
-    ):
-        with pytest.warns(DeprecationWarning, match="PyscraperCurlCffiSession"):
-            assert getter() is curl_module.Session
-    assert issubclass(curl_module.Session, curl_requests.Session)
-
-
 def test_open_session_merges_request_headers_case_insensitively_for_external_session():
     class CloudScraperLike(requests.Session):
         pass
@@ -844,15 +751,18 @@ def test_webfile_open_custom_status_propagates_and_closes_owned_session():
     assert wf.response is None
 
 
-def test_session_package_exports_optional_deprecated_alias_consistently():
-
+def test_session_package_exports_remove_legacy_aliases():
     import pyscraper
     import pyscraper.session
 
     assert "PyscraperRequestsSession" not in pyscraper.session.__all__
-    assert "PyscraperRequestsSession" in pyscraper.__all__
+    assert "PyscraperRequestsSession" not in pyscraper.__all__
+    assert not hasattr(pyscraper, "PyscraperRequestsSession")
+    assert not hasattr(pyscraper.session, "PyscraperRequestsSession")
     assert "PyscraperCurlCffiSession" not in pyscraper.session.__all__
     assert "PyscraperCurlCffiSession" not in pyscraper.__all__
+    assert not hasattr(pyscraper, "PyscraperCurlCffiSession")
+    assert not hasattr(pyscraper.session, "PyscraperCurlCffiSession")
 
 
 def test_session_package_modules_are_documented():

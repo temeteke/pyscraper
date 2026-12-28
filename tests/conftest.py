@@ -1,9 +1,10 @@
 """Pytest configuration and fixtures for mocking external dependencies."""
 
 import os
-from unittest.mock import MagicMock, Mock
+from unittest.mock import Mock
 
 import pytest
+import requests
 from requests.exceptions import HTTPError
 
 
@@ -135,20 +136,16 @@ def mock_redirect_response(mock_http_response):
 
 @pytest.fixture
 def mock_session(mocker, mock_http_response):
-    """Mock requests.Session for testing without actual HTTP calls.
+    """Real requests.Session with mocked HTTP methods.
 
     Usage:
         session = mock_session
         session.get.return_value = mock_http_response(200, b"test")
     """
-    session = MagicMock()
-    session.headers = {}
-    session.cookies = {}
-
-    # Default successful response
-    session.get.return_value = mock_http_response(200, b"default response")
-    session.post.return_value = mock_http_response(200, b"default response")
-
+    session = requests.Session()
+    session.headers.clear()
+    session.get = mocker.Mock(return_value=mock_http_response(200, b"default response"))
+    session.post = mocker.Mock(return_value=mock_http_response(200, b"default response"))
     return session
 
 
@@ -190,7 +187,7 @@ def mock_subprocess(request, mocker):
         mock_result.returncode = 0
         mock_result.stderr = b""
 
-        # Handle curl commands for WebPageCurl
+        # Handle curl commands for the curl subprocess backend
         if cmd and len(cmd) > 0 and "curl" in cmd[0]:
             args = list(cmd[1:])
             if args and args[0] == "--":

@@ -32,5 +32,4 @@ class WebPage(BaseWebPage):
         self.__dict__.pop("html", None)
 
 
-WebPageCurl = WebPage
-__all__ = ["WebPage", "WebPageCurl"]
+__all__ = ["WebPage"]

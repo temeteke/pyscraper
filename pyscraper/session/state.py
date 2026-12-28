@@ -23,7 +23,7 @@ class SessionCookieState:
             self.session = None
 
     def read_session(self, session, *, url=None):
-        return resolve_session_cookie_adapter(session, allow_legacy=True).read(url=url)
+        return resolve_session_cookie_adapter(session).read(url=url)
 
     def harvest(self, session, *, url=None):
         if session is None:
@@ -41,7 +41,7 @@ class SessionCookieState:
                     merged.add(cookie)
                 return merged
 
-            adapter = resolve_session_cookie_adapter(session, allow_legacy=True)
+            adapter = resolve_session_cookie_adapter(session)
             merged = adapter.transform(merge_into, url=url)
             if merged is not None:
                 self.jar.replace(merged)

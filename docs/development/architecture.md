@@ -17,25 +17,22 @@ pyscraper/
   constants.py             Shared constants
   utils.py                 URL and file-name helpers
   session/
-    __init__.py            Public session exports and lazy optional aliases
+    __init__.py            Public session exports and lazy optional factories
     _api.py                Public session adoption and factory implementations
     cookies.py             Known-session cookie adapters and SessionCookieMixin
     lifecycle.py           Consumer-side HTTP session lifecycle/headers/UA mixin
     state.py               Consumer-side canonical cookie and bound-session state
     requests.py            Owned requests Session and cookie-policy helpers
     curl_cffi.py           Optional owned curl_cffi session subclass
-  http_session.py          Deprecated compatibility shim for session.lifecycle
-  requests.py              Deprecated compatibility shim for session.requests
-  sessions.py              Deprecated compatibility shim for session
   webfile/
-    __init__.py            Public WebFile exports and compatibility re-exports
+    __init__.py            Public WebFile exports
     errors.py              WebFile* exception hierarchy
     base.py                FileIOBase, WebFileMixin, MyTqdm
     naming.py              Content-Disposition and filename resolution helpers
     range.py               Content-Range / Content-Length / encoding helpers
     core.py                WebFile
   hlsfile/
-    __init__.py            Public HlsFile exports and compatibility re-exports (hls extra)
+    __init__.py            Public HlsFile exports (hls extra)
     _deps.py               Optional ffmpy/m3u8 import guards
     errors.py              HlsFileError
     paths.py               Temporary directory and URL path helpers
@@ -46,16 +43,16 @@ pyscraper/
     base.py                Abstract WebPage base, parser mixin, element class
     http.py                Shared HTTP page lifecycle mixin and reachability
     helpers.py             Generic URL, proxy, dump, and scroll helpers
-    requests.py            requests-based backend (WebPage; compatibility alias WebPageRequests)
-    curl.py                curl subprocess backend (WebPage; compatibility alias WebPageCurl)
-    curl_cffi.py           Optional curl_cffi backend (guarded import; WebPage; compatibility alias WebPageCurlCffi)
+    requests.py            requests-based backend (WebPage)
+    curl.py                curl subprocess backend (WebPage)
+    curl_cffi.py           Optional curl_cffi backend (guarded import; WebPage)
     selenium/
-      __init__.py          Selenium package exports and compatibility aliases
+      __init__.py          Selenium package loader for variant submodules
       base.py              Shared Selenium helpers, element, SeleniumWebPage base
       firefox.py           Selenium Firefox variant (WebPage)
       chrome.py            Selenium Chrome variant (WebPage)
     playwright/
-      __init__.py          Playwright package exports and compatibility aliases
+      __init__.py          Playwright package loader for variant submodules
       base.py              Shared Playwright helpers, element, PlaywrightWebPage base, CaptureSession
       chromium.py          Playwright Chromium variant (WebPage)
       firefox.py           Playwright Firefox variant (WebPage)
@@ -65,14 +62,12 @@ pyscraper/
     model.py               Canonical model and stdlib conversion
     http_headers.py        Set-Cookie parsing and cookie attribute marking
     store.py               CookieStore, apply_cookie_jar, and jar/lock helpers
-    session_store.py       Compatibility re-exports for cookie store helpers
-    legacy_containers.py   Legacy structural cookie container adapters
     selenium.py            Selenium cookie conversion
     playwright.py          Playwright cookie conversion
     requests_adapter.py    requests jar and prepared-request host-only policy
 ```
 
-### Public API and compatibility layers
+### Public API
 
 Public imports are the names documented in the
 [specifications](../spec/README.md) and exported by public package
@@ -80,40 +75,18 @@ namespaces: `pyscraper`, `pyscraper.cookies`, `pyscraper.session`,
 `pyscraper.webpage` (base API and canonical backend modules), `pyscraper.webfile`,
 and `pyscraper.hlsfile`. Each public package's `__all__` defines its supported
 star-import surface; attributes outside `__all__` are internal implementation
-details without an import-compatibility guarantee. `RequestsMixin` in
-`pyscraper.session.requests` and `SessionCookieMixin` in
+details without an import-compatibility guarantee. The standard requests
+backend is also exported as top-level `pyscraper.WebPage` alongside
+`pyscraper.WebFile`; other backend classes are imported from their canonical
+modules rather than compatibility aliases. `RequestsMixin`
+in `pyscraper.session.requests` and `SessionCookieMixin` in
 `pyscraper.session.cookies` are public extension points for custom HTTP
 session integration; they are imported from those modules rather than from the
 `pyscraper` or `pyscraper.session` packages.
 
-Legacy backend class names and their top-level/package exports
-(`WebPageRequests`, `WebPageCurl`, `WebPageCurlCffi`, `WebPageSelenium*`,
-`WebPagePlaywright*`) are supported compatibility aliases to the same canonical
-classes and remain in their public `__all__` exports.
-
 Internal submodules such as `pyscraper.cookies.store`,
-`pyscraper.cookies.legacy_containers`, `pyscraper.webpage.helpers`, and the
-`base`/`core` modules under backend packages are implementation details without
-an import-compatibility guarantee.
-
-Deprecated compatibility layers are retained temporarily and emit
-`DeprecationWarning` when accessed from their legacy namespace:
-
-- `PyscraperRequestsSession` / `PyscraperCurlCffiSession` and the
-  `pyscraper.requests` / `pyscraper.sessions` / `pyscraper.http_session` shims
-- top-level `CaptureSession` / `RequestEntry` aliases (use
-  `pyscraper.webpage.playwright.base`)
-- package-level helper re-exports in `pyscraper.webfile`, `pyscraper.hlsfile`,
-  `pyscraper.webpage.base`, and `pyscraper.webpage`
-- the `pyscraper.cookies.session_store` compatibility module
-
-New deprecated internal compatibility names are excluded from public `__all__`
-/ star-import surfaces. Legacy top-level aliases that were already public in
-previous releases (`CaptureSession`, `RequestEntry`, `PyscraperRequestsSession`)
-remain in their conditional public `__all__` surfaces during the deprecation
-period for source compatibility while emitting `DeprecationWarning`. All
-deprecated compatibility names will be removed in a future major release. New
-code should use the canonical names documented in the specifications.
+`pyscraper.webpage.helpers`, and the `base`/`core` modules under backend
+packages are implementation details without an import-compatibility guarantee.
 
 ### Implementation entry points
 

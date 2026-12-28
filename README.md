@@ -46,12 +46,15 @@ installation hint.
 ## Usage
 
 ```python
-from pyscraper.webpage.requests import WebPage
+from pyscraper import WebPage
 
 with WebPage("https://example.com") as web_page:
     for element in web_page.get("//a"):
         print(element.text)
 ```
+
+`pyscraper.WebPage` is the standard requests backend, alongside
+`pyscraper.WebFile`. Other backends are imported from their modules:
 
 ```python
 from pyscraper.webpage.curl_cffi import WebPage
@@ -91,12 +94,6 @@ Each backend module exposes its canonical class as `WebPage`:
 - Playwright: `pyscraper.webpage.playwright.chromium.WebPage`,
   `pyscraper.webpage.playwright.firefox.WebPage`, and
   `pyscraper.webpage.playwright.webkit.WebPage`
-
-Legacy top-level exports such as `WebPageRequests`, `WebPageCurlCffi`, and
-`WebPageSeleniumFirefox`, along with old import paths, remain supported
-compatibility aliases for the canonical backend `WebPage` classes. Canonical
-module imports are preferred. See the
-[WebPage specification](docs/spec/webpages.md) for details.
 
 For Grid/Hub routing (`node=`), profiles vs `storage_state`, and the browser
 console, see [Operations](docs/operations/README.md) and the

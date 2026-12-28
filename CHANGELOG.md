@@ -24,6 +24,10 @@ tag.
   existing non-2xx success behavior; `WebFile` defaults to `True` to preserve
   its existing automatic HTTP status check. Automatic checks close failed open
   responses and owned sessions.
+- Top-level `pyscraper.WebPage` exposes the standard requests backend alongside
+  `pyscraper.WebFile`. The concrete backend remains
+  `pyscraper.webpage.requests.WebPage`, while `pyscraper.webpage.WebPage` stays
+  the abstract base class.
 
 ### Changed
 
@@ -39,12 +43,26 @@ tag.
 
 ### Removed
 
-- Removed the exception translator APIs: `ExceptionTranslator`,
+- Removed exception translator APIs: `ExceptionTranslator`,
   `ExceptionTranslatedSession`, `compose_exception_translators()`,
   `adopt_exception_translator()`, and the `exception_translator=` argument on
   `WebPage`, `WebFile`, `HlsFile`, owned session constructors, and session
   factories. Built-in typed exception translation replaces them; map to
   application-specific exceptions in caller code.
+- Removed compatibility aliases and shims: `WebPageRequests`, `WebPageCurl`,
+  `WebPageCurlCffi`, `WebPageSelenium*`, `WebPagePlaywright*`,
+  `PyscraperRequestsSession`, `PyscraperCurlCffiSession`, top-level
+  `CaptureSession` / `RequestEntry`, deprecated helper re-exports, and the
+  `pyscraper.requests`, `pyscraper.sessions`, `pyscraper.http_session`, and
+  `pyscraper.cookies.session_store` modules. The Selenium and Playwright
+  packages no longer re-export base/element/error/helper names or define
+  `__all__` aliases; import those names from `selenium.base`,
+  `playwright.base`, and the variant submodules. Use canonical module imports
+  and public package exports.
+- Removed legacy structural cookie-container fallback support
+  (`pyscraper.cookies.legacy_containers` and `allow_legacy`). Page/file cookie
+  synchronization now supports only known `requests` / `curl_cffi` sessions and
+  raises `UnsupportedCookieSessionError` for unsupported sessions.
 
 ## [5.2.0]
 

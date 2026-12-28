@@ -1,4 +1,3 @@
-import importlib
 import logging
 import re
 from abc import ABC, abstractmethod
@@ -8,7 +7,6 @@ from html import escape as _escape_html
 import lxml.html
 from retry import retry
 
-from pyscraper._deprecation import warn_deprecated
 from pyscraper.utils import URLComparisonMixin
 from pyscraper.webpage.errors import WebPageNoSuchElementError as _WebPageNoSuchElementError
 from pyscraper.webpage.helpers import dump_html as _dump_html
@@ -190,25 +188,3 @@ class WebPage(URLComparisonMixin, WebPageParserMixin):
 
     def close(self):
         pass
-
-
-_DEPRECATED_HELPERS = {
-    "_get_env_anycase",
-    "merge_url_params",
-    "configure_no_proxy_for_remote",
-    "dump_html",
-    "capture_scroll_screenshots",
-    "dump_with_scroll_screenshots",
-    "iter_scroll_positions",
-}
-
-
-def __getattr__(name):
-    if name in _DEPRECATED_HELPERS:
-        warn_deprecated(
-            f"pyscraper.webpage.base.{name}",
-            f"pyscraper.webpage.helpers.{name}",
-        )
-        helpers = importlib.import_module("pyscraper.webpage.helpers")
-        return getattr(helpers, name)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -1,7 +1,5 @@
 """Optional pyscraper-owned curl_cffi session."""
 
-import warnings
-
 from .cookies import SessionCookieMixin
 
 try:
@@ -20,15 +18,3 @@ class Session(SessionCookieMixin, curl_cffi.requests.Session):
 
 
 __all__ = ["Session"]
-
-
-def __getattr__(name):
-    if name == "PyscraperCurlCffiSession":
-        warnings.warn(
-            "PyscraperCurlCffiSession is deprecated; "
-            "use pyscraper.session.curl_cffi.Session instead",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return Session
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

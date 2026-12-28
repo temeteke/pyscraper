@@ -34,19 +34,18 @@ def test_selenium_public_names():
         (firefox, "WebPageSeleniumFirefox"),
         (chrome, "WebPageSeleniumChrome"),
     ):
-        page_class = getattr(webpage_selenium, name)
         assert module.WebPage.__name__ == "WebPage"
-        assert page_class is module.WebPage
-        assert getattr(pyscraper, name) is page_class
-        assert name in pyscraper.__all__
-    assert webpage_selenium.WebPageSelenium is webpage_selenium.SeleniumWebPage
+        assert not hasattr(pyscraper, name)
+        assert not hasattr(webpage_selenium, name)
+    assert not hasattr(webpage_selenium, "WebPageSelenium")
+    assert not hasattr(webpage_selenium, "SeleniumWebPage")
     assert not hasattr(pyscraper, "WebPageChrome")
     assert not hasattr(pyscraper, "WebPageFirefox")
     assert not hasattr(webpage_selenium, "WebPageChrome")
     assert not hasattr(webpage_selenium, "WebPageFirefox")
 
 
-def test_http_backend_canonical_webpage_and_legacy_aliases():
+def test_http_backend_canonical_webpage_classes():
     from pathlib import Path
 
     import pyscraper
@@ -59,10 +58,9 @@ def test_http_backend_canonical_webpage_and_legacy_aliases():
     assert issubclass(requests.WebPage, BaseWebPage)
     assert issubclass(curl.WebPage, BaseWebPage)
     for module, alias in ((requests, "WebPageRequests"), (curl, "WebPageCurl")):
-        page_class = getattr(module, alias)
-        assert page_class is module.WebPage
-        assert getattr(pyscraper, alias) is page_class
-        assert alias in pyscraper.__all__
+        assert not hasattr(module, alias)
+        assert not hasattr(pyscraper, alias)
+        assert alias not in pyscraper.__all__
 
     spec = Path("docs/spec/webpages.md").read_text()
     assert "pyscraper.webpage.requests.WebPage" in spec
@@ -76,9 +74,6 @@ def test_selenium_variant_submodules_and_documentation():
     from pyscraper.webpage import selenium as webpage_selenium
     from pyscraper.webpage.selenium import base, chrome, firefox
 
-    assert webpage_selenium.WebPageSelenium is base.SeleniumWebPage
-    assert webpage_selenium.WebPageSeleniumChrome is chrome.WebPage
-    assert webpage_selenium.WebPageSeleniumFirefox is firefox.WebPage
     assert issubclass(chrome.WebPage, base.SeleniumWebPage)
     assert issubclass(firefox.WebPage, base.SeleniumWebPage)
     assert chrome.WebPage.__name__ == firefox.WebPage.__name__ == "WebPage"
@@ -280,10 +275,9 @@ class TestWebPageRequests(MixinTestWebPage, MixinTestWebPageOpenClose):
     def test_open_twice_closes_previous_response(self, mocker, mock_http_response):
         first = mock_http_response(200, b"<html></html>", url="https://example.com/")
         second = mock_http_response(200, b"<html></html>", url="https://example.com/")
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.side_effect = [first, second]
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(side_effect=[first, second])
         page = WebPageRequests("https://example.com/", session=session)
         page.open()
         page.open()
@@ -293,10 +287,9 @@ class TestWebPageRequests(MixinTestWebPage, MixinTestWebPageOpenClose):
 
     def test_open_response_failure_closes_response(self, mocker, mock_http_response):
         response = mock_http_response(200, b"<html></html>", url="https://example.com/")
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = response
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(return_value=response)
         page = WebPageRequests("https://example.com/", session=session)
         mocker.patch.object(page, "_after_response", side_effect=RuntimeError("boom"))
         with pytest.raises(RuntimeError, match="boom"):
@@ -360,10 +353,9 @@ class TestWebPageRequests(MixinTestWebPage, MixinTestWebPageOpenClose):
     def test_get_html_without_response_encoding(self, mocker, mock_html_response):
         response = mock_html_response("<html><body><p>café</p></body></html>")
         response.encoding = None
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = response
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(return_value=response)
         with WebPageRequests("https://example.com/", session=session) as page:
             assert page.encoding == "utf-8"
             assert page.get("//p")[0].text == "café"
@@ -452,10 +444,9 @@ class TestWebPageRequests(MixinTestWebPage, MixinTestWebPageOpenClose):
         self, mocker, html, content_encoding, content_type, expected_encoding
     ):
         response = self._real_response(html, content_encoding, content_type)
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = response
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(return_value=response)
         with WebPageRequests("https://example.com/", session=session) as page:
             assert page.encoding == expected_encoding
             assert "café" in page.html
@@ -469,10 +460,9 @@ class TestWebPageRequests(MixinTestWebPage, MixinTestWebPageOpenClose):
             "utf-8",
             "text/html",
         )
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = response
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(return_value=response)
         with WebPageRequests("https://example.com/", session=session) as page:
             page.encoding = "latin-1"
             assert page.encoding == "iso8859-1"
@@ -494,10 +484,9 @@ class TestWebPageRequests(MixinTestWebPage, MixinTestWebPageOpenClose):
     )
     def test_document_charset_sniffing_ignores_decoys(self, mocker, body):
         response = self._real_response(body, "utf-8", "text/html")
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = response
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(return_value=response)
         with WebPageRequests("https://example.com/", session=session) as page:
             assert page.encoding == "utf-8"
             assert page.get("//p")[0].text == "café"
@@ -508,10 +497,9 @@ class TestWebPageRequests(MixinTestWebPage, MixinTestWebPageOpenClose):
             "utf-8",
             "text/html; x-charset=iso-8859-1",
         )
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = response
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(return_value=response)
         with WebPageRequests("https://example.com/", session=session) as page:
             assert page.encoding == "utf-8"
             assert page.get("//p")[0].text == "café"
@@ -521,10 +509,9 @@ class TestWebPageRequests(MixinTestWebPage, MixinTestWebPageOpenClose):
 
         content = codecs.BOM_UTF8 + ("<html><body><p>café</p></body></html>".encode("utf-8"))
         response = self._real_response(content, "utf-8", "text/html; charset=iso-8859-1")
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = response
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(return_value=response)
         with WebPageRequests("https://example.com/", session=session) as page:
             assert page.encoding == "utf-8"
             assert page.get("//p")[0].text == "café"
@@ -533,10 +520,9 @@ class TestWebPageRequests(MixinTestWebPage, MixinTestWebPageOpenClose):
         response = self._real_response(
             "<html><body><p>café</p></body></html>", "utf-8", "text/html"
         )
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = response
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(return_value=response)
         with WebPageRequests("https://example.com/", session=session) as page:
             page.encoding = "cp65001"
             assert page.encoding == "utf-8"
@@ -606,10 +592,9 @@ class TestWebPageRequests(MixinTestWebPage, MixinTestWebPageOpenClose):
             "utf-16-le",
             "text/html",
         )
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = response
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(return_value=response)
         with WebPageRequests(
             "https://example.com/", encoding="utf-16-le", session=session
         ) as page:
@@ -621,10 +606,9 @@ class TestWebPageRequests(MixinTestWebPage, MixinTestWebPageOpenClose):
         response = self._real_response(
             "<html><body><p>café</p></body></html>", "utf-8", "text/html"
         )
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = response
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(return_value=response)
         with WebPageRequests("https://example.com/", session=session) as page:
             assert page.encoding == "utf-8"
             response.headers["Content-Type"] = "text/html; charset=euc-jp"
@@ -643,10 +627,9 @@ class TestWebPageRequests(MixinTestWebPage, MixinTestWebPageOpenClose):
                 f"text/html; charset={bad_encoding}",
             ),
         ):
-            session = mocker.Mock()
-            session.headers = {}
-            session.cookies = {}
-            session.get.return_value = response
+            session = requests.Session()
+            session.close = mocker.Mock(wraps=session.close)
+            session.get = mocker.Mock(return_value=response)
             with WebPageRequests("https://example.com/", session=session) as page:
                 assert page.encoding == "utf-8"
                 assert page.get("//p")[0].text == "café"
@@ -654,10 +637,9 @@ class TestWebPageRequests(MixinTestWebPage, MixinTestWebPageOpenClose):
         response = self._real_response(
             "<html><body><p>café</p></body></html>", "utf-8", "text/html"
         )
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = response
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(return_value=response)
         with WebPageRequests(
             "https://example.com/", encoding=bad_encoding, session=session
         ) as page:
@@ -677,10 +659,9 @@ class TestWebPageRequests(MixinTestWebPage, MixinTestWebPageOpenClose):
     def test_explicit_endian_encoding_strips_bom(self, mocker, encoding, bom):
         document = ('<?xml version="1.0"?><html><body><p>café</p></body></html>').encode(encoding)
         response = self._real_response(bom + document, "utf-8", "text/html")
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = response
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(return_value=response)
         with WebPageRequests("https://example.com/", encoding=encoding, session=session) as page:
             assert page.encoding == encoding
             assert not page.html.startswith("\ufeff")
@@ -748,11 +729,12 @@ class TestWebPageRequests(MixinTestWebPage, MixinTestWebPageOpenClose):
         )
 
     def _exists_session(self, mocker, mock_http_response, status_code):
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = mock_http_response(
-            status_code, b"<html></html>", url="https://example.com/"
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(
+            return_value=mock_http_response(
+                status_code, b"<html></html>", url="https://example.com/"
+            )
         )
         return session
 
@@ -983,7 +965,7 @@ class TestConfigureNoProxyForRemote:
         env_vars = {key: value.format(host=host) for key, value in env_vars.items()}
         env_vars[remote_env] = remote_url
         with selenium_env(env_vars):
-            with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
+            with patch("pyscraper.webpage.selenium.base.webdriver.Remote") as mock_remote:
                 with page_class("http://example.com"):
                     pass
             mock_remote.assert_called_once()
@@ -1046,7 +1028,7 @@ class TestConfigureNoProxyForRemote:
     def test_firefox_proxy(self, selenium_env, env_vars, expected_proxy, expected_no_proxy):
         env_vars = {"SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub", **env_vars}
         with selenium_env(env_vars):
-            with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
+            with patch("pyscraper.webpage.selenium.base.webdriver.Remote") as mock_remote:
                 with WebPageSeleniumFirefox("http://example.com"):
                     pass
             mock_remote.assert_called_once()
@@ -1124,7 +1106,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
     def test_html_uses_current_document_outer_html(self):
         from unittest.mock import MagicMock
 
-        from pyscraper.webpage.selenium import _HTML_SERIALIZE_SCRIPT
+        from pyscraper.webpage.selenium.base import _HTML_SERIALIZE_SCRIPT
 
         page = WebPageSeleniumFirefox("https://example.com/")
         driver = MagicMock()
@@ -1288,7 +1270,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
             "HTTP_PROXY": "http://proxy.example:3128",
             "HTTPS_PROXY": "http://proxy.example:3128",
         }
-        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.base.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumChrome, env)
         options = mock_remote.call_args.kwargs["options"]
         assert options.proxy.httpProxy == "proxy.example:3128"
@@ -1298,7 +1280,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
         with selenium_env(
             {"HTTP_PROXY": "http://proxy.example:3128", "HTTPS_PROXY": "http://proxy.example:3128"}
         ):
-            with patch("pyscraper.webpage.selenium.webdriver.Chrome") as mock_chrome:
+            with patch("pyscraper.webpage.selenium.base.webdriver.Chrome") as mock_chrome:
                 WebPageSeleniumChrome("http://example.com")._create_driver()
         options = mock_chrome.call_args.kwargs["options"]
         assert options.proxy.httpProxy == "proxy.example:3128"
@@ -1308,7 +1290,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
         with selenium_env(
             {"HTTP_PROXY": "http://proxy.example:3128", "HTTPS_PROXY": "http://proxy.example:3128"}
         ):
-            with patch("pyscraper.webpage.selenium.webdriver.Firefox") as mock_firefox:
+            with patch("pyscraper.webpage.selenium.base.webdriver.Firefox") as mock_firefox:
                 WebPageSeleniumFirefox("http://example.com")._create_driver()
         options = mock_firefox.call_args.kwargs["options"]
         assert options.proxy.httpProxy == "proxy.example:3128"
@@ -1322,7 +1304,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
     def test_firefox_grid_capabilities(self, selenium_driver):
         env = {"SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub"}
         caps = {"grid:profile": "fixed-profile", "se:name": "my-session"}
-        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.base.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumFirefox, env, capabilities=caps)
         options = self._remote_options(mock_remote)
         assert options.capabilities["grid:profile"] == "fixed-profile"
@@ -1330,7 +1312,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
 
     def test_firefox_grid_profile_argument(self, selenium_driver):
         env = {"SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub"}
-        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.base.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumFirefox, env, profile="/tmp/arg-profile")
         options = self._remote_options(mock_remote)
         assert "-profile" in options.arguments
@@ -1341,7 +1323,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
             "SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub",
             "SELENIUM_FIREFOX_PROFILE": "/tmp/env-profile",
         }
-        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.base.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumFirefox, env)
         options = self._remote_options(mock_remote)
         assert "-profile" not in options.arguments
@@ -1351,7 +1333,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
             "SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub",
             "SELENIUM_FIREFOX_PROFILE": "/tmp/env-profile",
         }
-        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.base.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumFirefox, env, profile="/tmp/arg-profile")
         options = self._remote_options(mock_remote)
         assert "-profile" in options.arguments
@@ -1361,7 +1343,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
     def test_chrome_grid_capabilities(self, selenium_driver):
         env = {"SELENIUM_CHROME_URL": "http://chrome:9515/wd/hub"}
         caps = {"grid:profile": "fixed-profile", "se:name": "my-session"}
-        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.base.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumChrome, env, capabilities=caps)
         options = self._remote_options(mock_remote)
         assert options.capabilities["grid:profile"] == "fixed-profile"
@@ -1369,13 +1351,13 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
 
     def test_chrome_grid_language_argument(self, selenium_driver):
         env = {"SELENIUM_CHROME_URL": "http://chrome:9515/wd/hub"}
-        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.base.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumChrome, env, language="ja")
         options = self._remote_options(mock_remote)
         assert "--lang=ja" in options.arguments
 
     def test_chrome_local_language_argument(self, selenium_driver):
-        with patch("pyscraper.webpage.selenium.webdriver.Chrome") as mock_chrome:
+        with patch("pyscraper.webpage.selenium.base.webdriver.Chrome") as mock_chrome:
             selenium_driver(WebPageSeleniumChrome, language="ja")
         mock_chrome.assert_called_once()
         _, kwargs = mock_chrome.call_args
@@ -1383,7 +1365,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
 
     def test_chrome_grid_profile_argument(self, selenium_driver):
         env = {"SELENIUM_CHROME_URL": "http://chrome:9515/wd/hub"}
-        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.base.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumChrome, env, profile="/tmp/arg-profile")
         options = self._remote_options(mock_remote)
         assert "--user-data-dir=/tmp/arg-profile" in options.arguments
@@ -1393,7 +1375,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
             "SELENIUM_CHROME_URL": "http://chrome:9515/wd/hub",
             "SELENIUM_CHROME_PROFILE": "/tmp/env-profile",
         }
-        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.base.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumChrome, env)
         options = self._remote_options(mock_remote)
         assert "--user-data-dir=/tmp/env-profile" not in options.arguments
@@ -1403,7 +1385,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
             "SELENIUM_CHROME_URL": "http://chrome:9515/wd/hub",
             "SELENIUM_CHROME_PROFILE": "/tmp/env-profile",
         }
-        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.base.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumChrome, env, profile="/tmp/arg-profile")
         options = self._remote_options(mock_remote)
         assert "--user-data-dir=/tmp/arg-profile" in options.arguments
@@ -1411,7 +1393,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
 
     def test_chrome_grid_node_and_profile_warns(self, selenium_driver, caplog):
         env = {"SELENIUM_CHROME_URL": "http://chrome:9515/wd/hub"}
-        with patch("pyscraper.webpage.selenium.webdriver.Remote"):
+        with patch("pyscraper.webpage.selenium.base.webdriver.Remote"):
             selenium_driver(
                 WebPageSeleniumChrome,
                 env,
@@ -1424,27 +1406,27 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
 
     def test_firefox_grid_node_capability(self, selenium_driver):
         env = {"SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub"}
-        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.base.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumFirefox, env, node="cf")
         options = self._remote_options(mock_remote)
         assert options.capabilities["pyscraper:node"] == "cf"
 
     def test_chrome_grid_node_capability(self, selenium_driver):
         env = {"SELENIUM_CHROME_URL": "http://chrome:9515/wd/hub"}
-        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.base.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumChrome, env, node="cf")
         options = self._remote_options(mock_remote)
         assert options.capabilities["pyscraper:node"] == "cf"
 
     def test_chrome_local_profile(self, selenium_driver):
-        with patch("pyscraper.webpage.selenium.webdriver.Chrome") as mock_chrome:
+        with patch("pyscraper.webpage.selenium.base.webdriver.Chrome") as mock_chrome:
             selenium_driver(WebPageSeleniumChrome, profile="/tmp/local-profile")
         mock_chrome.assert_called_once()
         _, kwargs = mock_chrome.call_args
         assert "--user-data-dir=/tmp/local-profile" in kwargs["options"].arguments
 
     def test_chrome_local_no_profile(self, selenium_driver):
-        with patch("pyscraper.webpage.selenium.webdriver.Chrome") as mock_chrome:
+        with patch("pyscraper.webpage.selenium.base.webdriver.Chrome") as mock_chrome:
             selenium_driver(WebPageSeleniumChrome)
         mock_chrome.assert_called_once()
         _, kwargs = mock_chrome.call_args
@@ -1457,7 +1439,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
 
         profile_dir = tempfile.mkdtemp()
         try:
-            with patch("pyscraper.webpage.selenium.webdriver.Firefox") as mock_firefox:
+            with patch("pyscraper.webpage.selenium.base.webdriver.Firefox") as mock_firefox:
                 selenium_driver(WebPageSeleniumFirefox, profile=profile_dir)
         finally:
             import shutil
@@ -1473,7 +1455,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
     def test_firefox_grid_page_load_strategy_argument_wins(self, selenium_driver):
         env = {"SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub"}
         caps = {"pageLoadStrategy": "eager"}
-        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.base.webdriver.Remote") as mock_remote:
             selenium_driver(
                 WebPageSeleniumFirefox, env, capabilities=caps, page_load_strategy="none"
             )
@@ -1483,7 +1465,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
     def test_chrome_grid_page_load_strategy_argument_wins(self, selenium_driver):
         env = {"SELENIUM_CHROME_URL": "http://chrome:9515/wd/hub"}
         caps = {"pageLoadStrategy": "eager"}
-        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.base.webdriver.Remote") as mock_remote:
             selenium_driver(
                 WebPageSeleniumChrome, env, capabilities=caps, page_load_strategy="none"
             )
@@ -1496,7 +1478,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
             "HTTP_PROXY": "http://proxy.example:80",
         }
         caps = {"proxy": {"proxyType": "system"}}
-        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.base.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumFirefox, env, capabilities=caps)
         options = self._remote_options(mock_remote)
         assert options.proxy.httpProxy == "proxy.example:80"
@@ -1504,7 +1486,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
     def test_firefox_grid_language_argument_wins(self, selenium_driver):
         env = {"SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub"}
         caps = {"moz:firefoxOptions": {"prefs": {"intl.accept_languages": "en"}}}
-        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.base.webdriver.Remote") as mock_remote:
             selenium_driver(WebPageSeleniumFirefox, env, capabilities=caps, language="ja")
         options = self._remote_options(mock_remote)
         prefs = options.to_capabilities()["moz:firefoxOptions"]["prefs"]
@@ -1519,35 +1501,35 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
     def test_firefox_grid_reserved_key_warns(self, selenium_driver, caplog):
         env = {"SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub"}
         caps = {"moz:firefoxOptions": {"binary": "/custom/ff"}}
-        with patch("pyscraper.webpage.selenium.webdriver.Remote"):
+        with patch("pyscraper.webpage.selenium.base.webdriver.Remote"):
             selenium_driver(WebPageSeleniumFirefox, env, capabilities=caps)
         assert any("moz:firefoxOptions" in record.message for record in caplog.records)
 
     def test_chrome_grid_reserved_key_warns(self, selenium_driver, caplog):
         env = {"SELENIUM_CHROME_URL": "http://chrome:9515/wd/hub"}
         caps = {"goog:chromeOptions": {"binary": "/custom/chrome"}}
-        with patch("pyscraper.webpage.selenium.webdriver.Remote"):
+        with patch("pyscraper.webpage.selenium.base.webdriver.Remote"):
             selenium_driver(WebPageSeleniumChrome, env, capabilities=caps)
         assert any("goog:chromeOptions" in record.message for record in caplog.records)
 
     def test_firefox_grid_proxy_key_warns(self, selenium_driver, caplog):
         env = {"SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub"}
         caps = {"proxy": {"proxyType": "system"}}
-        with patch("pyscraper.webpage.selenium.webdriver.Remote"):
+        with patch("pyscraper.webpage.selenium.base.webdriver.Remote"):
             selenium_driver(WebPageSeleniumFirefox, env, capabilities=caps)
         assert any(repr("proxy") in record.message for record in caplog.records)
 
     def test_firefox_grid_non_json_value_warns(self, selenium_driver, caplog):
         env = {"SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub"}
         caps = {"weird": {1, 2}}
-        with patch("pyscraper.webpage.selenium.webdriver.Remote"):
+        with patch("pyscraper.webpage.selenium.base.webdriver.Remote"):
             selenium_driver(WebPageSeleniumFirefox, env, capabilities=caps)
         assert any("not JSON serializable" in record.message for record in caplog.records)
 
     def test_firefox_grid_normal_key_no_warning(self, selenium_driver, caplog):
         env = {"SELENIUM_FIREFOX_URL": "http://firefox:4444/wd/hub"}
         caps = {"grid:profile": "fixed-profile"}
-        with patch("pyscraper.webpage.selenium.webdriver.Remote"):
+        with patch("pyscraper.webpage.selenium.base.webdriver.Remote"):
             selenium_driver(WebPageSeleniumFirefox, env, capabilities=caps)
         assert not [r for r in caplog.records if r.levelno == logging.WARNING]
 
@@ -1589,7 +1571,7 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
             "custom:invalid": invalid_value,
             "custom:valid": {"labels": ["session"]},
         }
-        with patch("pyscraper.webpage.selenium.webdriver.Remote") as mock_remote:
+        with patch("pyscraper.webpage.selenium.base.webdriver.Remote") as mock_remote:
             selenium_driver(page_class, {remote_env: "http://grid:4444/wd/hub"}, capabilities=caps)
         options = self._remote_options(mock_remote)
         request_caps = options.to_capabilities()
@@ -1606,13 +1588,15 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
 
     def test_firefox_local_legacy_profile_fallback(self, selenium_driver, mocker):
         profile = mocker.Mock()
-        mocker.patch("pyscraper.webpage.selenium.webdriver.FirefoxProfile", return_value=profile)
         mocker.patch(
-            "pyscraper.webpage.selenium.webdriver.FirefoxOptions.profile",
+            "pyscraper.webpage.selenium.base.webdriver.FirefoxProfile", return_value=profile
+        )
+        mocker.patch(
+            "pyscraper.webpage.selenium.base.webdriver.FirefoxOptions.profile",
             new_callable=PropertyMock,
             side_effect=AttributeError("profile setter unavailable"),
         )
-        with patch("pyscraper.webpage.selenium.webdriver.Firefox") as mock_firefox:
+        with patch("pyscraper.webpage.selenium.base.webdriver.Firefox") as mock_firefox:
             selenium_driver(
                 WebPageSeleniumFirefox,
                 profile="/tmp/profile",
@@ -1673,7 +1657,7 @@ class TestSeleniumWaits:
     def test_element_click_does_not_click_after_timeout(self, mocker):
         element = mocker.Mock()
         timeout = TimeoutException("not clickable")
-        mocker.patch("pyscraper.webpage.selenium.WebDriverWait.until", side_effect=timeout)
+        mocker.patch("pyscraper.webpage.selenium.base.WebDriverWait.until", side_effect=timeout)
         with pytest.raises(WebPageTimeoutError) as exc:
             SeleniumWebPageElement(element).click(timeout=1)
         assert exc.value.__cause__ is timeout
@@ -1683,7 +1667,7 @@ class TestSeleniumWaits:
         page = WebPageSeleniumFirefox()
         page.driver = mocker.Mock()
         timeout = TimeoutException("not clickable")
-        mocker.patch("pyscraper.webpage.selenium.WebDriverWait.until", side_effect=timeout)
+        mocker.patch("pyscraper.webpage.selenium.base.WebDriverWait.until", side_effect=timeout)
         with pytest.raises(WebPageTimeoutError) as exc:
             page.click("//a", timeout=0)
         assert exc.value.__cause__ is timeout
@@ -1836,13 +1820,15 @@ class TestWebPageGetInnerhtml:
 def test_selenium_package_public_all_excludes_internal_exports():
     from pyscraper.webpage import selenium
 
-    assert selenium.__all__ == [
+    assert selenium.__all__ == []
+    for name in (
+        "SeleniumWebPage",
+        "SeleniumWebPageElement",
+        "WebDriverWait",
         "WebPageSelenium",
         "WebPageSeleniumChrome",
         "WebPageSeleniumFirefox",
-    ]
-    assert hasattr(selenium, "SeleniumWebPage")
-    assert hasattr(selenium, "SeleniumWebPageElement")
-    assert hasattr(selenium, "webdriver")
-    assert hasattr(selenium, "WebDriverWait")
-    assert hasattr(selenium, "logger")
+        "logger",
+        "webdriver",
+    ):
+        assert not hasattr(selenium, name)

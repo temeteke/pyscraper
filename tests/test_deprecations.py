@@ -1,239 +1,230 @@
-"""Deprecation warnings for compatibility aliases and legacy package exports."""
+"""Removed compatibility layers are no longer available."""
 
-import warnings
+import importlib.util
 
 import pytest
 
-from pyscraper._deprecation import warn_deprecated
+pytestmark = pytest.mark.no_mock
 
 
-def _assert_no_deprecation(func):
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", DeprecationWarning)
-        return func()
+REMOVED_TOP_LEVEL_EXPORTS = (
+    "CaptureSession",
+    "PyscraperCurlCffiSession",
+    "PyscraperRequestsSession",
+    "RequestEntry",
+    "WebPageCurl",
+    "WebPageCurlCffi",
+    "WebPagePlaywrightChromium",
+    "WebPagePlaywrightFirefox",
+    "WebPagePlaywrightWebKit",
+    "WebPageRequests",
+    "WebPageSeleniumChrome",
+    "WebPageSeleniumFirefox",
+)
+
+REMOVED_MODULES = (
+    "pyscraper._deprecation",
+    "pyscraper.cookies.legacy_containers",
+    "pyscraper.cookies.session_store",
+    "pyscraper.http_session",
+    "pyscraper.requests",
+    "pyscraper.sessions",
+)
+
+WEBPAGE_DEPRECATED_HELPERS = (
+    "configure_no_proxy_for_remote",
+    "dump_html",
+    "iter_scroll_positions",
+    "merge_url_params",
+)
+
+WEBPAGE_BASE_DEPRECATED_HELPERS = (
+    "_get_env_anycase",
+    "capture_scroll_screenshots",
+    "configure_no_proxy_for_remote",
+    "dump_html",
+    "dump_with_scroll_screenshots",
+    "iter_scroll_positions",
+    "merge_url_params",
+)
+
+WEBFILE_DEPRECATED_EXPORTS = (
+    "FileIOBase",
+    "MyTqdm",
+    "WebFileMixin",
+    "logger",
+    "_READ_CHUNK_SIZE",
+    "_HEXDIGITS",
+    "_parse_content_range",
+    "_is_encoded_response",
+    "_parse_header_params",
+    "_has_invalid_percent_encoding",
+    "_decode_extended_value",
+    "_basename",
+    "_is_valid_file_name",
+    "_file_name_from_content_disposition",
+)
+
+HLSFILE_DEPRECATED_EXPORTS = (
+    "HlsFileMixin",
+    "logger",
+    "ffmpy",
+    "m3u8",
+    "shutil",
+    "WebFile",
+    "WebFileClientError",
+    "FileIOBase",
+    "WebFileMixin",
+    "MyTqdm",
+    "_HLS_INSTALL_HINT",
+    "_safe_basename",
+    "_apply_base_query_string",
+    "_validate_temp_directory",
+)
 
 
-def test_webpage_backend_aliases_are_supported_and_canonical_names_are_clean():
+def test_removed_modules_are_not_importable():
+    for name in REMOVED_MODULES:
+        assert importlib.util.find_spec(name) is None
+
+
+def test_removed_top_level_exports_are_absent():
     import pyscraper
-    from pyscraper.webpage import curl, requests
-    from pyscraper.webpage.requests import WebPage as RequestsWebPage
 
-    assert _assert_no_deprecation(lambda: requests.WebPage) is RequestsWebPage
-    assert _assert_no_deprecation(lambda: requests.WebPageRequests) is RequestsWebPage
-    assert _assert_no_deprecation(lambda: pyscraper.WebPageRequests) is RequestsWebPage
-
-    from pyscraper.webpage.curl import WebPage as CurlWebPage
-
-    assert _assert_no_deprecation(lambda: curl.WebPage) is CurlWebPage
-    assert _assert_no_deprecation(lambda: curl.WebPageCurl) is CurlWebPage
-    assert _assert_no_deprecation(lambda: pyscraper.WebPageCurl) is CurlWebPage
+    for name in REMOVED_TOP_LEVEL_EXPORTS:
+        assert name not in pyscraper.__all__
+        assert not hasattr(pyscraper, name)
 
 
-def test_curl_cffi_alias_is_supported_when_extra_is_available():
-    import importlib.util
+def test_removed_package_aliases_are_absent():
+    import pyscraper.session as session_package
+    import pyscraper.session.requests as requests_session_module
+    import pyscraper.webpage.curl as curl_page
+    import pyscraper.webpage.requests as requests_page
 
+    for name in ("PyscraperRequestsSession", "PyscraperCurlCffiSession"):
+        assert not hasattr(session_package, name)
+        assert name not in session_package.__all__
+    assert not hasattr(requests_session_module, "PyscraperRequestsSession")
+    for module in (curl_page, requests_page):
+        assert module.__all__ == ["WebPage"]
+
+
+def test_removed_curl_cffi_aliases_are_absent():
     if importlib.util.find_spec("curl_cffi") is None:
         pytest.skip("curl_cffi extra not installed")
 
-    import pyscraper
-    from pyscraper.webpage.curl_cffi import WebPage
+    import pyscraper.session.curl_cffi as curl_session_module
+    import pyscraper.webpage.curl_cffi as curl_cffi_page
 
-    assert _assert_no_deprecation(lambda: WebPage).__name__ == "WebPage"
-    assert _assert_no_deprecation(lambda: pyscraper.WebPageCurlCffi) is WebPage
+    assert not hasattr(curl_session_module, "PyscraperCurlCffiSession")
+    assert curl_cffi_page.__all__ == ["WebPage"]
+    assert not hasattr(curl_cffi_page, "WebPageCurlCffi")
 
 
-def test_selenium_aliases_are_supported_when_extra_is_available():
-    import importlib.util
-
+def test_removed_selenium_package_aliases_are_absent():
     if importlib.util.find_spec("selenium") is None:
         pytest.skip("selenium extra not installed")
 
-    import pyscraper
-    from pyscraper.webpage import selenium
-    from pyscraper.webpage.selenium import base, chrome, firefox
+    import pyscraper.webpage.selenium as selenium_package
 
-    assert _assert_no_deprecation(lambda: selenium.WebPageSelenium) is base.SeleniumWebPage
-    assert _assert_no_deprecation(lambda: selenium.WebPageSeleniumChrome) is chrome.WebPage
-    assert _assert_no_deprecation(lambda: selenium.WebPageSeleniumFirefox) is firefox.WebPage
-    assert _assert_no_deprecation(lambda: pyscraper.WebPageSeleniumChrome) is chrome.WebPage
-    assert _assert_no_deprecation(lambda: pyscraper.WebPageSeleniumFirefox) is firefox.WebPage
-
-
-def test_playwright_aliases_are_supported_when_extra_is_available():
-    import importlib.util
-
-    if importlib.util.find_spec("playwright") is None:
-        pytest.skip("playwright extra not installed")
-
-    import pyscraper
-    from pyscraper.webpage import playwright
-    from pyscraper.webpage.playwright import base, chromium, firefox, webkit
-
-    assert _assert_no_deprecation(lambda: playwright.WebPagePlaywright) is base.PlaywrightWebPage
-    assert _assert_no_deprecation(lambda: playwright.WebPagePlaywrightChromium) is chromium.WebPage
-    assert _assert_no_deprecation(lambda: playwright.WebPagePlaywrightFirefox) is firefox.WebPage
-    assert _assert_no_deprecation(lambda: playwright.WebPagePlaywrightWebKit) is webkit.WebPage
-    assert _assert_no_deprecation(lambda: pyscraper.WebPagePlaywrightChromium) is chromium.WebPage
-
-
-def test_webpage_helper_reexports_are_deprecated():
-    import pyscraper.webpage as webpage
-    from pyscraper.webpage import base, helpers
-
-    assert _assert_no_deprecation(lambda: helpers.dump_html) is helpers.dump_html
-    with pytest.warns(DeprecationWarning, match="capture_scroll_screenshots"):
-        assert base.capture_scroll_screenshots is helpers.capture_scroll_screenshots
-    with pytest.warns(DeprecationWarning, match="dump_html"):
-        assert base.dump_html is helpers.dump_html
-    with pytest.warns(DeprecationWarning, match="dump_html"):
-        assert webpage.dump_html is helpers.dump_html
-    with pytest.warns(DeprecationWarning, match="merge_url_params"):
-        assert webpage.merge_url_params is helpers.merge_url_params
-
-
-def test_webfile_compatibility_exports_are_deprecated():
-    import pyscraper.webfile as webfile
-    from pyscraper.webfile import core, errors
-    from pyscraper.webfile.base import FileIOBase, MyTqdm, WebFileMixin
-
-    assert _assert_no_deprecation(lambda: webfile.WebFile) is core.WebFile
-    assert _assert_no_deprecation(lambda: webfile.WebFileError) is errors.WebFileError
-    with pytest.warns(DeprecationWarning, match="FileIOBase"):
-        assert webfile.FileIOBase is FileIOBase
-    with pytest.warns(DeprecationWarning, match="WebFileMixin"):
-        assert webfile.WebFileMixin is WebFileMixin
-    with pytest.warns(DeprecationWarning, match="MyTqdm"):
-        assert webfile.MyTqdm is MyTqdm
-
-
-def test_hlsfile_compatibility_exports_are_deprecated_when_extra_is_available():
-    import importlib.util
-
-    if importlib.util.find_spec("ffmpy") is None or importlib.util.find_spec("m3u8") is None:
-        pytest.skip("hls extra not installed")
-
-    import pyscraper.hlsfile as hlsfile
-    from pyscraper.hlsfile import core, errors, paths
-
-    assert _assert_no_deprecation(lambda: hlsfile.HlsFile) is core.HlsFile
-    assert _assert_no_deprecation(lambda: hlsfile.HlsFileError) is errors.HlsFileError
-    with pytest.warns(DeprecationWarning, match="HlsFileMixin"):
-        assert hlsfile.HlsFileMixin is core.HlsFileMixin
-    with pytest.warns(DeprecationWarning, match="_validate_temp_directory"):
-        assert hlsfile._validate_temp_directory is paths._validate_temp_directory
-
-
-def test_cookie_session_store_shim_warns_on_import():
-    import importlib
-    import sys
-
-    sys.modules.pop("pyscraper.cookies.session_store", None)
-    with pytest.warns(DeprecationWarning, match="session_store is deprecated"):
-        importlib.import_module("pyscraper.cookies.session_store")
-
-
-def test_warn_deprecated_uses_standard_message():
-    with pytest.warns(DeprecationWarning, match="old.name is deprecated; use new.name instead"):
-        warn_deprecated("old.name", "new.name")
-
-
-def test_public_and_deprecated_export_membership():
-    import importlib.util
-
-    import pyscraper
-    import pyscraper.session
-    import pyscraper.webpage
-    from pyscraper.webpage import curl, playwright, requests, selenium
-
-    for name in ("WebPageRequests", "WebPageCurl"):
-        assert name in pyscraper.__all__
-    assert ("WebPageSeleniumChrome" in pyscraper.__all__) is (
-        importlib.util.find_spec("selenium") is not None
-    )
-    assert ("WebPagePlaywrightChromium" in pyscraper.__all__) is (
-        importlib.util.find_spec("playwright") is not None
-    )
-    assert ("WebPageCurlCffi" in pyscraper.__all__) is (
-        importlib.util.find_spec("curl_cffi") is not None
-    )
-    assert "PyscraperRequestsSession" in pyscraper.__all__
-    assert "PyscraperRequestsSession" not in pyscraper.session.__all__
-    assert "PyscraperCurlCffiSession" not in pyscraper.__all__
-    assert "PyscraperCurlCffiSession" not in pyscraper.session.__all__
-    assert ("CaptureSession" in pyscraper.__all__) is (
-        importlib.util.find_spec("playwright") is not None
-    )
-    assert ("RequestEntry" in pyscraper.__all__) is (
-        importlib.util.find_spec("playwright") is not None
-    )
-    assert "SessionCookieMixin" not in pyscraper.__all__
-    assert "SessionCookieMixin" not in pyscraper.session.__all__
-    assert not hasattr(pyscraper, "SessionCookieMixin")
-    assert not hasattr(pyscraper.session, "SessionCookieMixin")
     for name in (
-        "configure_no_proxy_for_remote",
-        "dump_html",
-        "iter_scroll_positions",
-        "merge_url_params",
+        "SeleniumWebPage",
+        "SeleniumWebPageElement",
+        "WebDriverWait",
+        "WebPageSelenium",
+        "WebPageSeleniumChrome",
+        "WebPageSeleniumFirefox",
+        "logger",
+        "webdriver",
     ):
-        assert name not in pyscraper.webpage.__all__
-    assert "WebPageRequests" in requests.__all__
-    assert "WebPageCurl" in curl.__all__
-    assert "WebPageSeleniumFirefox" in selenium.__all__
-    assert "WebPagePlaywrightChromium" in playwright.__all__
+        assert not hasattr(selenium_package, name)
+    assert selenium_package.__all__ == []
 
 
-def test_hlsfile_module_object_aliases_are_deprecated_when_extra_is_available():
-    import importlib.util
+def test_removed_playwright_package_aliases_are_absent():
+    if importlib.util.find_spec("playwright") is None:
+        pytest.skip("playwright extra not installed")
 
+    import pyscraper.webpage.playwright as playwright_package
+
+    for name in (
+        "CaptureSession",
+        "PlaywrightError",
+        "PlaywrightTimeoutError",
+        "PlaywrightWebPage",
+        "PlaywrightWebPageElement",
+        "RequestEntry",
+        "WebPagePlaywright",
+        "WebPagePlaywrightChromium",
+        "WebPagePlaywrightFirefox",
+        "WebPagePlaywrightWebKit",
+        "logger",
+    ):
+        assert not hasattr(playwright_package, name)
+    assert playwright_package.__all__ == []
+
+
+def test_removed_webfile_and_webpage_helper_reexports_are_absent():
+    import pyscraper.webfile as webfile
+    import pyscraper.webpage as webpage
+    import pyscraper.webpage.base as webpage_base
+
+    for name in WEBFILE_DEPRECATED_EXPORTS:
+        assert not hasattr(webfile, name)
+    for name in WEBPAGE_DEPRECATED_HELPERS:
+        assert not hasattr(webpage, name)
+    for name in WEBPAGE_BASE_DEPRECATED_HELPERS:
+        assert not hasattr(webpage_base, name)
+
+
+def test_removed_hlsfile_helper_reexports_are_absent():
     if importlib.util.find_spec("ffmpy") is None or importlib.util.find_spec("m3u8") is None:
         pytest.skip("hls extra not installed")
 
     import pyscraper.hlsfile as hlsfile
-    from pyscraper.hlsfile import _deps, core
 
-    with pytest.warns(DeprecationWarning, match="ffmpy"):
-        assert hlsfile.ffmpy is _deps.ffmpy
-    with pytest.warns(DeprecationWarning, match="shutil"):
-        assert hlsfile.shutil is core.shutil
+    for name in HLSFILE_DEPRECATED_EXPORTS:
+        assert not hasattr(hlsfile, name)
 
 
-def test_restored_top_level_capture_aliases_are_deprecated():
-    import importlib.util
-
-    if importlib.util.find_spec("playwright") is None:
-        pytest.skip("playwright extra not installed")
-
+def test_core_canonical_imports_are_available():
     import pyscraper
-    from pyscraper.webpage.playwright.base import CaptureSession, RequestEntry
+    import pyscraper.webpage as webpage_package
+    from pyscraper import WebPage as TopLevelWebPage
+    from pyscraper.session.cookies import SessionCookieMixin
+    from pyscraper.session.requests import RequestsMixin, Session
+    from pyscraper.webfile import WebFile
+    from pyscraper.webpage.curl import WebPage as CurlPage
+    from pyscraper.webpage.requests import WebPage as RequestsPage
 
-    with pytest.warns(DeprecationWarning, match="CaptureSession"):
-        assert pyscraper.CaptureSession is CaptureSession
-    with pytest.warns(DeprecationWarning, match="RequestEntry"):
-        assert pyscraper.RequestEntry is RequestEntry
-    assert "CaptureSession" in pyscraper.__all__
-    assert "RequestEntry" in pyscraper.__all__
+    assert Session.__name__ == "Session"
+    assert SessionCookieMixin.__name__ == "SessionCookieMixin"
+    assert RequestsMixin.__name__ == "RequestsMixin"
+    assert WebFile.__name__ == "WebFile"
+    assert CurlPage.__name__ == RequestsPage.__name__ == "WebPage"
+    assert TopLevelWebPage is RequestsPage
+    assert pyscraper.WebPage is RequestsPage
+    assert "WebPage" in pyscraper.__all__
+    assert webpage_package.WebPage is not RequestsPage
 
 
-def test_http_session_compatibility_shim_is_deprecated():
-    import importlib
-    import sys
+def test_curl_cffi_canonical_imports_are_available():
+    if importlib.util.find_spec("curl_cffi") is None:
+        pytest.skip("curl_cffi extra not installed")
 
-    from pyscraper.session.lifecycle import HTTPSessionLifecycleMixin
+    from pyscraper.session.curl_cffi import Session as CurlCffiSession
+    from pyscraper.webpage.curl_cffi import WebPage as CurlCffiPage
 
-    sys.modules.pop("pyscraper.http_session", None)
-    with pytest.warns(DeprecationWarning, match="http_session is deprecated"):
-        module = importlib.import_module("pyscraper.http_session")
-
-    assert module.HTTPSessionMixin is HTTPSessionLifecycleMixin
+    assert CurlCffiSession.__name__ == "Session"
+    assert CurlCffiPage.__name__ == "WebPage"
 
 
 def test_exception_translator_apis_are_removed():
-    import importlib.util
-
     import pyscraper
     import pyscraper.errors
     import pyscraper.session
+    import pyscraper.webpage
 
     removed = (
         "ExceptionTranslator",
@@ -249,8 +240,8 @@ def test_exception_translator_apis_are_removed():
         assert not hasattr(pyscraper.errors, name)
     assert importlib.util.find_spec("pyscraper.session.translation") is None
     for cls in (
-        pyscraper.WebPageRequests,
-        pyscraper.WebPageCurl,
         pyscraper.WebFile,
+        pyscraper.webpage.requests.WebPage,
+        pyscraper.webpage.curl.WebPage,
     ):
         assert "exception_translator" not in cls.__init__.__code__.co_varnames

@@ -1034,129 +1034,70 @@ class TestRequestsIntegration:
         owned_close.assert_called_once()
 
 
-class _CurlCookieWrapper(dict):
-    """Structural stand-in for curl_cffi's mapping facade over ``.jar``."""
+def test_page_and_file_reject_unsupported_session_cookie_container():
+    import importlib.util
+    from collections.abc import Mapping
 
-    def __init__(self, jar=None):
-        super().__init__()
-        self.jar = jar or HttpCookieJar()
-        self.mapping_calls = []
+    from pyscraper import UnsupportedCookieSessionError
 
-    def __getitem__(self, key):
-        return self.jar._find_no_duplicates(key).value
+    class UnsupportedSession:
+        def __init__(self, cookies=None):
+            self.headers = {}
+            self.cookies = {} if cookies is None else cookies
 
-    def __iter__(self):
-        return iter({cookie.name for cookie in self.jar})
+        def close(self):
+            pass
 
-    def __len__(self):
-        return len({cookie.name for cookie in self.jar})
+    class CurlLikeWrapper:
+        def __init__(self):
+            self.jar = HttpCookieJar()
 
-    def clear(self):
-        self.mapping_calls.append("clear")
-        super().clear()
+    class ReadOnlyMapping(Mapping):
+        def __getitem__(self, key):
+            raise KeyError(key)
 
-    def update(self, *args, **kwargs):
-        self.mapping_calls.append("update")
-        return super().update(*args, **kwargs)
+        def __iter__(self):
+            return iter(())
 
+        def __len__(self):
+            return 0
 
-class _CurlLikeSession:
-    def __init__(self, cookies):
-        self.cookies = cookies
-        self.headers = {}
-        self.closed = False
+    bad_requests_session = requests.Session()
+    bad_requests_session.cookies = ReadOnlyMapping()
 
-    def close(self):
-        self.closed = True
+    sessions = [
+        UnsupportedSession({}),
+        UnsupportedSession(HttpCookieJar()),
+        UnsupportedSession(CurlLikeWrapper()),
+        bad_requests_session,
+    ]
 
+    for session in sessions:
+        with pytest.raises(UnsupportedCookieSessionError):
+            WebPageRequests("https://example.com/", session=session).open_session()
+        with pytest.raises(UnsupportedCookieSessionError):
+            WebPageRequests("https://example.com/", session=session).open()
+        with pytest.raises(UnsupportedCookieSessionError):
+            WebPageRequests("https://example.com/", session=session).exists()
 
-def _scoped_curl_cookies():
-    from pyscraper.cookies.model import cookie_to_http_cookie
+        with pytest.raises(UnsupportedCookieSessionError):
+            WebFile("https://example.com/", session=session).open_session()
+        with pytest.raises(UnsupportedCookieSessionError):
+            WebFile("https://example.com/", session=session).open()
+        with pytest.raises(UnsupportedCookieSessionError):
+            WebFile("https://example.com/", session=session).exists()
 
-    jar = CookieJar(
-        [
-            _cookie(
-                "sid",
-                "host",
-                domain="example.com",
-                path="/app",
-                secure=True,
-                expires=4102444800,
-            ),
-            _cookie("sid", "sub", domain="sub.example.com", path="/app"),
-        ]
-    )
-    raw = HttpCookieJar()
-    for cookie in jar:
-        raw.set_cookie(cookie_to_http_cookie(cookie))
-    return _CurlCookieWrapper(raw), jar
+    if (
+        importlib.util.find_spec("ffmpy") is not None
+        and importlib.util.find_spec("m3u8") is not None
+    ):
+        from pyscraper import HlsFile
 
-
-class TestCurlCompatibleSessionCookies:
-    def test_open_session_preserves_scoped_attributes_and_container(self):
-        wrapper, original = _scoped_curl_cookies()
-        raw_jar = wrapper.jar
-        session = _CurlLikeSession(wrapper)
-        page = WebPageRequests("https://example.com/", session=session)
-
-        page.open_session()
-
-        cookies = list(page.cookies)
-        assert {(c.name, c.domain, c.path) for c in cookies} == {
-            ("sid", "example.com", "/app"),
-            ("sid", "sub.example.com", "/app"),
-        }
-        host_cookie = next(c for c in cookies if c.domain == "example.com")
-        assert host_cookie.value == "host"
-        assert host_cookie.secure is True
-        assert host_cookie.expires == 4102444800
-        assert session.cookies is wrapper
-        assert session.cookies.jar is raw_jar
-        assert wrapper.mapping_calls == []
-
-        page.close_session()
-
-        assert session.cookies is wrapper
-        assert session.cookies.jar is raw_jar
-        assert wrapper.mapping_calls == []
-        assert {
-            (c.name, c.domain, c.path, c.value) for c in CookieJar.from_http_cookiejar(raw_jar)
-        } == {
-            ("sid", "example.com", "/app", "host"),
-            ("sid", "sub.example.com", "/app", "sub"),
-        }
-
-    def test_structural_jar_without_subclass_preserves_attributes(self):
-        wrapper, _ = _scoped_curl_cookies()
-        wrapper.jar = _StructuralJar(wrapper.jar)
-        session = _CurlLikeSession(wrapper)
-        page = WebPageRequests("https://example.com/", session=session)
-
-        page.open_session()
-        cookies = {(c.name, c.domain, c.path, c.secure) for c in page.cookies}
-        page.close_session()
-
-        assert cookies == {
-            ("sid", "example.com", "/app", True),
-            ("sid", "sub.example.com", "/app", False),
-        }
-        assert wrapper.mapping_calls == []
-
-    def test_webfile_open_session_preserves_curl_cookie_attributes(self):
-        wrapper, _ = _scoped_curl_cookies()
-        session = _CurlLikeSession(wrapper)
-
-        wf = WebFile("https://example.com/", session=session)
-        wf.open_session()
-        cookies = {(c.name, c.domain, c.path, c.secure) for c in wf.cookies}
-        wf.close_session()
-
-        assert cookies == {
-            ("sid", "example.com", "/app", True),
-            ("sid", "sub.example.com", "/app", False),
-        }
-        assert session.cookies is wrapper
-        assert wrapper.mapping_calls == []
+        hls = HlsFile(
+            "https://example.com/list.m3u8", session=UnsupportedSession(CurlLikeWrapper())
+        )
+        with pytest.raises(UnsupportedCookieSessionError):
+            _ = hls.m3u8_obj
 
 
 class TestSessionCookiePolicy:
@@ -1358,9 +1299,7 @@ def test_curl_cffi_backend_does_not_import_requests():
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             imported_modules.append(node.module)
 
-    assert not any(
-        name == "requests" or name.startswith("pyscraper.requests") for name in imported_modules
-    )
+    assert not any(name == "requests" for name in imported_modules)
 
 
 class _SpyLock:
@@ -1950,25 +1889,10 @@ class TestCurlCffiCookiesConversion:
         assert wrapper.mapping_calls == 0
 
 
-def test_cookie_store_modules_are_documented_and_compatible():
-    import importlib
-    import sys
+def test_cookie_store_modules_are_documented():
     from pathlib import Path
 
     import pyscraper.cookies
-    from pyscraper.cookies import legacy_containers, store
-
-    sys.modules.pop("pyscraper.cookies.session_store", None)
-    with pytest.warns(DeprecationWarning, match="session_store is deprecated"):
-        session_store = importlib.import_module("pyscraper.cookies.session_store")
-
-    assert session_store.CookieStore is store.CookieStore
-    assert session_store.apply_cookie_jar is store.apply_cookie_jar
-    assert session_store._read_session_cookie_jar is legacy_containers.read_legacy_cookie_jar
-    assert (
-        session_store._transform_session_cookie_jar
-        is legacy_containers.transform_legacy_cookie_jar
-    )
 
     architecture = Path("docs/development/architecture.md").read_text()
     package_dir = Path(pyscraper.cookies.__file__).parent

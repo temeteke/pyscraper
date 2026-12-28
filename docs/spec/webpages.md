@@ -10,21 +10,25 @@ the module inventory.
 ## Optional browser backends
 
 Selenium, Playwright, and curl_cffi are optional extras; importing a missing
-backend raises an `ImportError` with the matching
-`pip install "pyscraper[...]"` hint. Top-level `pyscraper` backend names are
-loaded lazily so core HTTP/file use needs no browser dependencies. Direct
-attribute access on a missing optional backend raises `ImportError`, so use
-`importlib.util.find_spec()` for feature detection instead of `hasattr()`.
+backend module raises an `ImportError` with the matching
+`pip install "pyscraper[...]"` hint. Import optional backends from their
+canonical modules only; `import pyscraper` does not load browser packages or
+`curl_cffi`, so core HTTP/file use needs no optional dependencies. Lazy
+top-level optional exports are limited to `HlsFile` / `HlsFileError`; accessing
+them without the `hls` extra raises `ImportError`, so use
+`importlib.util.find_spec()` for optional-feature detection instead of
+`hasattr()`.
 
-`curl_cffi.requests` is imported when the curl_cffi backend module loads, while
-its top-level export remains lazy. Importing either browser package loads its
-base and all variant submodules; top-level browser exports remain lazy so core
-imports do not load those packages.
+`curl_cffi.requests` is imported when the curl_cffi backend module loads.
+Importing either browser package loads its base and all variant submodules.
 
 ## Backend classes
 
 `WebPage` (in `pyscraper.webpage`) is the abstract base class (HTML
-fetching/parsing contract, XPath selectors). Each backend subclasses it:
+fetching/parsing contract, XPath selectors). Each backend subclasses it.
+`pyscraper.WebPage` is the concrete requests backend (the `WebPage` class in
+`pyscraper.webpage.requests`, re-exported at the package root alongside
+`pyscraper.WebFile`):
 
 - `pyscraper.webpage.requests.WebPage` (`WebPageHTTPMixin`, `RequestsMixin`,
   base `WebPage`) - plain HTTP via `requests`
@@ -49,17 +53,12 @@ fetching/parsing contract, XPath selectors). Each backend subclasses it:
   `pyscraper.webpage.playwright.webkit.WebPage`.
   `pyscraper.webpage.playwright.base` provides `RequestEntry` /
   `CaptureSession` for network capture, and `PlaywrightWebPage` provides
-  `save_storage_state()` for client-owned persistence. Top-level
-  `pyscraper.CaptureSession` and `pyscraper.RequestEntry` remain deprecated
-  compatibility aliases to these classes.
+  `save_storage_state()` for client-owned persistence.
 
-Legacy class names remain supported compatibility aliases to the same canonical
-classes: `WebPageRequests`, `WebPageCurlCffi`, and `WebPageCurl` are also
-available as top-level `pyscraper` exports. For browser backends, package-level
-base aliases `WebPageSelenium` / `WebPagePlaywright` and variant aliases
-(`WebPageSeleniumFirefox`, `WebPagePlaywrightChromium`, etc.) remain on their
-browser packages; the variant aliases also remain top-level `pyscraper`
-exports. Canonical module imports remain the preferred API.
+Each backend is imported from its canonical module path, with the standard
+requests backend also available as top-level `pyscraper.WebPage` (matching
+`pyscraper.WebFile`). Compatibility class aliases and other top-level backend
+shortcuts are not provided.
 
 ## Lifecycle and state
 

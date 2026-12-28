@@ -448,10 +448,9 @@ class TestStatusCode:
         ids=["timeout", "connect-timeout", "read-timeout"],
     )
     def test_timeout_is_request_timeout_without_status_code(self, mocker, failure):
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.side_effect = failure
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(side_effect=failure)
         with pytest.raises(WebFileRequestTimeoutError) as exc:
             with WebFile("https://example.com/file", session=session):
                 pass
@@ -460,11 +459,10 @@ class TestStatusCode:
         assert exc.value.status_code is None
 
     def test_request_residue_wraps_as_webfile_error(self, mocker):
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
         failure = requests.exceptions.TooManyRedirects("loop")
-        session.get.side_effect = failure
+        session.get = mocker.Mock(side_effect=failure)
         with pytest.raises(WebFileError) as exc:
             with WebFile("https://example.com/file", session=session):
                 pass
@@ -472,11 +470,10 @@ class TestStatusCode:
         assert exc.value.status_code is None
 
     def test_invalid_url_wraps_as_webfile_error(self, mocker):
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
         failure = requests.exceptions.InvalidURL("bad url")
-        session.get.side_effect = failure
+        session.get = mocker.Mock(side_effect=failure)
         with pytest.raises(WebFileError) as exc:
             with WebFile("https://example.com/file", session=session):
                 pass
@@ -506,10 +503,9 @@ class TestStatusCode:
         ],
     )
     def test_requests_transport_exceptions_are_normalized(self, mocker, failure, expected):
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.side_effect = failure
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(side_effect=failure)
         with pytest.raises(expected) as exc:
             with WebFile("https://example.com/file", session=session):
                 pass
@@ -518,10 +514,11 @@ class TestStatusCode:
         assert exc.value.status_code is None
 
     def test_webpage_response_errors_carry_status_and_url(self, mocker, mock_http_response):
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = mock_http_response(404, b"", {}, "https://example.com/missing")
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(
+            return_value=mock_http_response(404, b"", {}, "https://example.com/missing")
+        )
         with pytest.raises(WebPageClientError) as exc:
             with WebPageRequests(
                 "https://example.com/missing",
@@ -533,10 +530,11 @@ class TestStatusCode:
         assert exc.value.url == "https://example.com/missing"
 
     def test_webfile_response_errors_carry_status_and_url(self, mocker, mock_http_response):
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = mock_http_response(503, b"", {}, "https://example.com/file")
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(
+            return_value=mock_http_response(503, b"", {}, "https://example.com/file")
+        )
         with pytest.raises(WebFileServerError) as exc:
             with WebFile("https://example.com/file", session=session):
                 pass
@@ -544,9 +542,8 @@ class TestStatusCode:
         assert exc.value.url == "https://example.com/file"
 
     def test_webpage_raise_for_status(self, mocker, mock_http_response):
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
         page = WebPageRequests("https://example.com/", session=session)
 
         with pytest.raises(WebPageError, match="not opened"):
@@ -554,7 +551,7 @@ class TestStatusCode:
 
         for status in (200, 301):
             response = mock_http_response(status, b"", {}, "https://example.com/")
-            session.get.return_value = response
+            session.get = mocker.Mock(return_value=response)
             page.open()
             assert page.raise_for_status() is None
             response.close.assert_not_called()
@@ -562,7 +559,7 @@ class TestStatusCode:
 
         for status, expected in ((404, WebPageClientError), (500, WebPageServerError)):
             response = mock_http_response(status, b"", {}, "https://example.com/err")
-            session.get.return_value = response
+            session.get = mocker.Mock(return_value=response)
             page.open()
             with pytest.raises(expected) as exc:
                 page.raise_for_status()
@@ -582,10 +579,9 @@ class TestStatusCode:
         self, mocker, mock_http_response
     ):
         response = mock_http_response(503, b"", {}, "https://example.com/err")
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = response
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(return_value=response)
         page = WebPageRequests(
             "https://example.com/err",
             session=session,
@@ -605,10 +601,9 @@ class TestStatusCode:
 
     def test_webpage_auto_raise_for_status_closes_owned_session(self, mocker, mock_http_response):
         response = mock_http_response(404, b"", {}, "https://example.com/missing")
-        owned_session = mocker.Mock()
-        owned_session.headers = {}
-        owned_session.cookies = {}
-        owned_session.get.return_value = response
+        owned_session = requests.Session()
+        owned_session.close = mocker.Mock(wraps=owned_session.close)
+        owned_session.get = mocker.Mock(return_value=response)
         page = WebPageRequests("https://example.com/missing", raise_for_status=True)
         page._create_session = mocker.Mock(return_value=owned_session)
 
@@ -621,11 +616,12 @@ class TestStatusCode:
         response.close.assert_called_once()
 
     def test_webpage_default_keeps_non_2xx_open(self, mocker, mock_http_response):
-        session = mocker.Mock()
-        session.headers = {"User-Agent": "test"}
-        session.cookies = {}
-        session.get.return_value = mock_http_response(
-            404, b"not found", {}, "https://example.com/missing"
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.headers.clear()
+        session.headers.update({"User-Agent": "test"})
+        session.get = mocker.Mock(
+            return_value=mock_http_response(404, b"not found", {}, "https://example.com/missing")
         )
         page = WebPageRequests("https://example.com/missing", session=session)
         page.open()
@@ -649,10 +645,11 @@ class TestStatusCode:
                 self.response_calls += 1
                 return super().open_response()
 
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = mock_http_response(404, b"", {}, "https://example.com/missing")
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(
+            return_value=mock_http_response(404, b"", {}, "https://example.com/missing")
+        )
         page = RecordingPage(
             "https://example.com/missing",
             session=session,
@@ -665,18 +662,18 @@ class TestStatusCode:
         assert page.response_calls == 1
 
     def test_webpage_exists_server_error_returns_false(self, mocker, mock_http_response):
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = mock_http_response(503, b"", {}, "https://example.com/err")
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(
+            return_value=mock_http_response(503, b"", {}, "https://example.com/err")
+        )
         page = WebPageRequests("https://example.com/err", session=session)
         assert page.exists() is False
         assert page.response is None
 
     def test_webfile_raise_for_status(self, mocker, mock_http_response):
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
         wf = WebFile("https://example.com/file", session=session)
 
         with pytest.raises(WebFileError, match="not opened"):
@@ -684,7 +681,7 @@ class TestStatusCode:
 
         for status in (200, 301):
             response = mock_http_response(status, b"<html></html>", {}, "https://example.com/file")
-            session.get.return_value = response
+            session.get = mocker.Mock(return_value=response)
             wf.open()
             assert wf.raise_for_status() is None
             response.close.assert_not_called()
@@ -692,7 +689,7 @@ class TestStatusCode:
 
         for status, expected in ((404, WebFileClientError), (500, WebFileServerError)):
             response = mock_http_response(status, b"", {}, "https://example.com/err")
-            session.get.return_value = response
+            session.get = mocker.Mock(return_value=response)
             wf = WebFile(
                 "https://example.com/err",
                 session=session,
@@ -708,11 +705,10 @@ class TestStatusCode:
             wf.close()
 
     def test_webfile_auto_raise_for_status_default_and_opt_out(self, mocker, mock_http_response):
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
         response = mock_http_response(404, b"not found", {}, "https://example.com/err")
-        session.get.return_value = response
+        session.get = mocker.Mock(return_value=response)
 
         with pytest.raises(WebFileClientError) as exc:
             with WebFile("https://example.com/err", session=session):
@@ -721,8 +717,8 @@ class TestStatusCode:
         assert exc.value.url == "https://example.com/err"
         response.close.assert_called_once()
 
-        session.get.return_value = mock_http_response(
-            404, b"not found", {}, "https://example.com/err"
+        session.get = mocker.Mock(
+            return_value=mock_http_response(404, b"not found", {}, "https://example.com/err")
         )
         wf = WebFile(
             "https://example.com/err",
@@ -737,10 +733,9 @@ class TestStatusCode:
 
     def test_webfile_auto_raise_for_status_closes_owned_session(self, mocker, mock_http_response):
         response = mock_http_response(503, b"", {}, "https://example.com/err")
-        owned_session = mocker.Mock()
-        owned_session.headers = {}
-        owned_session.cookies = {}
-        owned_session.get.return_value = response
+        owned_session = requests.Session()
+        owned_session.close = mocker.Mock(wraps=owned_session.close)
+        owned_session.get = mocker.Mock(return_value=response)
         wf = WebFile("https://example.com/err")
         wf._create_session = mocker.Mock(return_value=owned_session)
 
@@ -769,11 +764,10 @@ class TestStatusCode:
         assert wf.raise_for_status() is None
 
     def test_webfile_exists_ignores_auto_raise_for_status(self, mocker, mock_http_response):
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = mock_http_response(
-            404, b"not found", {}, "https://example.com/missing"
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(
+            return_value=mock_http_response(404, b"not found", {}, "https://example.com/missing")
         )
         wf = WebFile(
             "https://example.com/missing",
@@ -785,8 +779,8 @@ class TestStatusCode:
         assert wf.response is None
         assert wf._raise_for_status is True
 
-        session.get.return_value = mock_http_response(
-            503, b"unavailable", {}, "https://example.com/missing"
+        session.get = mocker.Mock(
+            return_value=mock_http_response(503, b"unavailable", {}, "https://example.com/missing")
         )
         assert wf.exists() is False
         assert wf.response is None
@@ -1154,10 +1148,9 @@ class TestWebFileDownloadSize:
             b"x" * 100,
             {"Content-Range": "bytes 0-99/*", "Content-Length": "100"},
         )
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = response
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(return_value=response)
         wf = WebFile(
             "https://example.com/file",
             session=session,
@@ -1172,10 +1165,9 @@ class TestWebFileDownloadSize:
         self, mocker, mock_http_response, tmp_path
     ):
         response = mock_http_response(200, b"x", {"Content-Length": "abc"})
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = response
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(return_value=response)
         wf = WebFile(
             "https://example.com/file",
             session=session,
@@ -1310,10 +1302,9 @@ class TestRequestsCurlTranslation:
         ],
     )
     def test_requests_open_response(self, mocker, failure, expected):
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.side_effect = failure
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(side_effect=failure)
         with pytest.raises(expected) as exc:
             with WebPageRequests("https://example.com", session=session):
                 pass
@@ -1322,10 +1313,9 @@ class TestRequestsCurlTranslation:
         assert exc.value.status_code is None
 
     def test_requests_connect_timeout_is_not_connection_error(self, mocker):
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.side_effect = requests.exceptions.ConnectTimeout("slow")
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(side_effect=requests.exceptions.ConnectTimeout("slow"))
         with pytest.raises(WebPageConnectTimeoutError) as exc:
             WebPageRequests("https://example.com", session=session).open()
         assert not isinstance(exc.value, WebPageConnectionError)
@@ -1334,10 +1324,9 @@ class TestRequestsCurlTranslation:
 
     def test_requests_exists_propagates_connection_error(self, mocker):
         failure = requests.exceptions.ConnectionError("dns")
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.side_effect = failure
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(side_effect=failure)
 
         with pytest.raises(WebPageConnectionError) as exc:
             WebPageRequests("https://example.com", session=session).exists()
@@ -1381,10 +1370,9 @@ class TestRequestsCurlTranslation:
 class TestHlsTranslation:
     def test_playlist_connection_failure_propagates_webfile_error(self, mocker):
         failure = requests.exceptions.ConnectionError("boom")
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.side_effect = failure
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(side_effect=failure)
         hls = HlsFile("https://example.com/v.m3u8", session=session)
         with pytest.raises(WebFileConnectionError) as exc:
             _ = hls.m3u8_obj
@@ -1403,10 +1391,9 @@ class TestHlsTranslation:
             "https://example.com/list.m3u8",
         )
         response.raise_for_status = mocker.Mock(side_effect=failure)
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = response
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(return_value=response)
         hls = HlsFile("https://example.com/list.m3u8", session=session)
         with pytest.raises(CustomStatusError, match="custom status") as exc:
             _ = hls.m3u8_obj
@@ -1422,10 +1409,9 @@ class TestHlsTranslation:
                 return b"\xff\xfe invalid"
 
         response.raw = _Raw()
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = response
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(return_value=response)
         hls = HlsFile("https://example.com/v.m3u8", session=session)
         with pytest.raises(HlsFileError) as exc:
             _ = hls.m3u8_obj
@@ -1439,10 +1425,9 @@ class TestHlsTranslation:
             {"Content-Type": "application/vnd.apple.mpegurl"},
             "https://example.com/bad.m3u8",
         )
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = response
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(return_value=response)
         hls = HlsFile("https://example.com/bad.m3u8", session=session)
         with pytest.raises(HlsFileError) as exc:
             _ = hls.m3u8_obj
@@ -1466,10 +1451,9 @@ class TestHlsTranslation:
             {"Content-Type": "application/vnd.apple.mpegurl"},
             "https://example.com/empty.m3u8",
         )
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = response
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(return_value=response)
         hls = HlsFile("https://example.com/empty.m3u8", session=session)
         with pytest.raises(HlsFileError, match="Empty playlist"):
             _ = hls.m3u8_obj
@@ -1481,10 +1465,9 @@ class TestHlsTranslation:
             {"Content-Type": "application/vnd.apple.mpegurl"},
             "https://example.com/empty.m3u8",
         )
-        session = mocker.Mock()
-        session.headers = {}
-        session.cookies = {}
-        session.get.return_value = response
+        session = requests.Session()
+        session.close = mocker.Mock(wraps=session.close)
+        session.get = mocker.Mock(return_value=response)
         hls = HlsFile("https://example.com/empty.m3u8", session=session)
         assert hls.exists() is False
 
