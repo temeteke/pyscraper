@@ -163,7 +163,7 @@ def mock_useragent(request, mocker):
     mock_ua = Mock()
     mock_ua.random = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
     mocker.patch("fake_useragent.UserAgent", return_value=mock_ua)
-    mocker.patch("pyscraper.session.lifecycle.UserAgent", return_value=mock_ua)
+    mocker.patch("pyscraper.session.user_agent.UserAgent", return_value=mock_ua)
 
     yield
 

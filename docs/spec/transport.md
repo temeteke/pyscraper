@@ -44,9 +44,22 @@ they use the browser's own cookie and session APIs.
 Owned requests sessions apply pyscraper's internal host-only cookie policy when
 preparing each request. For curl_cffi, request/redirect/cookie matching is
 delegated to curl_cffi/libcurl; pyscraper converts the canonical jar into
-curl_cffi's container and refreshes its canonical cookie view. HTTP pages using curl_cffi
-sessions avoid injecting the default User-Agent when `impersonate=` is active
-so impersonation headers are not overridden.
+curl_cffi's container and refreshes its canonical cookie view.
+
+Owned requests sessions initialize a random desktop User-Agent instead of the
+transport default. Owned curl_cffi sessions do the same only when no
+`impersonate=` option was given and the session has no explicit `User-Agent`
+header; `impersonate=` and explicit headers take precedence so impersonation
+headers and TLS fingerprints stay aligned. The `impersonate=` guard covers
+session-level impersonation; other curl_cffi fingerprint options are not
+inspected. A header key that is present is explicit even when its value is
+empty.
+
+The shared session lifecycle only injects a default User-Agent when the bound
+session (owned or borrowed) has no `User-Agent` header key. It does not
+overwrite an existing session-owned or explicit value, and it does not generate
+a second User-Agent for an owned session. An external session with no
+`User-Agent` header still receives the default.
 
 Request headers are merged case-insensitively into the existing session header
 container without replacing it. Keys differing only by case are removed before
@@ -65,7 +78,10 @@ objects and provides the shared lifecycle, request-header/User-Agent handling,
 and canonical cookie state. `pyscraper.webpage.requests.WebPage`,
 `WebFile`, and `HlsFile` use this mixin; callers extending those families can
 subclass it without reimplementing
-session lifecycle management.
+session lifecycle management. Custom `_create_session()` overrides are expected
+to return a session with the desired User-Agent configured (normally a
+`pyscraper.session.requests.Session`); the lifecycle only fills an absent
+`User-Agent` and does not replace a transport's built-in default.
 
 ### Borrowed sessions
 

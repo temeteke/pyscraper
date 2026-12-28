@@ -18,8 +18,10 @@ pyscraper/
   session/
     __init__.py            Public session exports
     cookies.py             Known-session cookie access and SessionCookieMixin
+    headers.py             Case-insensitive header lookup helpers
     lifecycle.py           Consumer-side HTTP session lifecycle/headers/UA mixin
     state.py               Consumer-side canonical cookie and bound-session state
+    user_agent.py          Shared desktop User-Agent generator
     requests.py            Owned requests Session and host-only preparation
     curl_cffi.py           Optional owned curl_cffi session subclass and import guard
   webfile/
@@ -134,7 +136,10 @@ pyscraper/
   lifecycle methods. `RequestsMixin` subclasses the lifecycle mixin to create
   the owned requests session. The requests backend, `WebFile`, and `HlsFile` use
   `RequestsMixin`; the curl_cffi backend uses `HTTPSessionLifecycleMixin`
-  directly.
+  directly. `pyscraper/session/user_agent.py` owns the shared desktop
+  User-Agent generator used by the owned requests and curl_cffi sessions and
+  by the lifecycle's external-session fallback. `pyscraper/session/headers.py`
+  provides the case-insensitive header lookup shared by those paths.
   The full contract is in [Transport](../spec/transport.md).
 - `WebFile` (`WebFileMixin`, `RequestsMixin`, `FileIOBase`) handles downloads
   with range requests, progress callbacks, and seek support.

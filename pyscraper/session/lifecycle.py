@@ -1,40 +1,17 @@
 import logging
-from functools import lru_cache
-
-from fake_useragent import UserAgent
 
 from pyscraper.cookies.model import CookieInput, CookieJar
+from pyscraper.session.headers import (
+    has_header,
+    header_value,
+)
+from pyscraper.session.headers import (
+    header_name as _header_name,
+)
 from pyscraper.session.state import SessionCookieState
+from pyscraper.session.user_agent import random_user_agent
 
 logger = logging.getLogger(__name__)
-
-
-@lru_cache(maxsize=8)
-def _make_user_agent(cls):
-    """Build (and cache) a desktop UserAgent for the given class.
-
-    Keyed by class so test patches (``mocker.patch(...UserAgent)`` install
-    a fresh ``MagicMock`` per test) never observe a stale cached instance,
-    while production use keeps a single shared instance.
-    """
-    return cls(platforms="desktop")
-
-
-def _get_user_agent():
-    """Return the shared desktop UserAgent, created lazily (import stays offline)."""
-    return _make_user_agent(UserAgent)
-
-
-def _header_name(key):
-    return str(key).lower()
-
-
-def _find_header(container, name):
-    target = _header_name(name)
-    for key, value in container.items():
-        if _header_name(key) == target:
-            return value
-    return None
 
 
 def _merge_headers(container, headers):
@@ -166,19 +143,14 @@ class HTTPSessionLifecycleMixin:
                 self._harvest_replaced_session(self._owned_session)
             if self.session is None:
                 self.session = self._create_session()
-                if self._should_inject_default_user_agent():
-                    _merge_headers(
-                        self.session.headers,
-                        {"User-Agent": _get_user_agent().random},
-                    )
                 self._owned_session = self.session
 
-            if self._should_inject_default_user_agent() and not _find_header(
+            if self._should_inject_default_user_agent() and not has_header(
                 self.session.headers, "User-Agent"
             ):
                 _merge_headers(
                     self.session.headers,
-                    {"User-Agent": _get_user_agent().random},
+                    {"User-Agent": random_user_agent()},
                 )
 
             _merge_headers(self.session.headers, self.request_headers)
@@ -261,7 +233,4 @@ class HTTPSessionLifecycleMixin:
 
     @property
     def user_agent(self):
-        for key, value in self.headers.items():
-            if str(key).lower() == "user-agent":
-                return value
-        return None
+        return header_value(self.headers, "User-Agent")

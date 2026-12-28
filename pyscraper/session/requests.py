@@ -4,6 +4,7 @@ from requests.structures import CaseInsensitiveDict
 
 from pyscraper.cookies.model import HostOnlyCookiePolicy
 from pyscraper.session.lifecycle import HTTPSessionLifecycleMixin
+from pyscraper.session.user_agent import random_user_agent
 
 from .cookies import SessionCookieMixin
 
@@ -19,6 +20,10 @@ def _has_explicit_cookie_header(request, session):
 
 class Session(SessionCookieMixin, requests.Session):
     """requests.Session owned by pyscraper with host-only cookie preparation."""
+
+    def __init__(self):
+        super().__init__()
+        self.headers["User-Agent"] = random_user_agent()
 
     def prepare_request(self, request):
         # Check before super() because afterwards a generated Cookie header cannot be
