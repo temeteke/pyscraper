@@ -10,6 +10,9 @@ in [`pyscraper/webfile/errors.py`](../../pyscraper/webfile/errors.py), and
 `WebPage*` / `WebFile*` / `HlsFile*` families, so callers can catch failures
 cross-cutting with a single `except PyscraperError`.
 `WebPageBrowserError` is the unified generic browser automation failure.
+The top-level `pyscraper` package exports `PyscraperError`, `WebPageError`,
+`WebFileError`, and `HlsFileError`; detailed exception subclasses are imported
+from `pyscraper.webpage` or `pyscraper.webfile`.
 
 Built-in translation classifies transport failures into the typed exception
 hierarchies below.

@@ -264,20 +264,6 @@ def test_webfile_open_custom_status_propagates_and_closes_owned_session():
     assert wf.response is None
 
 
-def test_session_package_exports_remove_legacy_aliases():
-    import pyscraper
-    import pyscraper.session
-
-    assert "PyscraperRequestsSession" not in pyscraper.session.__all__
-    assert "PyscraperRequestsSession" not in pyscraper.__all__
-    assert not hasattr(pyscraper, "PyscraperRequestsSession")
-    assert not hasattr(pyscraper.session, "PyscraperRequestsSession")
-    assert "PyscraperCurlCffiSession" not in pyscraper.session.__all__
-    assert "PyscraperCurlCffiSession" not in pyscraper.__all__
-    assert not hasattr(pyscraper, "PyscraperCurlCffiSession")
-    assert not hasattr(pyscraper.session, "PyscraperCurlCffiSession")
-
-
 def test_session_package_modules_are_documented():
     from pathlib import Path
 

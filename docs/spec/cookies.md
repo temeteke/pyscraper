@@ -51,7 +51,7 @@ Public cookie imports: `Cookie`, `CookieJar`, `CookieInput`, and
 `coerce_cookie_jar` are exported from `pyscraper.cookies` (`Cookie` and
 `CookieJar` also from `pyscraper`). Session-oriented `apply_cookie_jar`,
 `read_session_cookie_jar`, and `UnsupportedCookieSessionError` are exported
-from `pyscraper`, `pyscraper.session`, and `pyscraper.session.cookies`. Live
+from `pyscraper.session` and `pyscraper.session.cookies`. Live
 transport-session cookie access is specified in
 [Transport](transport.md#transport-cookie-access).
 

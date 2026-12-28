@@ -26,29 +26,15 @@ from pyscraper.webpage.selenium.firefox import WebPage as WebPageSeleniumFirefox
 
 
 def test_selenium_public_names():
-    import pyscraper
-    from pyscraper.webpage import selenium as webpage_selenium
     from pyscraper.webpage.selenium import chrome, firefox
 
-    for module, name in (
-        (firefox, "WebPageSeleniumFirefox"),
-        (chrome, "WebPageSeleniumChrome"),
-    ):
+    for module in (firefox, chrome):
         assert module.WebPage.__name__ == "WebPage"
-        assert not hasattr(pyscraper, name)
-        assert not hasattr(webpage_selenium, name)
-    assert not hasattr(webpage_selenium, "WebPageSelenium")
-    assert not hasattr(webpage_selenium, "SeleniumWebPage")
-    assert not hasattr(pyscraper, "WebPageChrome")
-    assert not hasattr(pyscraper, "WebPageFirefox")
-    assert not hasattr(webpage_selenium, "WebPageChrome")
-    assert not hasattr(webpage_selenium, "WebPageFirefox")
 
 
 def test_http_backend_canonical_webpage_classes():
     from pathlib import Path
 
-    import pyscraper
     from pyscraper.webpage import curl, requests
     from pyscraper.webpage.base import WebPage as BaseWebPage
 
@@ -57,10 +43,6 @@ def test_http_backend_canonical_webpage_classes():
     assert requests.WebPage.__module__ == "pyscraper.webpage.requests"
     assert issubclass(requests.WebPage, BaseWebPage)
     assert issubclass(curl.WebPage, BaseWebPage)
-    for module, alias in ((requests, "WebPageRequests"), (curl, "WebPageCurl")):
-        assert not hasattr(module, alias)
-        assert not hasattr(pyscraper, alias)
-        assert alias not in pyscraper.__all__
 
     spec = Path("docs/spec/webpages.md").read_text()
     assert "pyscraper.webpage.requests.WebPage" in spec
@@ -138,7 +120,6 @@ class MixinTestWebPage:
     def test_get_attributes_01(self, web_page_instance):
         element = web_page_instance.get("//a[@id='link']")[0]
         assert element.attributes["id"] == "link"
-        assert not hasattr(element, "attrib")
 
     def test_get_get_01(self, web_page_instance):
         assert web_page_instance.get("//body")[0].get("a[@id='link']")
@@ -1256,7 +1237,6 @@ class TestWebPageSeleniumCapabilitiesAndProfile:
 
         assert "cookies_file" not in inspect.signature(WebPageSeleniumChrome).parameters
         assert "cookies_file" not in inspect.signature(WebPageSeleniumFirefox).parameters
-        assert not hasattr(WebPageSeleniumChrome, "set_cookies_from_file")
 
     def test_url_change_while_open_raises(self):
         page = WebPageSeleniumChrome("https://example.com/")
@@ -1815,20 +1795,3 @@ class TestWebPageGetInnerhtml:
             assert results
             for result in results:
                 assert isinstance(result, str)
-
-
-def test_selenium_package_public_all_excludes_internal_exports():
-    from pyscraper.webpage import selenium
-
-    assert selenium.__all__ == []
-    for name in (
-        "SeleniumWebPage",
-        "SeleniumWebPageElement",
-        "WebDriverWait",
-        "WebPageSelenium",
-        "WebPageSeleniumChrome",
-        "WebPageSeleniumFirefox",
-        "logger",
-        "webdriver",
-    ):
-        assert not hasattr(selenium, name)

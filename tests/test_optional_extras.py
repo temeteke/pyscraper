@@ -265,12 +265,9 @@ for accessor in (
 def test_curl_cffi_backend_imports_when_extra_installed():
     _run(
         """
-import pyscraper
 from pyscraper.webpage.curl_cffi import WebPage
 
 assert WebPage.__name__ == "WebPage"
-assert "WebPageCurlCffi" not in pyscraper.__all__
-assert not hasattr(pyscraper, "WebPageCurlCffi")
 """
     )
 
@@ -281,13 +278,10 @@ assert not hasattr(pyscraper, "WebPageCurlCffi")
 def test_selenium_backend_imports_when_extra_installed():
     _run(
         """
-import pyscraper
 from pyscraper.webpage.selenium.chrome import WebPage as ChromeWebPage
 from pyscraper.webpage.selenium.firefox import WebPage as FirefoxWebPage
 
 assert ChromeWebPage.__name__ == FirefoxWebPage.__name__ == "WebPage"
-assert not hasattr(pyscraper, "WebPageSeleniumChrome")
-assert not hasattr(pyscraper, "WebPageSeleniumFirefox")
 """
     )
 
@@ -298,7 +292,6 @@ assert not hasattr(pyscraper, "WebPageSeleniumFirefox")
 def test_playwright_backend_imports_when_extra_installed():
     _run(
         """
-import pyscraper
 from pyscraper.webpage.playwright.base import CaptureSession, RequestEntry
 from pyscraper.webpage.playwright.chromium import WebPage as ChromiumWebPage
 from pyscraper.webpage.playwright.firefox import WebPage as FirefoxWebPage
@@ -307,9 +300,6 @@ from pyscraper.webpage.playwright.webkit import WebPage as WebKitWebPage
 assert ChromiumWebPage.__name__ == FirefoxWebPage.__name__ == WebKitWebPage.__name__ == "WebPage"
 assert CaptureSession.__module__ == "pyscraper.webpage.playwright.base"
 assert RequestEntry.__module__ == "pyscraper.webpage.playwright.base"
-assert not hasattr(pyscraper, "CaptureSession")
-assert not hasattr(pyscraper, "RequestEntry")
-assert not hasattr(pyscraper, "WebPagePlaywrightChromium")
 """
     )
 

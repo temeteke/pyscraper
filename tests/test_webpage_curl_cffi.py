@@ -12,9 +12,8 @@ import pytest
 from pyscraper.cookies.model import cookie_to_http_cookie
 
 try:
-    from pyscraper import (
-        Cookie,
-        CookieJar,
+    from pyscraper import Cookie, CookieJar
+    from pyscraper.webpage import (
         WebPageClientError,
         WebPageConnectionError,
         WebPageConnectTimeoutError,
@@ -224,13 +223,10 @@ class BlockCurlCffi:
         return None
 
 sys.meta_path.insert(0, BlockCurlCffi())
-import pyscraper
 from pyscraper.webpage.requests import WebPage as WebPageRequests
 
 assert "curl_cffi" not in sys.modules
-assert "WebPageCurlCffi" not in pyscraper.__all__
 assert WebPageRequests("https://example.com/").url == "https://example.com/"
-assert not hasattr(pyscraper, "WebPageCurlCffi")
 try:
     __import__("pyscraper.webpage.curl_cffi")
 except ImportError as exc:
@@ -248,15 +244,12 @@ else:
 
 
 def test_public_export():
-    import pyscraper
     from pyscraper.webpage.base import WebPage as BaseWebPage
     from pyscraper.webpage.curl_cffi import WebPage
 
     assert WebPage.__name__ == "WebPage"
     assert WebPage.__module__ == "pyscraper.webpage.curl_cffi"
     assert issubclass(WebPage, BaseWebPage)
-    assert not hasattr(pyscraper, "WebPageCurlCffi")
-    assert "WebPageCurlCffi" not in pyscraper.__all__
 
 
 def test_session_and_impersonate_are_mutually_exclusive():

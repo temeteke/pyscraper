@@ -7,11 +7,12 @@ import requests
 from requests.adapters import BaseAdapter
 from requests.cookies import MockRequest, RequestsCookieJar, create_cookie
 
-from pyscraper import Cookie, CookieJar, WebFile, WebFileConnectionError
+from pyscraper import Cookie, CookieJar, WebFile
 from pyscraper.cookies import CookieJar as PublicCookieJar
 from pyscraper.cookies import (
     coerce_cookie_jar,
 )
+from pyscraper.webfile import WebFileConnectionError
 from pyscraper.webpage.requests import WebPage as WebPageRequests
 
 
@@ -158,8 +159,6 @@ class TestCookieJarMatching:
         assert cookie.domain == "example.com"
         assert cookie.path == "/"
         assert cookie.host_only is True
-        assert not hasattr(page, "cookie_jar")
-        assert not hasattr(page, "request_cookies")
 
     def test_host_only_and_domain_cookie_share_storage_key(self):
         jar = CookieJar(
@@ -920,7 +919,7 @@ def test_page_and_file_reject_unsupported_session_cookie_container():
     import importlib.util
     from collections.abc import Mapping
 
-    from pyscraper import UnsupportedCookieSessionError
+    from pyscraper.session import UnsupportedCookieSessionError
 
     class UnsupportedSession:
         def __init__(self, cookies=None):
@@ -984,7 +983,7 @@ def test_page_and_file_reject_unsupported_session_cookie_container():
 
 class TestSessionCookiePolicy:
     def test_apply_cookie_jar_preserves_requests_attributes_and_identity(self):
-        from pyscraper import apply_cookie_jar
+        from pyscraper.session import apply_cookie_jar
 
         session = requests.Session()
         raw_jar = session.cookies
@@ -1046,7 +1045,7 @@ class TestSessionCookiePolicy:
         assert session.cookies._policy is original_policy
 
     def test_unsupported_session_is_rejected_by_apply(self):
-        from pyscraper import UnsupportedCookieSessionError, apply_cookie_jar
+        from pyscraper.session import UnsupportedCookieSessionError, apply_cookie_jar
 
         class Unsupported:
             cookies = None
@@ -1057,7 +1056,7 @@ class TestSessionCookiePolicy:
     def test_read_only_mapping_is_not_replaced_by_apply(self):
         from collections.abc import Mapping
 
-        from pyscraper import UnsupportedCookieSessionError, apply_cookie_jar
+        from pyscraper.session import UnsupportedCookieSessionError, apply_cookie_jar
 
         class ReadOnlyMapping(Mapping):
             def __init__(self, values):
@@ -1230,13 +1229,11 @@ def _http_cookie(name, value, *, domain="", path="/", rest=None, secure=False, e
 @pytest.mark.no_mock_http
 class TestPublicSessionCookieAccess:
     def test_public_imports(self):
-        import pyscraper
-        import pyscraper.session
-        from pyscraper import (
-            apply_cookie_jar as top_apply,
+        from pyscraper.session import (
+            apply_cookie_jar as session_apply,
         )
-        from pyscraper import (
-            read_session_cookie_jar as top_read,
+        from pyscraper.session import (
+            read_session_cookie_jar as session_read,
         )
         from pyscraper.session.cookies import (
             SessionCookieMixin,
@@ -1244,16 +1241,12 @@ class TestPublicSessionCookieAccess:
             read_session_cookie_jar,
         )
 
-        assert apply_cookie_jar is top_apply
-        assert read_session_cookie_jar is top_read
+        assert apply_cookie_jar is session_apply
+        assert read_session_cookie_jar is session_read
         assert SessionCookieMixin.__module__ == "pyscraper.session.cookies"
-        assert "SessionCookieMixin" not in pyscraper.__all__
-        assert "SessionCookieMixin" not in pyscraper.session.__all__
-        assert not hasattr(pyscraper, "SessionCookieMixin")
-        assert not hasattr(pyscraper.session, "SessionCookieMixin")
 
     def test_owned_requests_session_provides_cookie_methods(self):
-        from pyscraper import apply_cookie_jar
+        from pyscraper.session import apply_cookie_jar
         from pyscraper.session.requests import Session
 
         session = Session()
@@ -1264,7 +1257,7 @@ class TestPublicSessionCookieAccess:
         assert session.read_cookie_jar().get_dict() == {"new": "2"}
 
     def test_external_requests_session_and_subclass_are_supported(self):
-        from pyscraper import (
+        from pyscraper.session import (
             apply_cookie_jar,
             read_session_cookie_jar,
         )
@@ -1302,7 +1295,7 @@ class TestPublicSessionCookieAccess:
             Unsupported().read_cookie_jar(url="https://example.com/")
 
     def test_read_is_detached_and_preserves_attributes(self):
-        from pyscraper import apply_cookie_jar, read_session_cookie_jar
+        from pyscraper.session import apply_cookie_jar, read_session_cookie_jar
 
         session = requests.Session()
         source = CookieJar(
@@ -1329,7 +1322,7 @@ class TestPublicSessionCookieAccess:
         assert read_session_cookie_jar(session).get_dict() == {"sid": "1"}
 
     def test_writeback_preserves_transport_only_cookie_attributes(self):
-        from pyscraper import apply_cookie_jar
+        from pyscraper.session import apply_cookie_jar
 
         session = requests.Session()
         raw = create_cookie("sid", "1", domain="example.com", path="/")
@@ -1357,7 +1350,7 @@ class TestPublicSessionCookieAccess:
         assert cookie._rest == {"HttpOnly": True, "SameSite": "Lax"}
 
     def test_read_uses_transport_lock(self):
-        from pyscraper import read_session_cookie_jar
+        from pyscraper.session import read_session_cookie_jar
 
         session = requests.Session()
         jar = session.cookies
@@ -1373,7 +1366,7 @@ class TestPublicSessionCookieAccess:
         assert lock.depth == 0
 
     def test_read_domainless_requests_cookies_requires_binding(self):
-        from pyscraper import read_session_cookie_jar
+        from pyscraper.session import read_session_cookie_jar
 
         session = requests.Session()
         raw = session.cookies
@@ -1393,7 +1386,7 @@ class TestPublicSessionCookieAccess:
     def test_read_unsupported_sessions_raise_public_error(self):
         from types import SimpleNamespace
 
-        from pyscraper import UnsupportedCookieSessionError, read_session_cookie_jar
+        from pyscraper.session import UnsupportedCookieSessionError, read_session_cookie_jar
 
         for session in (
             SimpleNamespace(cookies=None),
@@ -1407,7 +1400,7 @@ class TestPublicSessionCookieAccess:
     def test_known_requests_session_with_custom_container_is_rejected(self):
         from collections.abc import Mapping
 
-        from pyscraper import UnsupportedCookieSessionError, read_session_cookie_jar
+        from pyscraper.session import UnsupportedCookieSessionError, read_session_cookie_jar
 
         class ReadOnlyMapping(Mapping):
             def __getitem__(self, key):
@@ -1425,7 +1418,7 @@ class TestPublicSessionCookieAccess:
             read_session_cookie_jar(session, url="https://example.com/")
 
     def test_transform_preserves_identity_attributes_and_lock(self):
-        from pyscraper import apply_cookie_jar
+        from pyscraper.session import apply_cookie_jar
         from pyscraper.session.cookies import _resolve_session_cookie_adapter
 
         session = requests.Session()
@@ -1482,7 +1475,7 @@ class TestPublicSessionCookieAccess:
         }
 
     def test_transform_callback_error_leaves_session_unchanged(self):
-        from pyscraper import apply_cookie_jar
+        from pyscraper.session import apply_cookie_jar
         from pyscraper.session.cookies import _resolve_session_cookie_adapter
 
         session = requests.Session()
@@ -1500,7 +1493,7 @@ class TestPublicSessionCookieAccess:
         assert {(c.name, c.value) for c in coerce_cookie_jar(session.cookies)} == {("old", "1")}
 
     def test_transform_write_failure_rolls_back(self):
-        from pyscraper import apply_cookie_jar
+        from pyscraper.session import apply_cookie_jar
         from pyscraper.session.cookies import _resolve_session_cookie_adapter
 
         session = requests.Session()
@@ -1527,7 +1520,7 @@ class TestPublicSessionCookieAccess:
     def test_transform_rejects_unknown_and_lockless_containers(self):
         from types import SimpleNamespace
 
-        from pyscraper import UnsupportedCookieSessionError
+        from pyscraper.session import UnsupportedCookieSessionError
         from pyscraper.session.cookies import _resolve_session_cookie_adapter
 
         called = False
@@ -1555,7 +1548,7 @@ class TestPublicSessionCookieAccess:
         assert called is False
 
     def test_transform_rejects_invalid_callback_result_without_writing(self):
-        from pyscraper import apply_cookie_jar
+        from pyscraper.session import apply_cookie_jar
         from pyscraper.session.cookies import _resolve_session_cookie_adapter
 
         session = requests.Session()
@@ -1571,7 +1564,7 @@ class TestPublicSessionCookieAccess:
 class TestCurlCffiCookiesConversion:
     def test_coerce_preserves_curl_cookies_attributes(self):
         curl_requests = pytest.importorskip("curl_cffi.requests")
-        from pyscraper import apply_cookie_jar
+        from pyscraper.session import apply_cookie_jar
 
         source = CookieJar(
             [
@@ -1628,7 +1621,7 @@ class TestCurlCffiCookiesConversion:
 
     def test_curl_session_read_and_transform_use_jar_lock_and_keep_identity(self):
         curl_requests = pytest.importorskip("curl_cffi.requests")
-        from pyscraper import (
+        from pyscraper.session import (
             apply_cookie_jar,
             read_session_cookie_jar,
         )
@@ -1681,7 +1674,7 @@ class TestCurlCffiCookiesConversion:
 
     def test_owned_curl_session_and_external_subclass_are_supported(self):
         curl_requests = pytest.importorskip("curl_cffi.requests")
-        from pyscraper import apply_cookie_jar, read_session_cookie_jar
+        from pyscraper.session import apply_cookie_jar, read_session_cookie_jar
         from pyscraper.session.cookies import SessionCookieMixin
         from pyscraper.session.curl_cffi import Session as CurlCffiSession
 

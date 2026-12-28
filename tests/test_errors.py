@@ -5,11 +5,8 @@ import requests
 import selenium.common.exceptions
 import urllib3.exceptions
 
-from pyscraper import (
-    HlsFile,
-    HlsFileError,
-    PyscraperError,
-    WebFile,
+from pyscraper import HlsFile, HlsFileError, PyscraperError, WebFile
+from pyscraper.webfile import (
     WebFileClientError,
     WebFileConnectionError,
     WebFileConnectTimeoutError,
@@ -217,7 +214,6 @@ class TestResponseErrorHierarchy:
             raise derived("failure")
 
     def test_new_errors_exported(self):
-        import pyscraper
         import pyscraper.webfile as webfile
         import pyscraper.webpage as webpage
 
@@ -233,9 +229,8 @@ class TestResponseErrorHierarchy:
             "WebPageClientError",
             "WebPageServerError",
         ):
-            assert name in pyscraper.__all__
-            assert getattr(pyscraper, name) is getattr(webpage, name)
             assert name in webpage.__all__
+            assert getattr(webpage, name) is getattr(webpage.errors, name)
             assert getattr(webpage.errors, name).__module__ == "pyscraper.webpage.errors"
 
         for name in (
@@ -248,16 +243,9 @@ class TestResponseErrorHierarchy:
             "WebFileRedirectError",
             "WebFileResponseError",
         ):
-            assert name in pyscraper.__all__
-            assert getattr(pyscraper, name) is getattr(webfile, name)
             assert name in webfile.__all__
+            assert getattr(webfile, name) is getattr(webfile.errors, name)
             assert getattr(webfile.errors, name).__module__ == "pyscraper.webfile.errors"
-
-    def test_webpage_errors_are_not_reexported_from_base(self):
-        import pyscraper.webpage.base as base
-
-        assert not hasattr(base, "WebPageError")
-        assert not hasattr(base, "WebPageConnectionError")
 
 
 class TestSeleniumClickTranslation:

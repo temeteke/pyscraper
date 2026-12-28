@@ -57,6 +57,12 @@ tag.
   objects remain borrowed transports with their own cookie policy (including
   `apply_cookie_jar()` writes, which do not install host-only enforcement); use
   `pyscraper.session.requests.Session` for pyscraper's host-only cookie policy.
+- Reduced top-level `pyscraper` exports: session cookie helpers
+  (`apply_cookie_jar`, `read_session_cookie_jar`,
+  `UnsupportedCookieSessionError`) are available from `pyscraper.session`, and
+  detailed `WebPage*` / `WebFile*` errors are imported from `pyscraper.webpage`
+  / `pyscraper.webfile`. Family error bases and `PyscraperError` remain
+  top-level.
 - Removed the unused `HEADERS` constant and `pyscraper.constants` module.
 - Removed the public `HostOnlyRequestsCookieJar` export;
   `CookieJar.to_requests_jar()` still returns a requests jar configured with

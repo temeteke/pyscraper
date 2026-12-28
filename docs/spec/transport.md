@@ -117,8 +117,9 @@ nested `.jar`) keeps its identity and cookie attributes.
 
 External sessions of the known types cannot have methods added implicitly.
 Use `read_session_cookie_jar(session, ...)` and
-`apply_cookie_jar(session, ...)` from `pyscraper` or `pyscraper.session`; they
-resolve the same known session types. A custom session class can inherit
+`apply_cookie_jar(session, ...)` from `pyscraper.session` (or
+`pyscraper.session.cookies`); they resolve the same known session types. A custom
+session class can inherit
 `pyscraper.session.requests.Session`, inherit
 `pyscraper.session.cookies.SessionCookieMixin` alongside a known transport
 base, or remain a plain known

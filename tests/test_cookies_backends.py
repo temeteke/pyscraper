@@ -5,7 +5,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from pyscraper import Cookie, CookieJar, WebPageBrowserError
+from pyscraper import Cookie, CookieJar
+from pyscraper.webpage import WebPageBrowserError
 
 if find_spec("m3u8") is not None and find_spec("ffmpy") is not None:
     from pyscraper import HlsFile

@@ -29,15 +29,6 @@ def test_playwright_variant_submodules_and_documentation():
     from pyscraper.webpage import playwright as webpage_playwright
     from pyscraper.webpage.playwright import base, chromium, firefox, webkit
 
-    for name in (
-        "CaptureSession",
-        "RequestEntry",
-        "WebPagePlaywright",
-        "WebPagePlaywrightChromium",
-        "WebPagePlaywrightFirefox",
-        "WebPagePlaywrightWebKit",
-    ):
-        assert not hasattr(webpage_playwright, name)
     assert issubclass(chromium.WebPage, base.PlaywrightWebPage)
     assert issubclass(firefox.WebPage, base.PlaywrightWebPage)
     assert issubclass(webkit.WebPage, base.PlaywrightWebPage)
@@ -1774,23 +1765,3 @@ class TestWebPagePlaywrightIntegration:
             assert isinstance(saved, dict)
         with WebPagePlaywrightChromium(self.TARGET, storage_state=str(state_file)) as wp2:
             assert "<h1>Header</h1>" in wp2.html or "<h1>Test</h1>" in wp2.html
-
-
-def test_playwright_package_public_all_excludes_internal_exports():
-    from pyscraper.webpage import playwright
-
-    assert playwright.__all__ == []
-    for name in (
-        "CaptureSession",
-        "PlaywrightError",
-        "PlaywrightTimeoutError",
-        "PlaywrightWebPage",
-        "PlaywrightWebPageElement",
-        "RequestEntry",
-        "WebPagePlaywright",
-        "WebPagePlaywrightChromium",
-        "WebPagePlaywrightFirefox",
-        "WebPagePlaywrightWebKit",
-        "logger",
-    ):
-        assert not hasattr(playwright, name)

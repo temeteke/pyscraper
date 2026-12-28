@@ -75,7 +75,10 @@ star-import surface; attributes outside `__all__` are internal implementation
 details without an import-compatibility guarantee. The standard requests
 backend is also exported as top-level `pyscraper.WebPage` alongside
 `pyscraper.WebFile`; other backend classes are imported from their canonical
-modules rather than compatibility aliases. `RequestsMixin`
+modules rather than compatibility aliases. The top-level package exposes the
+primary classes, family error bases, `PyscraperError`, and `__version__`;
+session cookie helpers live in `pyscraper.session`, and detailed errors live in
+their family packages. `RequestsMixin`
 in `pyscraper.session.requests` and `SessionCookieMixin` in
 `pyscraper.session.cookies` are public extension points for custom HTTP
 session integration; they are imported from those modules rather than from the

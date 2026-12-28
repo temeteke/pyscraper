@@ -9,46 +9,9 @@ from .cookies import (
     CookieJar as CookieJar,
 )
 from .errors import PyscraperError as PyscraperError
-from .session import (
-    UnsupportedCookieSessionError as UnsupportedCookieSessionError,
-)
-from .session import (
-    apply_cookie_jar as apply_cookie_jar,
-)
-from .session import (
-    read_session_cookie_jar as read_session_cookie_jar,
-)
 from .webfile import WebFile as WebFile
-from .webfile import WebFileClientError as WebFileClientError
-from .webfile import WebFileConnectionError as WebFileConnectionError
-from .webfile import WebFileConnectTimeoutError as WebFileConnectTimeoutError
 from .webfile import WebFileError as WebFileError
-from .webfile import WebFileProxyError as WebFileProxyError
-from .webfile import WebFileReadTimeoutError as WebFileReadTimeoutError
-from .webfile import WebFileRedirectError as WebFileRedirectError
-from .webfile import WebFileRequestError as WebFileRequestError
-from .webfile import WebFileRequestTimeoutError as WebFileRequestTimeoutError
-from .webfile import WebFileResponseError as WebFileResponseError
-from .webfile import WebFileSeekError as WebFileSeekError
-from .webfile import WebFileServerError as WebFileServerError
-from .webfile import WebFileSSLError as WebFileSSLError
-from .webpage import WebPageBrowserError as WebPageBrowserError
-from .webpage import WebPageClickInterceptedError as WebPageClickInterceptedError
-from .webpage import WebPageClientError as WebPageClientError
-from .webpage import WebPageConnectionError as WebPageConnectionError
-from .webpage import WebPageConnectTimeoutError as WebPageConnectTimeoutError
 from .webpage import WebPageError as WebPageError
-from .webpage import WebPageNoSuchElementError as WebPageNoSuchElementError
-from .webpage import WebPageProxyError as WebPageProxyError
-from .webpage import WebPageReadTimeoutError as WebPageReadTimeoutError
-from .webpage import WebPageRedirectError as WebPageRedirectError
-from .webpage import WebPageRequestError as WebPageRequestError
-from .webpage import WebPageRequestTimeoutError as WebPageRequestTimeoutError
-from .webpage import WebPageResponseError as WebPageResponseError
-from .webpage import WebPageServerError as WebPageServerError
-from .webpage import WebPageSSLError as WebPageSSLError
-from .webpage import WebPageStaleElementReferenceError as WebPageStaleElementReferenceError
-from .webpage import WebPageTimeoutError as WebPageTimeoutError
 from .webpage.requests import WebPage as WebPage
 
 _LAZY_EXPORTS = {
@@ -80,42 +43,11 @@ except PackageNotFoundError:
 _CORE_EXPORTS = [
     "Cookie",
     "CookieJar",
-    "UnsupportedCookieSessionError",
-    "apply_cookie_jar",
-    "read_session_cookie_jar",
     "WebPage",
     "WebPageError",
-    "WebPageRequestError",
-    "WebPageConnectionError",
-    "WebPageSSLError",
-    "WebPageProxyError",
-    "WebPageRequestTimeoutError",
-    "WebPageConnectTimeoutError",
-    "WebPageReadTimeoutError",
-    "WebPageRedirectError",
-    "WebPageResponseError",
-    "WebPageClientError",
-    "WebPageServerError",
-    "WebPageTimeoutError",
-    "WebPageNoSuchElementError",
-    "WebPageClickInterceptedError",
-    "WebPageStaleElementReferenceError",
-    "WebPageBrowserError",
     "PyscraperError",
     "WebFile",
     "WebFileError",
-    "WebFileRequestError",
-    "WebFileConnectionError",
-    "WebFileSSLError",
-    "WebFileProxyError",
-    "WebFileRequestTimeoutError",
-    "WebFileConnectTimeoutError",
-    "WebFileReadTimeoutError",
-    "WebFileRedirectError",
-    "WebFileResponseError",
-    "WebFileClientError",
-    "WebFileServerError",
-    "WebFileSeekError",
     "__version__",
 ]
 
