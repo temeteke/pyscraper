@@ -17,12 +17,8 @@ from http.cookiejar import Cookie as HttpCookie
 from http.cookiejar import CookieJar as HttpCookieJar
 from http.cookiejar import DefaultCookiePolicy
 from ipaddress import ip_address
-from typing import Any, Literal
+from typing import Any
 from urllib.parse import urlsplit
-
-SameSite = Literal["lax", "strict", "none"]
-
-SAME_SITE_TO_BROWSER = {"lax": "Lax", "strict": "Strict", "none": "None"}
 
 
 def normalize_host(host: Any) -> str:
@@ -92,15 +88,6 @@ class HostOnlyCookiePolicy(DefaultCookiePolicy):
         return _host_matches(normalized_domain, host, host_only)
 
 
-def normalize_same_site(value: Any) -> SameSite | None:
-    if value is None:
-        return None
-    normalized = str(value).strip().lower()
-    if normalized in ("lax", "strict", "none"):
-        return normalized  # type: ignore[return-value]
-    return None
-
-
 def _normalize_domain(domain: Any, host_only: bool) -> tuple[str, bool]:
     if domain is None:
         raise ValueError("Cookie domain is required")
@@ -152,8 +139,6 @@ class Cookie:
     domain: str
     path: str = "/"
     secure: bool = False
-    http_only: bool = False
-    same_site: SameSite | None = None
     expires: float | None = None
     host_only: bool = True
 
@@ -164,8 +149,6 @@ class Cookie:
         object.__setattr__(self, "domain", domain)
         object.__setattr__(self, "path", _normalize_path(self.path))
         object.__setattr__(self, "secure", bool(self.secure))
-        object.__setattr__(self, "http_only", bool(self.http_only))
-        object.__setattr__(self, "same_site", normalize_same_site(self.same_site))
         object.__setattr__(self, "expires", _normalize_expires(self.expires))
         object.__setattr__(self, "host_only", host_only)
 
@@ -212,27 +195,12 @@ def _cookie_from_http_cookie(
     if zero_expiry_is_session and expires == 0:
         expires = None
 
-    rest = getattr(cookie, "_rest", {}) or {}
-    # requests uses ``{"HttpOnly": None}`` both for parsed HttpOnly cookies and
-    # for programmatically created cookies, so only explicit truthy flags are
-    # treated as HttpOnly here. Our own adapter writes ``True``.
-    http_only = False
-    same_site = None
-    for key, value in rest.items():
-        normalized_key = str(key).lower()
-        if normalized_key in ("httponly", "http_only"):
-            http_only = value is True or str(value).strip().lower() in ("true", "1", "yes")
-        elif normalized_key == "samesite":
-            same_site = value
-
     return Cookie(
         name=cookie.name,
         value=cookie.value,
         domain=domain,
         path=cookie.path or "/",
         secure=cookie.secure,
-        http_only=http_only,
-        same_site=same_site,
         expires=expires,
         host_only=host_only,
     )
@@ -247,12 +215,6 @@ def cookie_to_http_cookie(cookie: Cookie) -> HttpCookie:
         domain = "." + cookie.domain
         domain_specified = True
         domain_initial_dot = True
-
-    rest: dict[str, Any] = {}
-    if cookie.http_only:
-        rest["HttpOnly"] = True
-    if cookie.same_site is not None:
-        rest["SameSite"] = SAME_SITE_TO_BROWSER[cookie.same_site]
 
     return HttpCookie(
         version=0,
@@ -270,7 +232,7 @@ def cookie_to_http_cookie(cookie: Cookie) -> HttpCookie:
         discard=cookie.expires is None,
         comment=None,
         comment_url=None,
-        rest=rest,
+        rest={},
         rfc2109=False,
     )
 

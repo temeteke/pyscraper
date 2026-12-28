@@ -11,8 +11,6 @@ from pyscraper import Cookie, CookieJar, WebFile, WebFileConnectionError
 from pyscraper.cookies import CookieJar as PublicCookieJar
 from pyscraper.cookies import (
     coerce_cookie_jar,
-    mark_cookie_attributes,
-    parse_response_cookies,
 )
 from pyscraper.webpage.requests import WebPage as WebPageRequests
 
@@ -139,7 +137,6 @@ class TestCookieJarMatching:
                         domain="example.com",
                         path="/",
                         secure=True,
-                        http_only=True,
                     ),
                     _cookie("sid", "sub", domain="sub.example.com", path="/app"),
                 ]
@@ -147,12 +144,9 @@ class TestCookieJarMatching:
         )
         jar = page.cookies
         assert isinstance(jar, PublicCookieJar)
-        assert {
-            (cookie.name, cookie.domain, cookie.path, cookie.secure, cookie.http_only)
-            for cookie in jar
-        } == {
-            ("sid", "example.com", "/", True, True),
-            ("sid", "sub.example.com", "/app", False, False),
+        assert {(cookie.name, cookie.domain, cookie.path, cookie.secure) for cookie in jar} == {
+            ("sid", "example.com", "/", True),
+            ("sid", "sub.example.com", "/app", False),
         }
         assert jar.get_dict() == {"sid": "host"}
         jar.add(_cookie("extra"))
@@ -228,8 +222,6 @@ class TestAdapters:
                     domain="example.com",
                     path="/app",
                     secure=True,
-                    http_only=True,
-                    same_site="lax",
                     expires=4102444800,
                     host_only=True,
                 ),
@@ -253,8 +245,6 @@ class TestAdapters:
         assert sid.host_only is True
         assert sid.path == "/app"
         assert sid.secure is True
-        assert sid.http_only is True
-        assert sid.same_site == "lax"
         assert sid.expires == 4102444800
         sub = by_name["sub"]
         assert sub.host_only is False
@@ -262,8 +252,6 @@ class TestAdapters:
         raw_sid = next(c for c in requests_jar if c.name == "sid")
         assert raw_sid.domain_specified is False
         assert raw_sid.domain_initial_dot is False
-        assert raw_sid.has_nonstandard_attr("HttpOnly")
-        assert raw_sid.get_nonstandard_attr("SameSite") == "Lax"
         raw_sub = next(c for c in requests_jar if c.name == "sub")
         assert raw_sub.domain == ".example.com"
         assert raw_sub.domain_initial_dot is True
@@ -311,17 +299,6 @@ class TestAdapters:
         jar.to_requests_jar().add_cookie_header(mock_request)
         assert mock_request.get_new_headers().get("Cookie") == "x=1"
 
-    def test_http_only_flag_requires_explicit_true(self):
-        programmatic = create_cookie("plain", "1", domain=".example.com")
-        assert programmatic._rest.get("HttpOnly") is None
-        assert next(iter(CookieJar.from_http_cookiejar([programmatic]))).http_only is False
-
-        flagged = create_cookie("secure", "1", domain=".example.com", rest={"HttpOnly": True})
-        assert next(iter(CookieJar.from_http_cookiejar([flagged]))).http_only is True
-
-        empty = create_cookie("empty", "1", domain=".example.com", rest={"HttpOnly": ""})
-        assert next(iter(CookieJar.from_http_cookiejar([empty]))).http_only is False
-
     def test_http_cookie_expires_zero_stays_expired(self):
         raw = create_cookie("dead", "1", domain=".example.com", expires=0)
         jar = CookieJar.from_http_cookiejar([raw])
@@ -335,19 +312,12 @@ class TestAdapters:
 
     def test_from_http_cookiejar_accepts_http_cookiejar(self):
         std = HttpCookieJar()
-        response_cookie = create_cookie(
-            "a",
-            "1",
-            domain=".example.com",
-            rest={"HttpOnly": True, "SameSite": "Strict"},
-        )
+        response_cookie = create_cookie("a", "1", domain=".example.com")
         std.set_cookie(response_cookie)
         jar = CookieJar.from_http_cookiejar(std)
         cookie = next(iter(jar))
         assert cookie.domain == "example.com"
         assert cookie.host_only is False
-        assert cookie.http_only is True
-        assert cookie.same_site == "strict"
 
     def test_mapping_to_requests_is_host_only(self):
         jar = coerce_cookie_jar({"a": "1"}, url="https://example.com/")
@@ -365,8 +335,6 @@ class TestAdapters:
                     domain="example.com",
                     path="/app",
                     secure=True,
-                    http_only=True,
-                    same_site="strict",
                     expires=4102444800,
                 )
             ]
@@ -379,8 +347,6 @@ class TestAdapters:
                 "path": "/app",
                 "domain": "example.com",
                 "secure": True,
-                "httpOnly": True,
-                "sameSite": "Strict",
                 "expiry": 4102444800,
             }
         ]
@@ -390,8 +356,6 @@ class TestAdapters:
         assert cookie.host_only is True
         assert cookie.path == "/app"
         assert cookie.secure is True
-        assert cookie.http_only is True
-        assert cookie.same_site == "strict"
         assert cookie.expires == 4102444800
 
     def test_selenium_domain_cookie_and_filtering(self):
@@ -434,8 +398,6 @@ class TestAdapters:
                     domain="example.com",
                     path="/app",
                     secure=True,
-                    http_only=True,
-                    same_site="none",
                     expires=4102444800,
                     host_only=True,
                 ),
@@ -454,8 +416,8 @@ class TestAdapters:
         assert "domain" not in sid
         assert sid["url"].startswith("https://example.com/app/")
         assert sid["secure"] is True
-        assert sid["httpOnly"] is True
-        assert sid["sameSite"] == "None"
+        assert "httpOnly" not in sid
+        assert "sameSite" not in sid
         assert sid["expires"] == 4102444800
         sub = by_name["sub"]
         assert sub["domain"] == ".example.com"
@@ -468,8 +430,6 @@ class TestAdapters:
         assert by_name["sid"].host_only is True
         assert by_name["sid"].path == "/app"
         assert by_name["sid"].secure is True
-        assert by_name["sid"].http_only is True
-        assert by_name["sid"].same_site == "none"
         assert by_name["sid"].expires == 4102444800
         assert by_name["sub"].host_only is False
 
@@ -788,119 +748,6 @@ class TestRequestsIntegration:
             wf.read()
             assert session.cookies is original_jar
         assert session.cookies is original_jar
-
-    def test_http_only_from_response_is_preserved(self):
-        class HttpOnlyAdapter(RecordingAdapter):
-            def send(self, request, **kwargs):
-                response = super().send(request, **kwargs)
-                response.headers["Set-Cookie"] = "srv=yes; Path=/; HttpOnly"
-                cookie = create_cookie("srv", "yes", domain="example.com", path="/")
-                cookie.domain_specified = False
-                self.session.cookies.set_cookie(cookie)
-                return response
-
-        adapter = HttpOnlyAdapter()
-        session = _session_with_adapter(adapter)
-        wf = WebFile("https://example.com/", session=session)
-        wf.open()
-        wf.close()
-        srv = next(c for c in wf.cookies if c.name == "srv")
-        assert srv.http_only is True
-
-    def test_http_only_redirect_and_multiple_paths(self):
-        from types import SimpleNamespace
-
-        class RawHeaders:
-            def __init__(self, values):
-                self.values = values
-
-            def getlist(self, name):
-                return self.values
-
-        jar = RequestsCookieJar()
-        root = create_cookie("s", "final", domain="example.com", path="/")
-        root.domain_specified = False
-        other_path = create_cookie("s", "final", domain="example.com", path="/open")
-        other_path.domain_specified = False
-        jar.set_cookie(root)
-        jar.set_cookie(other_path)
-
-        history = [
-            SimpleNamespace(
-                url="https://example.com/start",
-                headers={},
-                raw=SimpleNamespace(headers=RawHeaders(["s=old; Path=/; HttpOnly"])),
-            )
-        ]
-        final = SimpleNamespace(
-            url="https://example.com/final",
-            headers={},
-            raw=SimpleNamespace(
-                headers=RawHeaders(
-                    [
-                        "s=final; Path=/",
-                        's=final; Path="/open"; HttpOnly',
-                    ]
-                )
-            ),
-        )
-        response = SimpleNamespace(
-            history=history, url=final.url, headers=final.headers, raw=final.raw
-        )
-        mark_cookie_attributes(response, jar)
-
-        by_path = {cookie.path: cookie for cookie in jar}
-        assert "HttpOnly" not in by_path["/"]._rest
-        assert by_path["/open"]._rest.get("HttpOnly") is True
-
-    def test_parse_response_cookies_accepts_lowercase_plain_headers(self):
-        from types import SimpleNamespace
-
-        response = SimpleNamespace(
-            url="https://example.com/",
-            headers={"set-cookie": "sid=1; Path=/; HttpOnly"},
-            raw=None,
-            history=[],
-        )
-        parsed = parse_response_cookies(response)
-        assert [(c.name, c.value, c.path, c.http_only) for c in parsed] == [
-            ("sid", "1", "/", True)
-        ]
-
-    def test_http_only_host_only_parent_not_marked(self):
-        from types import SimpleNamespace
-
-        jar = RequestsCookieJar()
-        parent = create_cookie("s", "1", domain="example.com", path="/")
-        parent.domain_specified = False
-        jar.set_cookie(parent)
-        response = SimpleNamespace(
-            history=[],
-            url="https://sub.example.com/",
-            headers={"Set-Cookie": "s=1; Path=/; HttpOnly"},
-            raw=None,
-        )
-        mark_cookie_attributes(response, jar)
-        assert parent._rest.get("HttpOnly") is not True
-
-    def test_http_only_marking_resolves_wrapped_jar(self):
-        from types import SimpleNamespace
-
-        raw_jar = HttpCookieJar()
-        cookie = create_cookie("s", "1", domain="example.com", path="/")
-        cookie.domain_specified = False
-        raw_jar.set_cookie(cookie)
-        wrapper = SimpleNamespace(jar=_StructuralJar(raw_jar))
-        response = SimpleNamespace(
-            history=[],
-            url="https://example.com/",
-            headers={"Set-Cookie": "s=1; Path=/; HttpOnly"},
-            raw=None,
-        )
-
-        mark_cookie_attributes(response, wrapper)
-
-        assert cookie._rest.get("HttpOnly") is True
 
     def test_headers_setter_keeps_bound_external_session(self):
         adapter = RecordingAdapter()
@@ -1266,7 +1113,7 @@ def test_cookie_model_has_no_backend_imports():
 
 @pytest.mark.parametrize(
     "module_name",
-    ["pyscraper.session.lifecycle", "pyscraper.cookies.http_headers"],
+    ["pyscraper.session.lifecycle", "pyscraper.cookies.containers"],
 )
 def test_generic_http_modules_have_no_backend_imports(module_name):
     import ast
@@ -1353,7 +1200,7 @@ def _http_cookie(name, value, *, domain="", path="/", rest=None, secure=False, e
 
 
 @pytest.mark.no_mock_http
-class TestPublicSessionCookieStore:
+class TestPublicSessionCookieAccess:
     def test_public_imports(self):
         import pyscraper
         import pyscraper.session
@@ -1409,8 +1256,7 @@ class TestPublicSessionCookieStore:
             assert not hasattr(session, "read_cookie_jar")
 
     def test_custom_requests_session_with_mixin_gets_methods(self):
-        from pyscraper.cookies import apply_cookie_jar
-        from pyscraper.session.cookies import SessionCookieMixin
+        from pyscraper.session.cookies import SessionCookieMixin, apply_cookie_jar
 
         class CustomSession(SessionCookieMixin, requests.Session):
             pass
@@ -1436,8 +1282,7 @@ class TestPublicSessionCookieStore:
 
     def test_mixin_on_unknown_session_is_rejected(self):
 
-        from pyscraper.cookies import UnsupportedCookieSessionError
-        from pyscraper.session.cookies import SessionCookieMixin
+        from pyscraper.session.cookies import SessionCookieMixin, UnsupportedCookieSessionError
 
         class Unsupported(SessionCookieMixin):
             cookies = {"sid": "1"}
@@ -1459,8 +1304,6 @@ class TestPublicSessionCookieStore:
                     domain="example.com",
                     path="/app",
                     secure=True,
-                    http_only=True,
-                    same_site="lax",
                     expires=4102444800,
                 )
             ]
@@ -1470,14 +1313,43 @@ class TestPublicSessionCookieStore:
         result = read_session_cookie_jar(session)
         result.add(_cookie("extra", domain="example.com"))
 
-        assert [
-            (c.name, c.domain, c.path, c.secure, c.http_only, c.same_site, c.expires)
-            for c in result
-        ] == [
-            ("sid", "example.com", "/app", True, True, "lax", 4102444800),
-            ("extra", "example.com", "/", False, False, None, None),
+        assert [(c.name, c.domain, c.path, c.secure, c.expires) for c in result] == [
+            ("sid", "example.com", "/app", True, 4102444800),
+            ("extra", "example.com", "/", False, None),
         ]
         assert read_session_cookie_jar(session).get_dict() == {"sid": "1"}
+
+    def test_writeback_preserves_transport_only_cookie_attributes(self):
+        from pyscraper import apply_cookie_jar, transform_session_cookie_jar
+
+        session = requests.Session()
+        raw = create_cookie("sid", "1", domain="example.com", path="/")
+        raw.domain_specified = False
+        raw._rest = {"HttpOnly": True, "SameSite": "Lax"}
+        session.cookies.set_cookie(raw)
+
+        transform_session_cookie_jar(session, lambda jar: jar)
+        cookie = next(c for c in session.cookies if c.name == "sid")
+        assert cookie._rest == {"HttpOnly": True, "SameSite": "Lax"}
+
+        apply_cookie_jar(session, CookieJar([_cookie("sid", "2")]))
+        cookie = next(c for c in session.cookies if c.name == "sid")
+        assert cookie.value == "2"
+        assert cookie._rest == {"HttpOnly": True, "SameSite": "Lax"}
+
+    def test_borrowed_session_bind_preserves_transport_only_attributes(self):
+        session = requests.Session()
+        raw = create_cookie("sid", "1", domain="example.com", path="/")
+        raw.domain_specified = False
+        raw._rest = {"HttpOnly": True, "SameSite": "Lax"}
+        session.cookies.set_cookie(raw)
+
+        page = WebPageRequests("https://example.com/", session=session)
+        page.open_session()
+        page.close_session()
+
+        cookie = next(c for c in session.cookies if c.name == "sid")
+        assert cookie._rest == {"HttpOnly": True, "SameSite": "Lax"}
 
     def test_read_uses_transport_lock(self):
         from pyscraper import read_session_cookie_jar
@@ -1561,7 +1433,6 @@ class TestPublicSessionCookieStore:
                         domain="example.com",
                         path="/app",
                         secure=True,
-                        http_only=True,
                     ),
                     _cookie("sid", "sub", domain="sub.example.com", path="/"),
                 ]
@@ -1591,18 +1462,17 @@ class TestPublicSessionCookieStore:
         assert ("transform", 1) in lock.events
         assert any(event[0] == "write" for event in lock.events)
         assert all(depth >= 1 for kind, depth in lock.events if kind in {"transform", "write"})
-        assert {(c.name, c.domain, c.path, c.secure, c.http_only) for c in result} == {
-            ("sid", "example.com", "/app", True, True),
-            ("sid", "sub.example.com", "/", False, False),
-            ("new", "example.com", "/", False, False),
+        assert {(c.name, c.domain, c.path, c.secure) for c in result} == {
+            ("sid", "example.com", "/app", True),
+            ("sid", "sub.example.com", "/", False),
+            ("new", "example.com", "/", False),
         }
         assert {
-            (c.name, c.domain, c.path, c.secure, c.http_only)
-            for c in coerce_cookie_jar(session.cookies)
+            (c.name, c.domain, c.path, c.secure) for c in coerce_cookie_jar(session.cookies)
         } == {
-            ("sid", "example.com", "/app", True, True),
-            ("sid", "sub.example.com", "/", False, False),
-            ("new", "example.com", "/", False, False),
+            ("sid", "example.com", "/app", True),
+            ("sid", "sub.example.com", "/", False),
+            ("new", "example.com", "/", False),
         }
 
     def test_transform_callback_error_leaves_session_unchanged(self):
@@ -1699,8 +1569,6 @@ class TestCurlCffiCookiesConversion:
                     domain="example.com",
                     path="/app",
                     secure=True,
-                    http_only=True,
-                    same_site="strict",
                     expires=4102444800,
                 ),
                 _cookie("sid", "sub", domain="sub.example.com", path="/"),
@@ -1714,21 +1582,9 @@ class TestCurlCffiCookiesConversion:
         assert jar is not cookies
         assert cookies.jar is raw_jar
         assert {(c.name, c.domain, c.path) for c in cookies.jar} == before
-        assert {
-            (c.name, c.value, c.domain, c.path, c.secure, c.http_only, c.same_site, c.expires)
-            for c in jar
-        } == {
-            (
-                "sid",
-                "1",
-                "example.com",
-                "/app",
-                True,
-                True,
-                "strict",
-                4102444800,
-            ),
-            ("sid", "sub", "sub.example.com", "/", False, False, None, None),
+        assert {(c.name, c.value, c.domain, c.path, c.secure, c.expires) for c in jar} == {
+            ("sid", "1", "example.com", "/app", True, 4102444800),
+            ("sid", "sub", "sub.example.com", "/", False, None),
         }
 
         session = requests.Session()
@@ -1774,7 +1630,6 @@ class TestCurlCffiCookiesConversion:
                     domain="example.com",
                     path="/app",
                     secure=True,
-                    http_only=True,
                     expires=4102444800,
                 )
             ]
@@ -1790,7 +1645,6 @@ class TestCurlCffiCookiesConversion:
         assert read.get_dict() == {"sid": "1"}
         assert next(iter(read)).host_only is True
         assert next(iter(read)).secure is True
-        assert next(iter(read)).http_only is True
         assert next(iter(read)).expires == 4102444800
         assert lock.depth == 0
         assert lock.entries == lock.exits
@@ -1870,7 +1724,6 @@ class TestCurlCffiCookiesConversion:
                     domain="example.com",
                     path="/app",
                     secure=True,
-                    http_only=True,
                 )
             ]
         )
@@ -1880,10 +1733,9 @@ class TestCurlCffiCookiesConversion:
 
         assert jar.get_dict() == {"sid": "1"}
         cookie = next(iter(jar))
-        assert (cookie.domain, cookie.path, cookie.secure, cookie.http_only) == (
+        assert (cookie.domain, cookie.path, cookie.secure) == (
             "example.com",
             "/app",
-            True,
             True,
         )
         assert wrapper.mapping_calls == 0

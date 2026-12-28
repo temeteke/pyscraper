@@ -6,7 +6,6 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .model import (
-    SAME_SITE_TO_BROWSER,
     Cookie,
     CookieJar,
     is_ip_domain,
@@ -37,8 +36,6 @@ def load_selenium_cookies(
                     domain=domain,
                     path=raw.get("path", "/"),
                     secure=raw.get("secure", False),
-                    http_only=raw.get("httpOnly", False),
-                    same_site=raw.get("sameSite"),
                     expires=expires,
                     host_only=host_only,
                 )
@@ -80,10 +77,6 @@ def dump_selenium_cookies(
             "domain": domain if host_only else "." + domain,
             "secure": cookie.secure,
         }
-        if cookie.http_only:
-            entry["httpOnly"] = True
-        if cookie.same_site is not None:
-            entry["sameSite"] = SAME_SITE_TO_BROWSER[cookie.same_site]
         if cookie.expires is not None:
             entry["expiry"] = int(cookie.expires)
         result.append(entry)

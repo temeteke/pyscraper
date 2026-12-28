@@ -1,6 +1,5 @@
 import requests
 
-from pyscraper.cookies.http_headers import mark_cookie_attributes
 from pyscraper.session.requests import RequestsMixin
 from pyscraper.webpage.base import (
     WebPage as BaseWebPage,
@@ -41,9 +40,6 @@ class WebPage(WebPageHTTPMixin, RequestsMixin, BaseWebPage):
         if isinstance(exc, exceptions.RequestException):
             return WebPageRequestError(exc)
         return None
-
-    def _after_response(self, response):
-        mark_cookie_attributes(response, self.session.cookies)
 
 
 __all__ = ["WebPage"]

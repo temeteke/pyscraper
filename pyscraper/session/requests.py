@@ -1,6 +1,5 @@
 import requests
 
-from pyscraper.cookies.http_headers import sync_response_cookies
 from pyscraper.cookies.requests_adapter import _apply_host_only_cookie_policy
 from pyscraper.session.lifecycle import HTTPSessionLifecycleMixin
 
@@ -20,12 +19,6 @@ def apply_requests_cookie_policy(session, request, prepare):
     return prepared
 
 
-def sync_requests_response_cookies(session, request, send, **kwargs):
-    response = send(request, **kwargs)
-    sync_response_cookies(session, response)
-    return response
-
-
 class Session(SessionCookieMixin, requests.Session):
     """requests.Session owned by pyscraper with host-only cookie preparation."""
 
@@ -33,9 +26,6 @@ class Session(SessionCookieMixin, requests.Session):
 
     def prepare_request(self, request):
         return apply_requests_cookie_policy(self, request, super().prepare_request)
-
-    def send(self, request, **kwargs):
-        return sync_requests_response_cookies(self, request, super().send, **kwargs)
 
 
 def _create_requests_session():

@@ -9,14 +9,13 @@ from .requests import (
 )
 from .requests import (
     apply_requests_cookie_policy,
-    sync_requests_response_cookies,
 )
 
 
 def _validate_adoptable_cookies(session):
     from collections.abc import Mapping
 
-    from pyscraper.cookies.store import resolve_http_cookie_jar
+    from pyscraper.cookies.containers import resolve_http_cookie_jar
 
     raw = getattr(session, "cookies", None)
     native = resolve_http_cookie_jar(raw)
@@ -48,16 +47,11 @@ def _adopt_requests_session(session):
     if getattr(session, "_pyscraper_cookie_policy_adopted", False):
         return
     original_prepare_request = session.prepare_request
-    original_send = session.send
 
     def prepare_request(self, request):
         return apply_requests_cookie_policy(self, request, original_prepare_request)
 
-    def send(self, request, **kwargs):
-        return sync_requests_response_cookies(self, request, original_send, **kwargs)
-
     session.prepare_request = MethodType(prepare_request, session)
-    session.send = MethodType(send, session)
     session._pyscraper_cookie_policy_adopted = True
 
 
@@ -151,7 +145,7 @@ def create_requests_session(
     if headers:
         session.headers.update(headers)
     if cookies is not None:
-        from pyscraper.cookies.store import apply_cookie_jar
+        from .cookies import apply_cookie_jar
 
         apply_cookie_jar(session, cookies, url=url)
     adopt_cookie_policy(session)
@@ -175,9 +169,7 @@ def create_curl_cffi_session(
     methods. A supplied ``session_class`` is instantiated directly without
     wrapping or subclassing; known curl_cffi subclasses still work with the
     module-level cookie helpers. Redirects, authentication, and cookie scoping
-    are left to curl_cffi/libcurl. Use :func:`mark_cookie_attributes` or
-    :func:`sync_response_cookies` explicitly if response attribute metadata is
-    needed for direct session usage.
+    are left to curl_cffi/libcurl.
     """
     if session_class is None:
         from .curl_cffi import Session as CurlCffiSession
@@ -191,7 +183,7 @@ def create_curl_cffi_session(
     if headers:
         session.headers.update(headers)
     if cookies is not None:
-        from pyscraper.cookies.store import apply_cookie_jar
+        from .cookies import apply_cookie_jar
 
         apply_cookie_jar(session, cookies, url=url)
     return session

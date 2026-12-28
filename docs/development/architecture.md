@@ -59,9 +59,8 @@ pyscraper/
       webkit.py            Playwright WebKit variant (WebPage)
   cookies/
     __init__.py            Cookie public API exports
+    containers.py          HTTP cookie container read/write helpers
     model.py               Canonical model and stdlib conversion
-    http_headers.py        Set-Cookie parsing and cookie attribute marking
-    store.py               CookieStore, apply_cookie_jar, and jar/lock helpers
     selenium.py            Selenium cookie conversion
     playwright.py          Playwright cookie conversion
     requests_adapter.py    requests jar and prepared-request host-only policy
@@ -84,7 +83,7 @@ in `pyscraper.session.requests` and `SessionCookieMixin` in
 session integration; they are imported from those modules rather than from the
 `pyscraper` or `pyscraper.session` packages.
 
-Internal submodules such as `pyscraper.cookies.store`,
+Internal submodules such as `pyscraper.cookies.containers`,
 `pyscraper.webpage.helpers`, and the `base`/`core` modules under backend
 packages are implementation details without an import-compatibility guarantee.
 
@@ -135,7 +134,7 @@ pyscraper/
   requests session factory. The requests backend, `WebFile`, and `HlsFile` use
   `RequestsMixin`; the curl_cffi backend uses `HTTPSessionLifecycleMixin`
   directly.
-  The full contract is in [Sessions](../spec/sessions.md).
+  The full contract is in [Transport](../spec/transport.md).
 - `WebFile` (`WebFileMixin`, `RequestsMixin`, `FileIOBase`) handles downloads
   with range requests, progress callbacks, and seek support.
 - `HlsFile` (`HlsFileMixin`, `RequestsMixin`, `FileIOBase`) reuses the

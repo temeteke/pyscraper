@@ -117,8 +117,8 @@ with WebFile("https://example.com/file", cookies=jar) as wf:
 ```
 
 See the [Cookie specification](docs/spec/cookies.md) and
-[Session specification](docs/spec/sessions.md) for cookie policies, session
-factories, and extension points.
+[Transport specification](docs/spec/transport.md) for cookie policies, session
+lifecycle, factories, and extension points.
 
 ### Downloading files
 

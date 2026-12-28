@@ -7,7 +7,6 @@ from pathlib import Path
 import requests
 import urllib3.exceptions
 
-from pyscraper.cookies.http_headers import mark_cookie_attributes
 from pyscraper.cookies.model import CookieInput
 from pyscraper.session.requests import RequestsMixin
 
@@ -297,7 +296,6 @@ class WebFile(WebFileMixin, RequestsMixin, FileIOBase):
 
         try:
             self.logger.debug("Response Headers: " + str(self.response.headers))
-            mark_cookie_attributes(self.response, self.session.cookies)
         except BaseException:
             self._close_response_after_open_failure()
             raise

@@ -10,6 +10,8 @@ from __future__ import annotations
 import importlib
 
 from .cookies import (
+    UnsupportedCookieSessionError,
+    apply_cookie_jar,
     read_session_cookie_jar,
     transform_session_cookie_jar,
 )
@@ -21,7 +23,9 @@ _LAZY_EXPORTS = {
 }
 
 __all__ = [
+    "UnsupportedCookieSessionError",
     "adopt_cookie_policy",
+    "apply_cookie_jar",
     "create_curl_cffi_session",
     "create_requests_session",
     "read_session_cookie_jar",

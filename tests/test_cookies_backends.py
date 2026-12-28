@@ -258,7 +258,6 @@ class TestSeleniumCookies:
         cookies = [c for c in page.cookies if c.name == "legacy"]
         assert len(cookies) == 1
         assert cookies[0].domain == "example.com"
-        assert cookies[0].http_only is True
         assert cookies[0].value == "2"
 
     def test_open_reflects_scoped_cookie_attributes(self, mocker):
@@ -270,8 +269,6 @@ class TestSeleniumCookies:
                     domain="example.com",
                     path="/app",
                     secure=True,
-                    http_only=True,
-                    same_site="lax",
                     expires=time.time() + 3600,
                 ),
                 _cookie("domain", domain="example.com", host_only=False),
@@ -292,8 +289,6 @@ class TestSeleniumCookies:
         assert sid["domain"] == "example.com"
         assert sid["path"] == "/app"
         assert sid["secure"] is True
-        assert sid["httpOnly"] is True
-        assert sid["sameSite"] == "Lax"
         assert sid["expiry"] > time.time()
         assert added["domain"]["domain"] == ".example.com"
         assert driver.get.call_count == 2
@@ -332,8 +327,6 @@ class TestSeleniumCookies:
         assert server.host_only is False
         assert server.path == "/app"
         assert server.secure is True
-        assert server.http_only is True
-        assert server.same_site == "strict"
         legacy = next(c for c in jar if c.name == "legacy")
         assert legacy.domain == "example.com"
         assert legacy.value == "2"

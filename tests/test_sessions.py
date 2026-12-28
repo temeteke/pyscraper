@@ -5,7 +5,6 @@ from types import SimpleNamespace
 import pytest
 import requests
 from requests.adapters import BaseAdapter
-from requests.cookies import create_cookie
 
 from pyscraper import (
     Cookie,
@@ -14,9 +13,6 @@ from pyscraper import (
     adopt_cookie_policy,
     create_curl_cffi_session,
     create_requests_session,
-    mark_cookie_attributes,
-    parse_response_cookies,
-    sync_response_cookies,
 )
 from pyscraper.webpage.requests import WebPage as WebPageRequests
 
@@ -110,171 +106,6 @@ def test_adopt_cookie_policy_rejects_non_requests_sessions():
         adopt_cookie_policy(object())
 
 
-def test_pyscraper_requests_session_preserves_response_cookie_attributes():
-    def add_cookie(session, request):
-        cookie = create_cookie("sid", "abc", domain="example.com", path="/")
-        cookie.domain_specified = False
-        session.cookies.set_cookie(cookie)
-
-    session = requests.Session()
-    adapter = RecordingAdapter(
-        set_cookie=add_cookie,
-        response_headers={"Set-Cookie": "sid=abc; Path=/; HttpOnly; SameSite=Lax"},
-    )
-    _mount(session, adapter)
-    adopt_cookie_policy(session)
-
-    session.get("https://example.com/")
-
-    cookie = next(c for c in CookieJar.from_http_cookiejar(session.cookies) if c.name == "sid")
-    assert cookie.http_only is True
-    assert cookie.same_site == "lax"
-
-
-def test_parse_response_cookies_collects_history_metadata():
-    history = SimpleNamespace(
-        url="https://example.com/start",
-        headers={"Set-Cookie": "old=1; Path=/; HttpOnly"},
-    )
-    response = SimpleNamespace(
-        url="https://example.com/app/page",
-        headers={"Set-Cookie": "sid=2; Path=/app; HttpOnly; SameSite=Strict"},
-        history=[history],
-    )
-
-    parsed = parse_response_cookies(response)
-    assert [
-        (item.name, item.domain, item.path, item.http_only, item.same_site) for item in parsed
-    ] == [
-        ("old", "example.com", "/", True, None),
-        ("sid", "example.com", "/app", True, "strict"),
-    ]
-
-
-def test_parse_response_cookies_validates_domain_and_relative_path():
-    response = SimpleNamespace(
-        url="https://example.com/app/page",
-        headers={
-            "Set-Cookie": (
-                "relative=1; Path=relative",
-                "cross=1; Domain=victim.example; Path=/",
-                "label=1; Domain=com; Path=/",
-            )
-        },
-        history=[],
-    )
-    parsed = parse_response_cookies(response)
-    assert [(item.name, item.path) for item in parsed] == [("relative", "/app")]
-
-    localhost = SimpleNamespace(
-        url="http://localhost/",
-        headers={"Set-Cookie": "a=1; Domain=localhost; Path=/"},
-        history=[],
-    )
-    assert parse_response_cookies(localhost)[0].domain == "localhost"
-
-    ip = SimpleNamespace(
-        url="http://127.0.0.1/",
-        headers={"Set-Cookie": "a=1; Domain=127.0.0.1; Path=/"},
-        history=[],
-    )
-    ip_cookie = parse_response_cookies(ip)[0]
-    assert ip_cookie.domain == "127.0.0.1"
-    assert ip_cookie.host_only is True
-
-
-def test_sync_response_cookies_preserves_existing_and_domainless_cookies():
-    session = requests.Session()
-    session.cookies.set("keep", "1", domain="example.com", path="/")
-    for cookie in session.cookies:
-        if cookie.name == "keep":
-            cookie._rest["HttpOnly"] = True
-    session.cookies.set("plain", "1")
-    sid = create_cookie("sid", "2", domain="example.com", path="/")
-    sid.domain_specified = False
-    session.cookies.set_cookie(sid)
-    response = SimpleNamespace(
-        url="https://example.com/",
-        headers={"Set-Cookie": "sid=2; Path=/; HttpOnly; SameSite=Lax"},
-        history=[],
-    )
-
-    sync_response_cookies(session, response)
-
-    by_name = {cookie.name: cookie for cookie in session.cookies}
-    assert by_name["keep"].value == "1"
-    assert by_name["keep"]._rest.get("HttpOnly") is True
-    assert by_name["plain"].value == "1"
-    assert by_name["sid"].value == "2"
-    assert by_name["sid"]._rest.get("HttpOnly") is True
-    assert by_name["sid"]._rest.get("SameSite") == "Lax"
-
-
-def test_custom_cookie_store_marks_existing_attributes_only():
-    class WrapperSession:
-        def __init__(self):
-            self.storage = CookieJar([_cookie("sid", "1")])
-
-    class Store:
-        def read(self, session):
-            return session.storage.copy()
-
-        def write(self, session, jar):
-            session.storage = jar.copy()
-
-    session = WrapperSession()
-    store = Store()
-    response = SimpleNamespace(
-        url="https://example.com/",
-        headers={"Set-Cookie": ("sid=1; Path=/; HttpOnly; SameSite=Lax", "new=2; Path=/")},
-        history=[],
-    )
-
-    synced = sync_response_cookies(session, response, store=store)
-
-    by_name = {cookie.name: cookie for cookie in synced}
-    assert set(by_name) == {"sid"}
-    assert by_name["sid"].http_only is True
-    assert by_name["sid"].same_site == "lax"
-    stored = next(iter(session.storage))
-    assert stored.http_only is True
-    assert stored.same_site == "lax"
-
-
-def test_public_mark_cookie_attributes_updates_requests_jar():
-    jar = requests.cookies.RequestsCookieJar()
-    cookie = create_cookie("sid", "1", domain="example.com", path="/")
-    cookie.domain_specified = False
-    jar.set_cookie(cookie)
-    response = SimpleNamespace(
-        url="https://example.com/",
-        headers={"Set-Cookie": "sid=1; Path=/; HttpOnly; SameSite=Lax"},
-        history=[],
-    )
-
-    mark_cookie_attributes(response, jar)
-
-    assert cookie._rest["HttpOnly"] is True
-    assert cookie._rest["SameSite"] == "Lax"
-
-
-def test_mark_cookie_attributes_canonical_is_attribute_only():
-    jar = CookieJar([_cookie("a", "v", http_only=False)])
-    response = SimpleNamespace(
-        url="https://example.com/",
-        headers={"Set-Cookie": "a=v; Path=/; HttpOnly; SameSite=Lax"},
-        history=[],
-    )
-    mark_cookie_attributes(response, jar)
-    cookie = next(iter(jar))
-    assert cookie.http_only is True
-    assert cookie.same_site == "lax"
-
-    response.headers = {"Set-Cookie": "new=1; Path=/; HttpOnly"}
-    mark_cookie_attributes(response, jar)
-    assert {cookie.name for cookie in jar} == {"a"}
-
-
 def test_create_requests_session_uses_adapter_factory_and_preserves_class():
     class CustomSession(requests.Session):
         pass
@@ -314,42 +145,6 @@ def test_create_requests_session_response_class():
         ),
     )
     assert isinstance(response, CustomResponse)
-
-
-def test_mark_cookie_attributes_preserves_jar_order():
-    jar = CookieJar(
-        [
-            _cookie("sid", "first", domain="example.com", path="/"),
-            _cookie("sid", "second", domain="sub.example.com", path="/"),
-        ]
-    )
-    response = SimpleNamespace(
-        url="https://example.com/",
-        headers={"Set-Cookie": "sid=first; Path=/; HttpOnly"},
-        history=[],
-    )
-    mark_cookie_attributes(response, jar)
-    assert [(cookie.domain, cookie.value) for cookie in jar] == [
-        ("example.com", "first"),
-        ("sub.example.com", "second"),
-    ]
-    assert jar.get_dict() == {"sid": "first"}
-
-
-def test_mark_cookie_attributes_normalizes_curl_http_only_key():
-    jar = requests.cookies.RequestsCookieJar()
-    cookie = create_cookie("sid", "1", domain="example.com", path="/")
-    cookie.domain_specified = False
-    cookie._rest = {"http_only": "True"}
-    jar.set_cookie(cookie)
-    response = SimpleNamespace(
-        url="https://example.com/",
-        headers={"Set-Cookie": "sid=1; Path=/"},
-        history=[],
-    )
-    mark_cookie_attributes(response, jar)
-    assert "HttpOnly" not in cookie._rest
-    assert "http_only" not in cookie._rest
 
 
 def test_adopt_cookie_policy_is_idempotent_on_pyscraper_session():

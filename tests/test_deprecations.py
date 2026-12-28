@@ -24,8 +24,10 @@ REMOVED_TOP_LEVEL_EXPORTS = (
 
 REMOVED_MODULES = (
     "pyscraper._deprecation",
+    "pyscraper.cookies.http_headers",
     "pyscraper.cookies.legacy_containers",
     "pyscraper.cookies.session_store",
+    "pyscraper.cookies.store",
     "pyscraper.http_session",
     "pyscraper.requests",
     "pyscraper.sessions",
@@ -218,6 +220,44 @@ def test_curl_cffi_canonical_imports_are_available():
 
     assert CurlCffiSession.__name__ == "Session"
     assert CurlCffiPage.__name__ == "WebPage"
+
+
+def test_session_cookie_helpers_live_outside_cookies_package():
+    import pyscraper
+    import pyscraper.cookies
+    import pyscraper.session
+    from pyscraper.session.cookies import UnsupportedCookieSessionError, apply_cookie_jar
+
+    for name in ("UnsupportedCookieSessionError", "apply_cookie_jar"):
+        assert name not in pyscraper.cookies.__all__
+        assert not hasattr(pyscraper.cookies, name)
+    assert pyscraper.apply_cookie_jar is apply_cookie_jar
+    assert pyscraper.UnsupportedCookieSessionError is UnsupportedCookieSessionError
+    assert pyscraper.session.apply_cookie_jar is apply_cookie_jar
+    assert pyscraper.session.UnsupportedCookieSessionError is UnsupportedCookieSessionError
+    assert "apply_cookie_jar" in pyscraper.session.__all__
+    assert "UnsupportedCookieSessionError" in pyscraper.session.__all__
+
+
+def test_cookie_response_metadata_apis_are_removed():
+    import pyscraper
+    import pyscraper.cookies
+    import pyscraper.session
+
+    removed = (
+        "CookieStore",
+        "ResponseCookie",
+        "SameSite",
+        "mark_cookie_attributes",
+        "parse_response_cookies",
+        "sync_response_cookies",
+    )
+    for module in (pyscraper, pyscraper.cookies):
+        for name in removed:
+            assert name not in module.__all__
+            assert not hasattr(module, name)
+    assert not hasattr(pyscraper.session, "sync_response_cookies")
+    assert not hasattr(pyscraper.session.cookies, "sync_response_cookies")
 
 
 def test_exception_translator_apis_are_removed():

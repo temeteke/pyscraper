@@ -8,8 +8,9 @@ truth for the topics below.
   reachability
 - [Cookies](cookies.md) - `Cookie` / `CookieJar` model, inputs, getters, and
   transport ownership
-- [Sessions](sessions.md) - session lifecycle, owned vs borrowed sessions,
-  factories, adoption, and extension points
+- [Transport](transport.md) - transport definition, transport-neutral session
+  state, lifecycle, owned vs borrowed sessions, cookie access, factories,
+  adoption, and extension points
 - [Downloads](downloads.md) - `WebFile` / `HlsFile` temporary paths,
   cleanup, retries, filename resolution, and safety guards
 - [Errors](errors.md) - exception hierarchy, translation rules, status codes,

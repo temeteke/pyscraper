@@ -197,14 +197,20 @@ class TestWebFile:
         wf.close()
 
     def test_open_response_failure_clears_response(self, mocker, mock_session, mock_http_response):
+        class FailingRaw:
+            @property
+            def decode_content(self):
+                return False
+
+            @decode_content.setter
+            def decode_content(self, value):
+                raise RuntimeError("decode configuration failed")
+
         response = mock_http_response(200, b"data", {"Content-Length": "4"})
+        response.raw = FailingRaw()
         mock_session.get.return_value = response
-        mocker.patch(
-            "pyscraper.webfile.core.mark_cookie_attributes",
-            side_effect=RuntimeError("cookie marking failed"),
-        )
         wf = WebFile("https://example.com/file", session=mock_session)
-        with pytest.raises(RuntimeError, match="cookie marking failed"):
+        with pytest.raises(RuntimeError, match="decode configuration failed"):
             wf.open()
         response.close.assert_called_once()
         assert wf.response is None

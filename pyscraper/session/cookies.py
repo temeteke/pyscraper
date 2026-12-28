@@ -14,32 +14,30 @@ import sys
 from requests.cookies import RequestsCookieJar
 from requests.sessions import Session as RequestsSession
 
-from pyscraper.cookies.model import CookieJar, is_http_cookie_jar
-from pyscraper.cookies.store import (
-    UnsupportedCookieSessionError,
-    prepare_http_cookies,
-    replace_http_cookie_jar,
+from pyscraper.cookies.containers import (
+    replace_http_cookies,
+    resolve_cookie_lock,
+    write_cookie_container,
 )
+from pyscraper.cookies.model import CookieJar, coerce_cookie_jar, is_http_cookie_jar
+
+
+class UnsupportedCookieSessionError(TypeError):
+    """Raised when a session has no supported cookie storage for the operation."""
 
 
 def _unsupported(session, detail="has no supported cookie container"):
     return UnsupportedCookieSessionError(f"Session {type(session).__name__} {detail}")
 
 
-def _jar_lock(session, jar):
-    lock = getattr(jar, "_cookies_lock", None)
-    if lock is None or not (hasattr(lock, "__enter__") and hasattr(lock, "__exit__")):
-        raise _unsupported(session, "has no lockable cookie container")
-    return lock
-
-
-class _NativeJarCookieAdapter:
+class _LockedCookieJarAdapter:
     """Read and atomically replace cookies in a lockable stdlib-compatible jar."""
 
     def __init__(self, session, jar):
-        self.session = session
         self.jar = jar
-        self.lock = _jar_lock(session, jar)
+        self.lock = resolve_cookie_lock(jar, getattr(session, "cookies", None))
+        if self.lock is None:
+            raise _unsupported(session, "has no lockable cookie container")
 
     def read(self, *, url=None, domain=None) -> CookieJar:
         with self.lock:
@@ -53,25 +51,16 @@ class _NativeJarCookieAdapter:
                 raise TypeError(
                     f"Cookie transform must return CookieJar, got {type(updated).__name__}"
                 )
-            prepared = prepare_http_cookies(updated)
-            replace_http_cookie_jar(self.jar, prepared)
+            replace_http_cookies(self.jar, updated)
         return updated
 
 
-class _RequestsCookieAdapter(_NativeJarCookieAdapter):
-    pass
-
-
-class _CurlCffiCookieAdapter(_NativeJarCookieAdapter):
-    pass
-
-
-def _resolve_known_session_cookie_adapter(session):
+def _resolve_session_cookie_adapter(session):
     if isinstance(session, RequestsSession):
         jar = getattr(session, "cookies", None)
         if not isinstance(jar, RequestsCookieJar):
             raise _unsupported(session, "has no supported requests cookie container")
-        return _RequestsCookieAdapter(session, jar)
+        return _LockedCookieJarAdapter(session, jar)
 
     curl_module = sys.modules.get("curl_cffi.requests")
     if curl_module is not None:
@@ -88,14 +77,9 @@ def _resolve_known_session_cookie_adapter(session):
             jar = getattr(cookies, "jar", None)
             if not is_http_cookie_jar(jar):
                 raise _unsupported(session, "has no supported curl_cffi cookie jar")
-            return _CurlCffiCookieAdapter(session, jar)
+            return _LockedCookieJarAdapter(session, jar)
 
     raise _unsupported(session)
-
-
-def resolve_session_cookie_adapter(session):
-    """Return the cookie adapter for a known requests or curl_cffi session."""
-    return _resolve_known_session_cookie_adapter(session)
 
 
 class SessionCookieMixin:
@@ -109,11 +93,11 @@ class SessionCookieMixin:
 
     def read_cookie_jar(self, *, url=None, domain=None) -> CookieJar:
         """Return a detached canonical snapshot of this session's cookies."""
-        return resolve_session_cookie_adapter(self).read(url=url, domain=domain)
+        return _resolve_session_cookie_adapter(self).read(url=url, domain=domain)
 
     def transform_cookie_jar(self, transform, *, url=None, domain=None) -> CookieJar:
         """Atomically update this session's cookies under its transport lock."""
-        return resolve_session_cookie_adapter(self).transform(transform, url=url, domain=domain)
+        return _resolve_session_cookie_adapter(self).transform(transform, url=url, domain=domain)
 
 
 def read_session_cookie_jar(session, *, url=None, domain=None) -> CookieJar:
@@ -126,7 +110,7 @@ def read_session_cookie_jar(session, *, url=None, domain=None) -> CookieJar:
     :class:`UnsupportedCookieSessionError` for unknown sessions or unsupported
     cookie containers.
     """
-    return resolve_session_cookie_adapter(session).read(url=url, domain=domain)
+    return _resolve_session_cookie_adapter(session).read(url=url, domain=domain)
 
 
 def transform_session_cookie_jar(session, transform, *, url=None, domain=None) -> CookieJar:
@@ -140,11 +124,38 @@ def transform_session_cookie_jar(session, transform, *, url=None, domain=None) -
     :class:`UnsupportedCookieSessionError` for unknown sessions, unsupported
     containers, or containers without a usable transport lock.
     """
-    return resolve_session_cookie_adapter(session).transform(transform, url=url, domain=domain)
+    return _resolve_session_cookie_adapter(session).transform(transform, url=url, domain=domain)
+
+
+def apply_cookie_jar(session, cookies, *, url=None, domain=None) -> CookieJar:
+    """Replace a session's cookies while preserving cookie attributes.
+
+    Jar-backed containers preserve attributes and same-name
+    cookies from different domains or paths. Plain mappings store names and
+    values only, so they cannot retain those attributes or separate scopes;
+    mapping inputs are bound as host-only cookies using ``url`` or ``domain``.
+    The session's cookie container object is kept whenever possible. The
+    returned snapshot is detached from the session. This never installs a
+    request-policy wrapper on the session.
+    """
+    jar = coerce_cookie_jar(cookies, url=url, domain=domain)
+    try:
+        written = write_cookie_container(getattr(session, "cookies", None), jar)
+    except (AttributeError, TypeError) as e:
+        raise UnsupportedCookieSessionError(
+            f"Session {type(session).__name__} has no writable cookies container"
+        ) from e
+    if not written:
+        raise UnsupportedCookieSessionError(
+            f"Session {type(session).__name__} has no writable cookies container"
+        )
+    return jar.copy()
 
 
 __all__ = [
     "SessionCookieMixin",
+    "UnsupportedCookieSessionError",
+    "apply_cookie_jar",
     "read_session_cookie_jar",
     "transform_session_cookie_jar",
 ]

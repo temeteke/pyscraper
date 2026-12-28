@@ -357,7 +357,7 @@ def test_external_session_with_impersonate_skips_default_user_agent(fake_curl_cf
     assert "User-Agent" not in external.headers
 
 
-def test_external_session_response_cookies_keep_attributes(fake_curl_cffi):
+def test_external_session_response_cookies_are_read(fake_curl_cffi):
     def apply_response(session, url, kwargs):
         jar = session._cookies.jar
         sid = cookie_to_http_cookie(
@@ -367,10 +367,8 @@ def test_external_session_response_cookies_keep_attributes(fake_curl_cffi):
                 domain="example.com",
                 host_only=False,
                 path="/",
-                http_only=True,
             )
         )
-        sid._rest = {"http_only": "True"}
         jar.set_cookie(sid)
 
     external = FakeSession(
@@ -388,8 +386,8 @@ def test_external_session_response_cookies_keep_attributes(fake_curl_cffi):
 
     with WebPageCurlCffi("https://example.com/", session=external) as page:
         cookie = next(cookie for cookie in page.cookies if cookie.name == "sid")
-        assert cookie.http_only is True
-        assert cookie.same_site == "lax"
+        assert cookie.path == "/"
+        assert cookie.host_only is False
 
 
 def test_owned_session_passes_canonical_jar_to_curl_cffi(fake_curl_cffi):
@@ -455,7 +453,7 @@ def test_redirect_auth_handling_is_delegated_to_curl_cffi(fake_curl_cffi):
     assert session.headers["Proxy-Authorization"] == "Basic proxy"
 
 
-def test_response_cookies_capture_attributes_and_deletions(fake_curl_cffi):
+def test_response_cookies_capture_and_deletions(fake_curl_cffi):
     def apply_response(session, url, kwargs):
         jar = session._cookies.jar
         sid = cookie_to_http_cookie(
@@ -466,10 +464,8 @@ def test_response_cookies_capture_attributes_and_deletions(fake_curl_cffi):
                 host_only=False,
                 path="/app",
                 secure=True,
-                http_only=True,
             )
         )
-        sid._rest = {"http_only": "True"}
         jar.set_cookie(sid)
         for cookie in list(jar):
             if cookie.name == "gone":
@@ -504,8 +500,6 @@ def test_response_cookies_capture_attributes_and_deletions(fake_curl_cffi):
     assert sid.host_only is False
     assert sid.path == "/app"
     assert sid.secure is True
-    assert sid.http_only is True
-    assert sid.same_site == "lax"
 
 
 @pytest.mark.parametrize(
@@ -766,7 +760,9 @@ def test_real_curl_cffi_enforces_cookie_policy_on_local_server(curl_cffi_local_s
 
 
 @pytest.mark.integration
-def test_real_curl_cffi_captures_response_attributes_and_redirects(curl_cffi_local_server):
+def test_real_curl_cffi_preserves_canonical_cookie_attributes_and_redirects(
+    curl_cffi_local_server,
+):
     port = curl_cffi_local_server.server_address[1]
     base = f"http://localhost:{port}"
 
@@ -776,11 +772,7 @@ def test_real_curl_cffi_captures_response_attributes_and_redirects(curl_cffi_loc
         assert cookies["sid"].domain == "localhost"
         assert cookies["sid"].host_only is False
         assert cookies["sid"].path == "/app"
-        assert cookies["sid"].http_only is True
-        assert cookies["sid"].same_site == "lax"
         assert cookies["roothost"].host_only is True
-        assert cookies["roothost"].http_only is True
-        assert cookies["roothost"].same_site == "strict"
 
     with WebPageCurlCffi(f"{base}/redirect") as page:
         assert page.url == f"{base}/admin"

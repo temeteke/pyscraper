@@ -1,18 +1,50 @@
-# Session specification
+# Transport specification
 
-Session lifecycle, cookie policy ownership, factories, adoption, and extension
-points shared by the HTTP page backends and file handlers.
+Transport definition, transport-neutral session state, session lifecycle, cookie
+policy ownership, factories, adoption, and extension points shared by the HTTP
+page backends and file handlers.
 
 Implementation: the [`pyscraper/session/`](../../pyscraper/session) package.
 See [Architecture](../development/architecture.md#module-responsibilities) for
 the module inventory.
 
-## Shared session lifecycle
+## Transport
+
+In these specifications, "transport" means the underlying implementation that
+performs HTTP requests or browser operations and owns connections, redirects,
+the transport session's lifecycle, and cookie storage, sending, and expiry.
+
+A transport session is the stateful client object inside a transport; it is
+included in the transport layer. Examples:
+
+- requests backend and `WebFile`: `requests.Session` and its cookie container
+- curl_cffi backend: `curl_cffi.requests.Session` / libcurl
+- browser backends: Selenium WebDriver or Playwright browser/context/session
+
+pyscraper `WebPage` / `WebFile` / `HlsFile` objects and the canonical
+`CookieJar` are wrappers or value models, not transports. Transport-owned
+cookie metadata such as `HttpOnly` and `SameSite` stays with the transport.
+
+## Transport-neutral session state
+
+The pyscraper HTTP page/file session layer is transport-neutral. It manages
+session configuration, ownership (owned vs borrowed), lifecycle policy,
+request-header merging, default User-Agent handling, and a canonical
+`CookieJar` snapshot. It is not a network transport itself: actual request
+execution, redirects, connections, and live cookie storage are delegated to a
+bound transport session (`requests.Session` or `curl_cffi.requests.Session`).
+
+Browser backends (Selenium / Playwright) do not use this HTTP session layer;
+they use the browser's own cookie and session APIs.
+
+## Transport sessions
+
+### Shared session lifecycle
 
 Owned requests sessions apply `HostOnlyCookiePolicy` when preparing each
 request. For curl_cffi, request/redirect/cookie matching is delegated to
 curl_cffi/libcurl; pyscraper converts the canonical jar into curl_cffi's
-container and synchronizes response metadata. HTTP pages using curl_cffi
+container and refreshes its canonical cookie view. HTTP pages using curl_cffi
 sessions avoid injecting the default User-Agent when `impersonate=` is active
 so impersonation headers are not overridden.
 
@@ -35,23 +67,26 @@ and canonical cookie state. `pyscraper.webpage.requests.WebPage`,
 subclass it without reimplementing
 session lifecycle management.
 
-## Borrowed sessions
+### Borrowed sessions
 
 Sessions supplied through `session=` without `adopt_cookie_policy()` remain
-borrowed transport: pyscraper reads and writes their cookies without replacing
+[borrowed transport](transport.md#transport): pyscraper reads and writes their
+cookies without replacing
 `prepare_request`, changing their cookie policy, or guaranteeing outbound
 host-only enforcement. `close()` never closes a borrowed session and keeps it
 available for later `open()` / `exists()` calls. Sessions owned by pyscraper
 are closed and detached on `close()`.
 
 Known borrowed sessions support session cookie access without policy changes.
-See [Session cookie access](#session-cookie-access).
+See [Transport cookie access](#transport-cookie-access).
 
-## Session cookie access
+## Transport cookie access
 
 Reading and atomically updating a transport's stored cookies belongs to the
 session layer. Cookie meaning and conversion remain in `pyscraper.cookies`;
-transport container access, locking, and write-back live in session adapters.
+low-level container access, locking, and write-back helpers live in
+`pyscraper.cookies.containers`, while session adapters live in
+`pyscraper.session.cookies`.
 
 Supported session types are explicit:
 
@@ -95,11 +130,6 @@ adapters: unsupported session objects and unsupported cookie containers raise
 `UnsupportedCookieSessionError`. This is narrower than the explicit
 `apply_cookie_jar()` helper, which can also write to a plain writable mapping.
 
-`CookieStore` remains the separate explicit hook for custom wrappers that only
-need response-cookie attribute synchronization via
-`sync_response_cookies(..., store=...)`; it is not discovered or used as a
-session cookie adapter. See [Cookies](cookies.md).
-
 ## Adoption and factories
 
 Session factories provide optional setup helpers and extension points; direct
@@ -107,9 +137,9 @@ session construction remains available without them.
 
 `adopt_cookie_policy(session)` explicitly adopts an external `requests.Session`,
 preserving its class, cookie container identity, custom request preparation, and
-ownership, and installs pyscraper's host-only requests cookie policy plus
-response-attribute marking. It is idempotent and returns the same session;
-first adoption rejects sessions containing domainless cookies.
+ownership, and installs pyscraper's host-only requests cookie policy. It is
+idempotent and returns the same session; first adoption rejects sessions
+containing domainless cookies.
 
 `create_requests_session()` defaults to `pyscraper.session.requests.Session`
 and adds `response_class` / adapter factories and initial cookie/header setup.
@@ -118,9 +148,10 @@ and instantiates custom `session_class` values directly. Both default classes
 provide the session cookie methods; plain known subclasses passed by callers
 work with the module-level cookie helpers.
 
-`mark_cookie_attributes()` and `sync_response_cookies()` synchronize
-attributes on cookies already stored by the transport (including clearing
-attributes absent from the latest response); see [Cookies](cookies.md).
+`apply_cookie_jar()` is the explicit helper for replacing an existing session's
+cookie store and returns a detached canonical snapshot. Transport-owned
+`HttpOnly` / `SameSite` attributes are outside pyscraper's canonical model; see
+[Cookies](cookies.md).
 
 ## Exceptions
 

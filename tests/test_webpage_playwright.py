@@ -700,8 +700,6 @@ class TestWebPagePlaywrightCookieJar:
                     domain="example.com",
                     path="/app",
                     secure=True,
-                    http_only=True,
-                    same_site="lax",
                     expires=4102444800,
                 ),
                 Cookie(
@@ -722,8 +720,6 @@ class TestWebPagePlaywrightCookieJar:
         assert "domain" not in sid
         assert sid["url"].startswith("https://example.com/app/")
         assert sid["secure"] is True
-        assert sid["httpOnly"] is True
-        assert sid["sameSite"] == "Lax"
         assert sid["expires"] == 4102444800
         sub = by_name["sub"]
         assert sub["domain"] == ".example.com"
@@ -764,8 +760,6 @@ class TestWebPagePlaywrightCookieJar:
         assert server.host_only is False
         assert server.path == "/app"
         assert server.secure is True
-        assert server.http_only is True
-        assert server.same_site == "strict"
         assert server.expires == 4102444800
         legacy = next(c for c in jar if c.name == "legacy")
         assert legacy.domain == "example.com"

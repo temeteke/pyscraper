@@ -78,10 +78,10 @@ The original cause is preserved via `__cause__` and the message is kept
 
 ## HTTP page backends
 
-Requests and curl_cffi translate transport failures into the `WebPageRequestError`
-hierarchy (`WebPageConnectionError`, `WebPageRequestTimeoutError`, and
-`WebPageRedirectError` are sibling branches). Specific types are checked before
-their bases:
+Requests and curl_cffi translate [transport](transport.md#transport) failures
+into the `WebPageRequestError` hierarchy (`WebPageConnectionError`,
+`WebPageRequestTimeoutError`, and `WebPageRedirectError` are sibling branches).
+Specific types are checked before their bases:
 
 - both clients' connect timeout → `WebPageConnectTimeoutError`
 - read timeout → `WebPageReadTimeoutError`; generic timeout → `WebPageRequestTimeoutError`

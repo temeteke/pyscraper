@@ -9,27 +9,6 @@ from .cookies import (
 from .cookies import (
     CookieJar as CookieJar,
 )
-from .cookies import (
-    CookieStore as CookieStore,
-)
-from .cookies import (
-    ResponseCookie as ResponseCookie,
-)
-from .cookies import (
-    mark_cookie_attributes as mark_cookie_attributes,
-)
-from .cookies import (
-    parse_response_cookies as parse_response_cookies,
-)
-from .cookies import (
-    sync_response_cookies as sync_response_cookies,
-)
-from .cookies.store import (
-    UnsupportedCookieSessionError as UnsupportedCookieSessionError,
-)
-from .cookies.store import (
-    apply_cookie_jar as apply_cookie_jar,
-)
 from .errors import PyscraperError as PyscraperError
 from .session import (
     adopt_cookie_policy as adopt_cookie_policy,
@@ -45,6 +24,12 @@ from .session import (
 )
 from .session import (
     transform_session_cookie_jar as transform_session_cookie_jar,
+)
+from .session.cookies import (
+    UnsupportedCookieSessionError as UnsupportedCookieSessionError,
+)
+from .session.cookies import (
+    apply_cookie_jar as apply_cookie_jar,
 )
 from .webfile import WebFile as WebFile
 from .webfile import WebFileClientError as WebFileClientError
@@ -108,16 +93,11 @@ except PackageNotFoundError:
 _CORE_EXPORTS = [
     "Cookie",
     "CookieJar",
-    "CookieStore",
-    "ResponseCookie",
     "UnsupportedCookieSessionError",
     "apply_cookie_jar",
     "read_session_cookie_jar",
     "transform_session_cookie_jar",
-    "mark_cookie_attributes",
-    "parse_response_cookies",
     "adopt_cookie_policy",
-    "sync_response_cookies",
     "create_requests_session",
     "create_curl_cffi_session",
     "WebPage",

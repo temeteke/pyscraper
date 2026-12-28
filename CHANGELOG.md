@@ -63,6 +63,17 @@ tag.
   (`pyscraper.cookies.legacy_containers` and `allow_legacy`). Page/file cookie
   synchronization now supports only known `requests` / `curl_cffi` sessions and
   raises `UnsupportedCookieSessionError` for unsupported sessions.
+- Removed `HttpOnly` / `SameSite` management from the canonical cookie model
+  and browser cookie conversions, along with the response-cookie metadata APIs
+  (`CookieStore`, `ResponseCookie`, `parse_response_cookies`,
+  `mark_cookie_attributes`, `sync_response_cookies`, `SameSite`). Cookie
+  attributes beyond name/value/domain/path/host-only/secure/expiry stay with
+  the transport or browser.
+- Moved session-oriented `apply_cookie_jar` and
+  `UnsupportedCookieSessionError` out of `pyscraper.cookies`; they remain
+  exported from `pyscraper`, `pyscraper.session`, and
+  `pyscraper.session.cookies`. Removed internal modules
+  `pyscraper.cookies.store` and `pyscraper.cookies.http_headers`.
 
 ## [5.2.0]
 

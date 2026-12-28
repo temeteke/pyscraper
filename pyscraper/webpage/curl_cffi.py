@@ -1,6 +1,5 @@
 import logging
 
-from pyscraper.cookies.http_headers import sync_response_cookies
 from pyscraper.session.curl_cffi import Session as CurlCffiSession
 from pyscraper.session.lifecycle import HTTPSessionLifecycleMixin
 from pyscraper.webpage.base import (
@@ -123,7 +122,6 @@ class WebPage(WebPageHTTPMixin, HTTPSessionLifecycleMixin, BaseWebPage):
         return None
 
     def _after_response(self, response):
-        sync_response_cookies(self.session, response)
         self._refresh_cookie_jar()
 
 

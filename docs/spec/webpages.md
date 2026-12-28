@@ -117,7 +117,7 @@ frame. Navigating the root page while inside a frame scope may detach the
 active frame, so exit the frame scope before navigating.
 
 Cookie construction and session ownership are specified in
-[Cookies](cookies.md) and [Sessions](sessions.md).
+[Cookies](cookies.md) and [Transport](transport.md#transport-sessions).
 
 ## HTTP backends
 
@@ -137,15 +137,17 @@ described in [Errors](errors.md).
 The curl_cffi backend converts the canonical `CookieJar` into curl_cffi's
 cookie container, preserving host-only and domain flags. curl_cffi/libcurl handles
 request and redirect cookie matching, redirect limits, redirect safety modes,
-and credential handling; pyscraper only preserves response cookie attributes on
-cookies already stored by curl_cffi/libcurl. Because libcurl treats loopback
+and credential handling. pyscraper's canonical cookie view covers name, value,
+domain, path, host-only, secure, and expiry; transport-only attributes such as
+`HttpOnly` / `SameSite` remain with curl_cffi/libcurl
+(see [transport](transport.md#transport)). Because libcurl treats loopback
 (`localhost` / `127.0.0.1`) as a secure context, `Secure` cookies may be sent
 over plain HTTP to loopback; non-loopback HTTP requests do not receive
 `Secure` cookies.
 
-Externally supplied sessions remain borrowed transport: they are not closed
-when the page closes and remain reusable for later opens. `session=` and
-`impersonate=` are mutually exclusive.
+Externally supplied sessions remain borrowed [transport](transport.md#transport):
+they are not closed when the page closes and remain reusable for later opens.
+`session=` and `impersonate=` are mutually exclusive.
 
 ## Selenium routing and capabilities
 

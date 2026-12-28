@@ -7,7 +7,6 @@ from typing import Any
 from urllib.parse import quote, urlsplit
 
 from .model import (
-    SAME_SITE_TO_BROWSER,
     Cookie,
     CookieJar,
     default_cookie_path,
@@ -73,8 +72,6 @@ def load_playwright_cookies(
                     domain=domain,
                     path=path or "/",
                     secure=raw.get("secure", False),
-                    http_only=raw.get("httpOnly", False),
-                    same_site=raw.get("sameSite"),
                     expires=expires,
                     host_only=host_only,
                 )
@@ -110,9 +107,6 @@ def dump_playwright_cookies(
             entry["path"] = cookie.path
 
         entry["secure"] = cookie.secure
-        entry["httpOnly"] = cookie.http_only
-        if cookie.same_site is not None:
-            entry["sameSite"] = SAME_SITE_TO_BROWSER[cookie.same_site]
         if cookie.expires is not None:
             entry["expires"] = cookie.expires
         result.append(entry)

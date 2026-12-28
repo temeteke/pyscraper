@@ -11,8 +11,9 @@ Behavioral contracts, public APIs, and edge cases.
   parsing, reachability
 - [Cookie specification](spec/cookies.md) - canonical model, construction
   inputs, getters, transport ownership
-- [Session specification](spec/sessions.md) - owned/borrowed sessions,
-  adoption, factories, response helpers
+- [Transport specification](spec/transport.md) - transport definition,
+  transport-neutral session state, owned/borrowed sessions, adoption,
+  factories, and cookie access
 - [Downloads specification](spec/downloads.md) - temporary paths, cleanup,
   retries, filename resolution, safety guards
 - [Error specification](spec/errors.md) - exception hierarchy, translation,
