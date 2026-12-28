@@ -76,8 +76,7 @@ CI runs this test file in a matrix for `.[console]`, `.[console,selenium]`,
 `.[console,playwright]`, `.[console,curl-cffi]`, `.[console,hls]`, and
 `.[console,selenium,playwright]`, alongside core HTTP/cookie tests. When the
 matching extra is installed, the Selenium lane also runs
-`tests/test_cookies_backends.py` and Selenium unit tests in
-`tests/test_webpage.py`, the Playwright lane runs
+`tests/test_webpage_selenium.py`, the Playwright lane runs
 `tests/test_webpage_playwright.py`, the curl-cffi lane runs
 `tests/test_webpage_curl_cffi.py` unit tests, and the HLS lane runs
 `tests/test_hlsfile.py` unit tests. `tests/test_optional_extras.py` simulates
@@ -129,9 +128,9 @@ Coverage highlights:
   capture, impersonation) - `tests/test_webpage_curl_cffi.py` (module skipped
   when `curl_cffi` is not installed)
 - curl subprocess backend (real curl execution, HTML/XPath) -
-  `tests/test_webpage.py::TestWebPageCurl` (may fail in restricted networks)
+  `tests/test_webpage_curl.py::TestWebPageCurl` (may fail in restricted networks)
 - Selenium (Firefox/Chrome, WebDriver, JS, DOM) -
-  `tests/test_webpage.py::TestWebPageSeleniumFirefox`,
+  `tests/test_webpage_selenium.py::TestWebPageSeleniumFirefox`,
   `TestWebPageSeleniumChrome`
 - Playwright (Chromium/Firefox/WebKit remote via Hub, `storage_state`
   round-trip) - `tests/test_webpage_playwright.py::TestWebPagePlaywrightIntegration`

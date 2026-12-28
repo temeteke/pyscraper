@@ -19,7 +19,7 @@ HLS video downloads.
 ## Pointers
 
 - **Behavioral specifications**: `docs/spec/` (`webpages`, `cookies`,
-  `sessions`, `downloads`, `errors`)
+  `transport`, `downloads`, `errors`)
 - **Testing strategy**: `docs/development/testing.md`
 - **Grid/Hub operation, Docker images**: `docs/operations/README.md`
 - **Kubernetes / Helm charts**: `docs/operations/kubernetes.md`

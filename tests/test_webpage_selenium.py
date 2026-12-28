@@ -2,23 +2,26 @@ import contextlib
 import json
 import logging
 import os
-import subprocess
-from unittest.mock import PropertyMock, patch
+import time
+from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
-import requests
 from selenium.common.exceptions import NoSuchElementException, TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.remote.webelement import WebElement
+from webpage_helpers import (
+    MixinTestWebPage,
+    MixinTestWebPageOpenClose,
+    MixinTestWebPageSelenium,
+)
 
+from pyscraper import Cookie, CookieJar
 from pyscraper.webpage import (
     WebPageBrowserError,
     WebPageError,
     WebPageNoSuchElementError,
     WebPageTimeoutError,
 )
-from pyscraper.webpage.curl import WebPage as WebPageCurl
-from pyscraper.webpage.requests import WebPage as WebPageRequests
 from pyscraper.webpage.selenium.base import SeleniumWebPage as WebPageSelenium
 from pyscraper.webpage.selenium.base import SeleniumWebPageElement
 from pyscraper.webpage.selenium.chrome import WebPage as WebPageSeleniumChrome
@@ -30,24 +33,6 @@ def test_selenium_public_names():
 
     for module in (firefox, chrome):
         assert module.WebPage.__name__ == "WebPage"
-
-
-def test_http_backend_canonical_webpage_classes():
-    from pathlib import Path
-
-    from pyscraper.webpage import curl, requests
-    from pyscraper.webpage.base import WebPage as BaseWebPage
-
-    assert curl.WebPage.__name__ == requests.WebPage.__name__ == "WebPage"
-    assert curl.WebPage.__module__ == "pyscraper.webpage.curl"
-    assert requests.WebPage.__module__ == "pyscraper.webpage.requests"
-    assert issubclass(requests.WebPage, BaseWebPage)
-    assert issubclass(curl.WebPage, BaseWebPage)
-
-    spec = Path("docs/spec/webpages.md").read_text()
-    assert "pyscraper.webpage.requests.WebPage" in spec
-    assert "pyscraper.webpage.curl_cffi.WebPage" in spec
-    assert "pyscraper.webpage.curl.WebPage" in spec
 
 
 def test_selenium_variant_submodules_and_documentation():
@@ -72,696 +57,413 @@ def test_selenium_variant_submodules_and_documentation():
     assert "pyscraper.webpage.selenium.chrome.WebPage" in spec
 
 
+def _cookie(name, value="v", **kwargs):
+    kwargs.setdefault("domain", "example.com")
+    return Cookie(name=name, value=value, **kwargs)
+
+
+class TestSeleniumCookies:
+    def test_go_with_existing_cookies_navigates_once(self, mocker):
+        driver = MagicMock()
+        driver.current_url = "https://example.com/"
+        driver.get_cookies.return_value = []
+        page = WebPageSeleniumChrome(
+            "https://example.com/",
+            cookies=CookieJar([_cookie("sid", "1", domain="example.com")]),
+        )
+        mocker.patch.object(page, "_create_driver", return_value=driver)
+        page.open()
+        driver.get_cookies.return_value = [
+            {
+                "name": "sid",
+                "value": "1",
+                "domain": "example.com",
+                "path": "/",
+                "secure": False,
+            }
+        ]
+        driver.get.reset_mock()
+        driver.add_cookie.reset_mock()
+        page.go("https://example.com/next")
+        assert driver.get.call_count == 1
+        driver.add_cookie.assert_not_called()
+
+    def test_go_with_path_mismatched_cookie_navigates_once(self, mocker):
+        driver = MagicMock()
+        driver.current_url = "https://example.com/"
+        driver.get_cookies.return_value = []
+        page = WebPageSeleniumChrome(
+            "https://example.com/",
+            cookies=CookieJar([_cookie("admin", "1", domain="example.com", path="/admin")]),
+        )
+        mocker.patch.object(page, "_create_driver", return_value=driver)
+        page.open()
+        driver.get.reset_mock()
+        driver.add_cookie.reset_mock()
+        page.go("https://example.com/next")
+        assert driver.get.call_count == 1
+        added = [call.args[0] for call in driver.add_cookie.call_args_list]
+        assert any(cookie["name"] == "admin" for cookie in added)
+
+    def test_go_with_new_applicable_cookie_navigates_twice(self, mocker):
+        driver = MagicMock()
+        driver.current_url = "https://example.com/"
+        driver.get_cookies.return_value = []
+        page = WebPageSeleniumChrome(
+            "https://example.com/",
+            cookies=CookieJar([_cookie("sid", "1", domain="example.com")]),
+        )
+        mocker.patch.object(page, "_create_driver", return_value=driver)
+        page.open()
+        driver.get.reset_mock()
+        page.go("https://example.com/next")
+        assert driver.get.call_count == 2
+
+    def test_about_blank_does_not_harvest_or_inject_cookies(self, mocker):
+        driver = MagicMock()
+        driver.current_url = "about:blank"
+        driver.get_cookies.return_value = []
+        jar = CookieJar([_cookie("keep", domain="example.com")])
+        page = WebPageSeleniumChrome("https://example.com/", cookies=jar)
+        page.driver = driver
+        assert page._current_url_for_cookies() == "about:blank"
+        assert page.cookies.get_dict() == {"keep": "v"}
+        assert page._apply_driver_cookies_for_url("about:blank") is False
+        driver.add_cookie.assert_not_called()
+
+    def test_mapping_cookie_rejects_non_http_default_url(self):
+        with pytest.raises(ValueError, match=r"HTTP\(S\) URL"):
+            WebPageSeleniumChrome(cookies={"a": "1"})
+
+    def test_failed_add_cookie_leaves_jar_unchanged(self, mocker):
+        import selenium.common.exceptions
+
+        driver = MagicMock()
+        driver.current_url = "https://example.com/"
+        driver.get_cookies.return_value = []
+        page = WebPageSeleniumChrome("https://example.com/")
+        page.driver = driver
+        page._cookie_jar.add(Cookie(name="legacy", value="1", domain="example.com"))
+        driver.add_cookie.side_effect = selenium.common.exceptions.WebDriverException("no")
+        with pytest.raises(selenium.common.exceptions.WebDriverException):
+            page._apply_driver_cookies_for_url("https://example.com/")
+        assert page._cookie_jar.get_dict() == {"legacy": "1"}
+
+    @pytest.mark.parametrize("method", ["forward", "back"])
+    def test_history_navigation_reloads_after_adding_cookie(self, mocker, method):
+        driver = MagicMock()
+        driver.current_url = "https://example.com/"
+        driver.get_cookies.return_value = []
+        page = WebPageSeleniumChrome(
+            "https://example.com/",
+            cookies=CookieJar([_cookie("sid", "1", domain="other.example")]),
+        )
+        mocker.patch.object(page, "_create_driver", return_value=driver)
+        page.open()
+        driver.current_url = "https://other.example/"
+        driver.add_cookie.reset_mock()
+        driver.refresh.reset_mock()
+
+        getattr(page, method)()
+
+        driver.add_cookie.assert_called_once()
+        driver.refresh.assert_called_once_with()
+
+    def test_navigation_does_not_overwrite_browser_updated_cookie(self, mocker):
+        driver = MagicMock()
+        driver.current_url = "https://example.com/"
+        driver.get_cookies.return_value = []
+        page = WebPageSeleniumChrome(
+            "https://example.com/",
+            cookies=CookieJar([_cookie("sid", "old", domain="example.com")]),
+        )
+        mocker.patch.object(page, "_create_driver", return_value=driver)
+        page.open()
+        driver.get_cookies.return_value = [
+            {
+                "name": "sid",
+                "value": "new",
+                "domain": "example.com",
+                "path": "/",
+                "secure": False,
+            }
+        ]
+        driver.add_cookie.reset_mock()
+        page.refresh()
+        driver.add_cookie.assert_not_called()
+        driver.refresh.assert_called_once()
+
+    def test_mapping_cookie_is_bound_to_initial_host(self, mocker):
+        driver = MagicMock()
+        driver.current_url = "https://a.example/"
+        driver.get_cookies.return_value = []
+        page = WebPageSeleniumChrome("https://a.example/", cookies={"legacy": "1"})
+        mocker.patch.object(page, "_create_driver", return_value=driver)
+        page.open()
+
+        driver.current_url = "https://b.example/"
+        driver.add_cookie.reset_mock()
+        page.go("https://b.example/")
+        added = [call.args[0] for call in driver.add_cookie.call_args_list]
+        assert all(cookie["domain"] != "b.example" for cookie in added)
+
+        driver.current_url = "https://a.example/"
+        driver.get_cookies.return_value = [
+            {
+                "name": "legacy",
+                "value": "2",
+                "domain": "a.example",
+                "path": "/",
+                "secure": False,
+            }
+        ]
+        page.close()
+        cookies = [c for c in page.cookies if c.name == "legacy"]
+        assert len(cookies) == 1
+        assert cookies[0].domain == "a.example"
+        assert cookies[0].value == "2"
+
+    def test_view_change_keeps_harvested_browser_cookies(self, mocker):
+        driver = MagicMock()
+        driver.current_url = "https://example.com/"
+        driver.get_cookies.return_value = []
+        page = WebPageSeleniumChrome("https://example.com/")
+        mocker.patch.object(page, "_create_driver", return_value=driver)
+        page.open()
+        driver.get_cookies.return_value = [
+            {
+                "name": "server",
+                "value": "yes",
+                "domain": "example.com",
+                "path": "/",
+                "secure": False,
+            }
+        ]
+        cookies = page.cookies
+        assert cookies.get_dict() == {"server": "yes"}
+
+    def test_scoped_cookie_with_other_path_is_tracked(self, mocker):
+        jar = CookieJar([_cookie("legacy", path="/admin")])
+        driver = MagicMock()
+        driver.current_url = "https://example.com/admin"
+        driver.get_cookies.return_value = [
+            {
+                "name": "legacy",
+                "value": "2",
+                "domain": "example.com",
+                "path": "/admin",
+                "secure": False,
+            }
+        ]
+        page = WebPageSeleniumChrome("https://example.com/admin", cookies=jar)
+        mocker.patch.object(page, "_create_driver", return_value=driver)
+        page.open()
+        page.close()
+        cookies = [c for c in page.cookies if c.name == "legacy"]
+        assert len(cookies) == 1
+        assert cookies[0].domain == "example.com"
+        assert cookies[0].path == "/admin"
+        assert cookies[0].value == "2"
+
+    def test_scoped_cookie_for_other_path_is_preserved(self, mocker):
+        jar = CookieJar([_cookie("legacy", path="/admin")])
+        driver = MagicMock()
+        driver.current_url = "https://example.com/"
+        driver.get_cookies.return_value = []
+        page = WebPageSeleniumChrome("https://example.com/", cookies=jar)
+        mocker.patch.object(page, "_create_driver", return_value=driver)
+        page.open()
+        page.close()
+        cookies = [c for c in page.cookies if c.name == "legacy"]
+        assert len(cookies) == 1
+        assert cookies[0].domain == "example.com"
+        assert cookies[0].value == "v"
+
+    def test_scoped_cookie_same_path_attribute_change(self, mocker):
+        jar = CookieJar([_cookie("legacy")])
+        driver = MagicMock()
+        driver.current_url = "https://example.com/"
+        driver.get_cookies.return_value = [
+            {
+                "name": "legacy",
+                "value": "2",
+                "domain": "example.com",
+                "path": "/",
+                "secure": False,
+                "httpOnly": True,
+            }
+        ]
+        page = WebPageSeleniumChrome("https://example.com/", cookies=jar)
+        mocker.patch.object(page, "_create_driver", return_value=driver)
+        page.open()
+        page.close()
+        cookies = [c for c in page.cookies if c.name == "legacy"]
+        assert len(cookies) == 1
+        assert cookies[0].domain == "example.com"
+        assert cookies[0].value == "2"
+
+    def test_open_reflects_scoped_cookie_attributes(self, mocker):
+        jar = CookieJar(
+            [
+                Cookie(
+                    name="sid",
+                    value="abc",
+                    domain="example.com",
+                    path="/app",
+                    secure=True,
+                    expires=time.time() + 3600,
+                ),
+                _cookie("domain", domain="example.com", host_only=False),
+                _cookie("other", domain="other.com"),
+            ]
+        )
+        driver = MagicMock()
+        driver.current_url = "https://example.com/start"
+        driver.get_cookies.return_value = []
+
+        page = WebPageSeleniumChrome("https://example.com/start", cookies=jar)
+        mocker.patch.object(page, "_create_driver", return_value=driver)
+        page.open()
+
+        added = {call.args[0]["name"]: call.args[0] for call in driver.add_cookie.call_args_list}
+        assert set(added) == {"sid", "domain"}
+        sid = added["sid"]
+        assert sid["domain"] == "example.com"
+        assert sid["path"] == "/app"
+        assert sid["secure"] is True
+        assert sid["expiry"] > time.time()
+        assert added["domain"]["domain"] == ".example.com"
+        assert driver.get.call_count == 2
+        page.close()
+
+    def test_harvests_browser_cookies_before_close(self, mocker):
+        driver = MagicMock()
+        driver.current_url = "https://example.com/"
+        driver.get_cookies.return_value = [
+            {
+                "name": "server",
+                "value": "yes",
+                "domain": ".example.com",
+                "path": "/app",
+                "secure": True,
+                "httpOnly": True,
+                "sameSite": "Strict",
+                "expiry": int(time.time()) + 3600,
+            },
+            {
+                "name": "legacy",
+                "value": "2",
+                "domain": "example.com",
+                "path": "/",
+                "secure": False,
+            },
+        ]
+        page = WebPageSeleniumChrome("https://example.com/", cookies={"legacy": "1"})
+        mocker.patch.object(page, "_create_driver", return_value=driver)
+        page.open()
+        page.close()
+
+        jar = page.cookies
+        server = next(c for c in jar if c.name == "server")
+        assert server.domain == "example.com"
+        assert server.host_only is False
+        assert server.path == "/app"
+        assert server.secure is True
+        legacy = next(c for c in jar if c.name == "legacy")
+        assert legacy.domain == "example.com"
+        assert legacy.value == "2"
+        assert len([c for c in jar if c.name == "legacy"]) == 1
+
+    def test_harvest_preserves_path_secure_and_other_host_cookies(self, mocker):
+        jar = CookieJar(
+            [
+                _cookie("root", domain="example.com"),
+                _cookie("admin", domain="example.com", path="/admin"),
+                _cookie("secure", domain="example.com", secure=True),
+                _cookie("other", domain="other.com"),
+                _cookie("legacy"),
+            ]
+        )
+        driver = MagicMock()
+        driver.current_url = "http://example.com/"
+        driver.get_cookies.return_value = []
+
+        page = WebPageSeleniumChrome("http://example.com/", cookies=jar)
+        mocker.patch.object(page, "_create_driver", return_value=driver)
+        page.open()
+        page.close()
+
+        assert set(page.cookies.get_dict()) == {"admin", "secure", "other"}
+
+    def test_mapping_cookie_deletion_and_attribute_change(self, mocker):
+        driver = MagicMock()
+        driver.current_url = "https://example.com/"
+        driver.get_cookies.return_value = []
+        page = WebPageSeleniumChrome("https://example.com/", cookies={"legacy": "1"})
+        mocker.patch.object(page, "_create_driver", return_value=driver)
+        page.open()
+        page.close()
+        assert "legacy" not in page.cookies.get_dict()
+
+        driver = MagicMock()
+        driver.current_url = "https://example.com/"
+        driver.get_cookies.return_value = [
+            {
+                "name": "legacy",
+                "value": "2",
+                "domain": "example.com",
+                "path": "/app",
+                "secure": False,
+            }
+        ]
+        page = WebPageSeleniumChrome("https://example.com/", cookies={"legacy": "1"})
+        mocker.patch.object(page, "_create_driver", return_value=driver)
+        page.open()
+        page.close()
+        cookies = [c for c in page.cookies if c.name == "legacy"]
+        assert len(cookies) == 1
+        assert cookies[0].domain == "example.com"
+        assert cookies[0].path == "/app"
+        assert cookies[0].value == "2"
+
+    def test_open_failure_does_not_harvest_partial_driver(self, mocker):
+        import selenium.common.exceptions
+
+        jar = CookieJar([_cookie("keep", domain="example.com")])
+        driver = MagicMock()
+        driver.current_url = "https://example.com/"
+        driver.add_cookie.side_effect = selenium.common.exceptions.WebDriverException("no")
+        driver.get_cookies.return_value = []
+
+        page = WebPageSeleniumChrome("https://example.com/", cookies=jar)
+        mocker.patch.object(page, "_create_driver", return_value=driver)
+        with pytest.raises(WebPageBrowserError):
+            page.open()
+        assert page.cookies.get_dict() == {"keep": "v"}
+        driver.quit.assert_called_once()
+
+    def test_deleted_cookie_is_removed_but_other_hosts_are_kept(self, mocker):
+        jar = CookieJar(
+            [
+                _cookie("current", domain="example.com", secure=True),
+                _cookie("other", domain="other.com"),
+            ]
+        )
+        driver = MagicMock()
+        driver.current_url = "https://example.com/"
+        driver.get_cookies.return_value = []
+
+        page = WebPageSeleniumChrome("https://example.com/", cookies=jar)
+        mocker.patch.object(page, "_create_driver", return_value=driver)
+        page.open()
+        page.close()
+
+        assert page.cookies.get_dict() == {"other": "v"}
+
+
 @pytest.fixture
 def url():
     return "https://temeteke.github.io/pyscraper/tests/testdata/test.html"
-
-
-class MixinTestWebPage:
-    def test_url_01(self, web_page_instance, url):
-        assert web_page_instance.url == url
-
-    def test_url_02(self, web_page_instance):
-        web_page_instance.close()
-        web_page_instance.url = "https://temeteke.github.io/pyscraper/tests/testdata/test2.html"
-        assert (
-            web_page_instance.url
-            == "https://temeteke.github.io/pyscraper/tests/testdata/test2.html"
-        )
-
-    def test_encoding_01(self, web_page_instance):
-        assert web_page_instance.encoding == "utf-8"
-
-    def test_encoding_02(self, web_page_instance):
-        web_page_instance.encoding = "euc-jp"
-        assert web_page_instance.encoding == "euc-jp"
-
-    def test_get_01(self, web_page_instance):
-        assert web_page_instance.get("//a[@id='link']")
-
-    def test_get_02(self, web_page_instance):
-        assert web_page_instance.get("//a[@id='link_']") == []
-
-    def test_get_html_01(self, web_page_instance):
-        assert web_page_instance.get("//p")[0].html == "<p>paragraph 1<a>link 1</a></p>"
-
-    def test_get_inner_html_01(self, web_page_instance):
-        assert web_page_instance.get("//p")[0].inner_html == "paragraph 1<a>link 1</a>"
-
-    def test_get_text_01(self, web_page_instance):
-        assert web_page_instance.get("//p")[0].text == "paragraph 1"
-
-    def test_get_inner_text_01(self, web_page_instance):
-        assert web_page_instance.get("//p")[0].inner_text == "paragraph 1link 1"
-
-    def test_get_itertext_01(self, web_page_instance):
-        assert list(web_page_instance.get("//p")[0].itertext()) == ["paragraph 1", "link 1"]
-
-    def test_get_attributes_01(self, web_page_instance):
-        element = web_page_instance.get("//a[@id='link']")[0]
-        assert element.attributes["id"] == "link"
-
-    def test_get_get_01(self, web_page_instance):
-        assert web_page_instance.get("//body")[0].get("a[@id='link']")
-
-    def test_get_get_text_01(self, web_page_instance):
-        assert web_page_instance.get("//body")[0].get("a[@id='link']")[0].text == "test2"
-
-    def test_get_xpath_01(self, web_page_instance):
-        assert web_page_instance.get("//a[@id='link']")[0].xpath("@href") == ["test2.html"]
-
-    def test_xpath_01(self, web_page_instance):
-        assert web_page_instance.xpath("//h1/text()")[0] == "Header"
-
-
-class MixinTestWebPageOpenClose:
-    def test_url_close(self, web_page_class):
-        assert (
-            web_page_class("https://httpbin.org/redirect-to?url=https%3A%2F%2Fhttpbin.org%2F").url
-            == "https://httpbin.org/redirect-to?url=https%3A%2F%2Fhttpbin.org%2F"
-        )
-
-    def test_url_open(self, web_page_class):
-        with web_page_class(
-            "https://httpbin.org/redirect-to?url=https%3A%2F%2Fhttpbin.org%2F"
-        ) as wp:
-            assert wp.url == "https://httpbin.org/"
-
-    def test_cookies_close(self, web_page_class):
-        cookies = web_page_class("https://httpbin.org/cookies", cookies={"test": "test"}).cookies
-        assert cookies.get_dict()["test"] == "test"
-
-    def test_cookies_open(self, web_page_class):
-        with web_page_class("https://httpbin.org/cookies", cookies={"test": "test"}) as wp:
-            assert wp.cookies.get_dict()["test"] == "test"
-
-
-class MixinTestWebPageSelenium:
-    def test_wait_01(self, web_page_instance):
-        web_page_instance.wait("//h1")
-
-    def test_get_timeout_01(self, web_page_instance):
-        assert web_page_instance.get("//a[@id='link']", timeout=0)
-
-    def test_get_timeout_02(self, web_page_instance):
-        assert web_page_instance.get("//a[@id='link_']", timeout=0) == []
-
-    def test_get_timeout_03(self, web_page_instance):
-        with pytest.raises(WebPageTimeoutError):
-            web_page_instance.get("//a[@id='link_']", timeout=1)
-
-    def test_get_wait_01(self, web_page_instance):
-        web_page_instance.get("//body")[0].wait("a[@id='link']")
-
-    def test_get_click_01(self, web_page_instance):
-        web_page_instance.get("//a[@id='link']")[0].click()
-        assert web_page_instance.url.endswith("test2.html")
-
-    def test_get_click_timeout_01(self, web_page_instance):
-        web_page_instance.get("//a[@id='link']")[0].click(timeout=0)
-
-    def test_get_click_timeout_02(self, web_page_instance):
-        web_page_instance.get("//a[@id='link']")[0].click(timeout=1)
-
-    def test_get_mouse_over_01(self, web_page_instance):
-        web_page_instance.get("//a[@id='link']")[0].mouse_over()
-
-    def test_get_scroll_01(self, web_page_instance):
-        web_page_instance.get("//a[@id='link']")[0].scroll()
-
-    def test_get_switch_01(self, web_page_instance):
-        assert web_page_instance.get("//title")[0].inner_text == "Title"
-        with web_page_instance.get("//iframe")[0].switch():
-            assert web_page_instance.get("//title")[0].inner_text == "Title 2"
-        assert web_page_instance.get("//title")[0].inner_text == "Title"
-
-    def test_click_01(self, web_page_instance):
-        web_page_instance.click("//a[@id='link']")
-        assert web_page_instance.url.endswith("test2.html")
-
-    def test_click_02(self, web_page_instance):
-        with pytest.raises(WebPageNoSuchElementError):
-            web_page_instance.click("//a[@id='link_']")
-
-    def test_go_01(self, web_page_instance):
-        web_page_instance.go("https://temeteke.github.io/pyscraper/tests/testdata/test2.html")
-        assert (
-            web_page_instance.url
-            == "https://temeteke.github.io/pyscraper/tests/testdata/test2.html"
-        )
-
-    def test_go_02(self, web_page_instance):
-        web_page_instance.go(
-            "https://temeteke.github.io/pyscraper/tests/testdata/test2.html",
-            params={"param": "value"},
-        )
-        assert (
-            web_page_instance.url
-            == "https://temeteke.github.io/pyscraper/tests/testdata/test2.html?param=value"
-        )
-
-    def test_dump_01(self, web_page_instance):
-        files = web_page_instance.dump()
-        for f in files:
-            assert f.exists()
-            f.unlink()
-
-    def test_proxy_01(self, monkeypatch, web_page_class, url):
-        host = url.split("/")[2]
-        monkeypatch.setenv("HTTP_PROXY", "proxy_url")
-        monkeypatch.setenv("HTTPS_PROXY", "proxy_url")
-        monkeypatch.setenv("NO_PROXY", f"no_proxy_01,{host}")
-        with web_page_class(url):
-            pass
-
-    def test_proxy_02(self, monkeypatch, web_page_class, url):
-        host = url.split("/")[2]
-        monkeypatch.setenv("HTTP_PROXY", "proxy_url")
-        monkeypatch.setenv("HTTPS_PROXY", "proxy_url")
-        monkeypatch.setenv("NO_PROXY", f"no_proxy_01,no_proxy_02,{host}")
-        with web_page_class(url):
-            pass
-
-
-class TestWebPageRequests(MixinTestWebPage, MixinTestWebPageOpenClose):
-    @pytest.fixture
-    def web_page_class(self):
-        return WebPageRequests
-
-    @pytest.fixture
-    def web_page_instance(self, web_page_class, url):
-        with web_page_class(url) as wp:
-            yield wp
-
-    def test_open_twice_closes_previous_response(self, mocker, mock_http_response):
-        first = mock_http_response(200, b"<html></html>", url="https://example.com/")
-        second = mock_http_response(200, b"<html></html>", url="https://example.com/")
-        session = requests.Session()
-        session.close = mocker.Mock(wraps=session.close)
-        session.get = mocker.Mock(side_effect=[first, second])
-        page = WebPageRequests("https://example.com/", session=session)
-        page.open()
-        page.open()
-        first.close.assert_called_once()
-        assert page.response is second
-        page.close()
-
-    def test_open_response_failure_closes_response(self, mocker, mock_http_response):
-        response = mock_http_response(200, b"<html></html>", url="https://example.com/")
-        session = requests.Session()
-        session.close = mocker.Mock(wraps=session.close)
-        session.get = mocker.Mock(return_value=response)
-        page = WebPageRequests("https://example.com/", session=session)
-        mocker.patch.object(page, "_after_response", side_effect=RuntimeError("boom"))
-        with pytest.raises(RuntimeError, match="boom"):
-            page.open()
-        response.close.assert_called_once()
-        assert page.response is None
-
-    def test_encoding_01(self, web_page_instance):
-        assert web_page_instance.encoding == "utf-8"
-
-    def test_encoding_02(self, web_page_instance):
-        web_page_instance.encoding = "euc-jp"
-        assert web_page_instance.encoding == "euc-jp"
-
-    def test_eq_01(self, web_page_instance, url):
-        assert web_page_instance == WebPageRequests(url)
-
-    def test_url_change_while_open_raises(self, web_page_instance):
-        with pytest.raises(WebPageError, match="close it first"):
-            web_page_instance.url = "https://other.example/"
-
-    def test_params_01(self, url):
-        assert WebPageRequests(url, params={"param1": 1}).url == url + "?param1=1"
-
-    def test_bare_param_preserved(self):
-        url = "https://example.com/?key"
-        assert WebPageRequests(url).url == url
-
-    def test_bare_param_preserved_multiple(self):
-        url = "https://example.com/?key&flag"
-        assert WebPageRequests(url).url == url
-
-    def test_bare_param_with_value_param_not_lost(self):
-        url = "https://example.com/?key=value"
-        assert WebPageRequests(url).url == url
-
-    def test_mixed_bare_and_keyvalue(self):
-        assert (
-            WebPageRequests("https://example.com/?flag&key=value").url
-            == "https://example.com/?flag&key=value"
-        )
-
-    def test_params_with_existing_query(self):
-        assert (
-            WebPageRequests("https://example.com/?a=1", params={"b": 2}).url
-            == "https://example.com/?a=1&b=2"
-        )
-
-    def test_params_preserve_blank_existing_query(self):
-        assert (
-            WebPageRequests("https://example.com/?key=", params={"b": 2}).url
-            == "https://example.com/?key=&b=2"
-        )
-
-    def test_params_preserve_bare_existing_query(self):
-        assert (
-            WebPageRequests("https://example.com/?key", params={"b": 2}).url
-            == "https://example.com/?key=&b=2"
-        )
-
-    def test_get_html_without_response_encoding(self, mocker, mock_html_response):
-        response = mock_html_response("<html><body><p>café</p></body></html>")
-        response.encoding = None
-        session = requests.Session()
-        session.close = mocker.Mock(wraps=session.close)
-        session.get = mocker.Mock(return_value=response)
-        with WebPageRequests("https://example.com/", session=session) as page:
-            assert page.encoding == "utf-8"
-            assert page.get("//p")[0].text == "café"
-            assert page.get_html("//p") == ["<p>café</p>"]
-            assert page.get_innerhtml("//p") == ["café"]
-
-    @staticmethod
-    def _real_response(html, encoding, content_type):
-        content = html.encode(encoding) if isinstance(html, str) else html
-        response = requests.Response()
-        response.status_code = 200
-        response.url = "https://example.com/"
-        response.headers["Content-Type"] = content_type
-        response._content = content
-        response.history = []
-        response.encoding = requests.utils.get_encoding_from_headers(response.headers)
-        return response
-
-    @pytest.mark.parametrize(
-        ("html", "content_encoding", "content_type", "expected_encoding"),
-        [
-            (
-                "<html><body><p>café</p></body></html>",
-                "utf-8",
-                "text/html",
-                "utf-8",
-            ),
-            (
-                "<html><head><meta charset='utf-8'></head><body><p>café</p></body></html>",
-                "utf-8",
-                "text/html",
-                "utf-8",
-            ),
-            (
-                "<html><head><meta charset='euc-jp'></head><body><p>café</p></body></html>",
-                "euc-jp",
-                "text/html",
-                "euc-jp",
-            ),
-            (
-                '<html><head><meta http-equiv="Content-Type" '
-                'content="text/html; charset=euc-jp"></head><body><p>café</p></body></html>',
-                "euc-jp",
-                "text/html",
-                "euc-jp",
-            ),
-            (
-                "<html><body><p>café</p></body></html>",
-                "euc-jp",
-                "text/html; charset=euc-jp",
-                "euc-jp",
-            ),
-            (
-                "<html><body><p>café</p></body></html>",
-                "utf-16-le",
-                "text/html; charset=utf-16le",
-                "utf-16-le",
-            ),
-            (
-                "<html><body><p>café</p></body></html>",
-                "utf-16-be",
-                "text/html; charset=utf-16be",
-                "utf-16-be",
-            ),
-            (
-                '<?xml version="1.0" encoding="UTF-8"?><html><body><p>café</p></body></html>',
-                "utf-8",
-                "application/xhtml+xml; charset=utf-8",
-                "utf-8",
-            ),
-            (
-                '<?xml version="1.0" encoding="UTF-8"?><html><body><p>café</p></body></html>',
-                "utf-8",
-                "application/xhtml+xml",
-                "utf-8",
-            ),
-            (
-                '<?xml version="1.0" encoding="euc-jp"?><html><body><p>café</p></body></html>',
-                "euc-jp",
-                "application/xhtml+xml",
-                "euc-jp",
-            ),
-        ],
-    )
-    def test_html_encoding_detection_with_real_response(
-        self, mocker, html, content_encoding, content_type, expected_encoding
-    ):
-        response = self._real_response(html, content_encoding, content_type)
-        session = requests.Session()
-        session.close = mocker.Mock(wraps=session.close)
-        session.get = mocker.Mock(return_value=response)
-        with WebPageRequests("https://example.com/", session=session) as page:
-            assert page.encoding == expected_encoding
-            assert "café" in page.html
-            assert page.get("//p")[0].text == "café"
-            assert page.get_html("//p") == ["<p>café</p>"]
-            assert page.get_innerhtml("//p") == ["café"]
-
-    def test_explicit_encoding_overrides_detected_meta_charset(self, mocker):
-        response = self._real_response(
-            "<html><head><meta charset='utf-8'></head><body><p>café</p></body></html>",
-            "utf-8",
-            "text/html",
-        )
-        session = requests.Session()
-        session.close = mocker.Mock(wraps=session.close)
-        session.get = mocker.Mock(return_value=response)
-        with WebPageRequests("https://example.com/", session=session) as page:
-            page.encoding = "latin-1"
-            assert page.encoding == "iso8859-1"
-            assert "cafÃ©" in page.html
-            assert page.get("//p")[0].text == "cafÃ©"
-
-    @pytest.mark.parametrize(
-        "body",
-        [
-            '<!-- <meta charset="iso-8859-1"> -->'
-            "<html><head><meta charset='utf-8'></head><body><p>café</p></body></html>",
-            "<html><head><script>var x='<meta charset=iso-8859-1>';</script>"
-            "<meta charset='utf-8'></head><body><p>café</p></body></html>",
-            "<html><head><meta name='description' content='Use charset=iso-8859-1'>"
-            "<meta charset='utf-8'></head><body><p>café</p></body></html>",
-            "<html><head><meta data-charset='iso-8859-1'>"
-            "<meta charset='utf-8'></head><body><p>café</p></body></html>",
-        ],
-    )
-    def test_document_charset_sniffing_ignores_decoys(self, mocker, body):
-        response = self._real_response(body, "utf-8", "text/html")
-        session = requests.Session()
-        session.close = mocker.Mock(wraps=session.close)
-        session.get = mocker.Mock(return_value=response)
-        with WebPageRequests("https://example.com/", session=session) as page:
-            assert page.encoding == "utf-8"
-            assert page.get("//p")[0].text == "café"
-
-    def test_content_type_x_charset_is_ignored(self, mocker):
-        response = self._real_response(
-            "<html><body><p>café</p></body></html>",
-            "utf-8",
-            "text/html; x-charset=iso-8859-1",
-        )
-        session = requests.Session()
-        session.close = mocker.Mock(wraps=session.close)
-        session.get = mocker.Mock(return_value=response)
-        with WebPageRequests("https://example.com/", session=session) as page:
-            assert page.encoding == "utf-8"
-            assert page.get("//p")[0].text == "café"
-
-    def test_bom_takes_priority_over_wrong_header_charset(self, mocker):
-        import codecs
-
-        content = codecs.BOM_UTF8 + ("<html><body><p>café</p></body></html>".encode("utf-8"))
-        response = self._real_response(content, "utf-8", "text/html; charset=iso-8859-1")
-        session = requests.Session()
-        session.close = mocker.Mock(wraps=session.close)
-        session.get = mocker.Mock(return_value=response)
-        with WebPageRequests("https://example.com/", session=session) as page:
-            assert page.encoding == "utf-8"
-            assert page.get("//p")[0].text == "café"
-
-    def test_encoding_normalizes_codec_aliases(self, mocker):
-        response = self._real_response(
-            "<html><body><p>café</p></body></html>", "utf-8", "text/html"
-        )
-        session = requests.Session()
-        session.close = mocker.Mock(wraps=session.close)
-        session.get = mocker.Mock(return_value=response)
-        with WebPageRequests("https://example.com/", session=session) as page:
-            page.encoding = "cp65001"
-            assert page.encoding == "utf-8"
-            assert page.get_html("//p") == ["<p>café</p>"]
-            page.encoding = "rot_13"
-            assert page.encoding == "utf-8"
-            assert page.get_html("//p") == ["<p>café</p>"]
-
-    @pytest.mark.parametrize(
-        "content",
-        [None, "<html><body><p>café</p></body></html>"],
-    )
-    def test_encoding_handles_non_bytes_response_content(self, content):
-        from types import SimpleNamespace
-
-        page = WebPageRequests("https://example.com/")
-        page.response = SimpleNamespace(
-            content=content,
-            headers={},
-            encoding=None,
-            text="<html><body><p>café</p></body></html>",
-            url="https://example.com/",
-        )
-        assert page.encoding == "utf-8"
-        assert page.get_html("//p") == ["<p>café</p>"]
-
-    def test_encoding_survives_apparent_encoding_error(self):
-        from types import SimpleNamespace
-
-        class BadApparent(SimpleNamespace):
-            @property
-            def apparent_encoding(self):
-                raise TypeError("no charset detection")
-
-        page = WebPageRequests("https://example.com/")
-        page.response = BadApparent(
-            content="<html><body><p>café</p></body></html>".encode(),
-            headers={},
-            encoding=None,
-            text="",
-            url="https://example.com/",
-        )
-        assert page.encoding == "utf-8"
-        assert page.get_html("//p") == ["<p>café</p>"]
-
-    def test_explicit_iso_8859_1_meta_is_honored_without_apparent(self):
-        from types import SimpleNamespace
-
-        body = (
-            "<html><head><meta charset='iso-8859-1'></head><body><p>café</p></body></html>"
-        ).encode("latin-1")
-        page = WebPageRequests("https://example.com/")
-        page.response = SimpleNamespace(
-            content=body,
-            headers={"Content-Type": "text/html"},
-            encoding=None,
-            text="",
-            url="https://example.com/",
-        )
-        assert page.encoding == "iso8859-1"
-        assert page.get("//p")[0].text == "café"
-        assert page.get_html("//p") == ["<p>café</p>"]
-
-    def test_explicit_endian_encoding_without_header_charset(self, mocker):
-        response = self._real_response(
-            "<html><body><p>café</p></body></html>",
-            "utf-16-le",
-            "text/html",
-        )
-        session = requests.Session()
-        session.close = mocker.Mock(wraps=session.close)
-        session.get = mocker.Mock(return_value=response)
-        with WebPageRequests(
-            "https://example.com/", encoding="utf-16-le", session=session
-        ) as page:
-            assert page.encoding == "utf-16-le"
-            assert page.get("//p")[0].text == "café"
-            assert page.get_html("//p") == ["<p>café</p>"]
-
-    def test_encoding_cache_tracks_response_mutation(self, mocker):
-        response = self._real_response(
-            "<html><body><p>café</p></body></html>", "utf-8", "text/html"
-        )
-        session = requests.Session()
-        session.close = mocker.Mock(wraps=session.close)
-        session.get = mocker.Mock(return_value=response)
-        with WebPageRequests("https://example.com/", session=session) as page:
-            assert page.encoding == "utf-8"
-            response.headers["Content-Type"] = "text/html; charset=euc-jp"
-            assert page.encoding == "euc-jp"
-
-    @pytest.mark.parametrize("bad_encoding", ["idna", "punycode", "unicode_escape"])
-    def test_unusable_codecs_fall_back_to_utf8(self, mocker, bad_encoding):
-        meta_body = (
-            f"<html><head><meta charset='{bad_encoding}'></head><body><p>café</p></body></html>"
-        )
-        for response in (
-            self._real_response(meta_body, "utf-8", "text/html"),
-            self._real_response(
-                "<html><body><p>café</p></body></html>",
-                "utf-8",
-                f"text/html; charset={bad_encoding}",
-            ),
-        ):
-            session = requests.Session()
-            session.close = mocker.Mock(wraps=session.close)
-            session.get = mocker.Mock(return_value=response)
-            with WebPageRequests("https://example.com/", session=session) as page:
-                assert page.encoding == "utf-8"
-                assert page.get("//p")[0].text == "café"
-
-        response = self._real_response(
-            "<html><body><p>café</p></body></html>", "utf-8", "text/html"
-        )
-        session = requests.Session()
-        session.close = mocker.Mock(wraps=session.close)
-        session.get = mocker.Mock(return_value=response)
-        with WebPageRequests(
-            "https://example.com/", encoding=bad_encoding, session=session
-        ) as page:
-            assert page.encoding == "utf-8"
-            assert page.get("//p")[0].text == "café"
-
-    @pytest.mark.parametrize(
-        ("encoding", "bom"),
-        [
-            ("utf-8", b"\xef\xbb\xbf"),
-            ("utf-16-le", b"\xff\xfe"),
-            ("utf-16-be", b"\xfe\xff"),
-            ("utf-32-le", b"\xff\xfe\x00\x00"),
-            ("utf-32-be", b"\x00\x00\xfe\xff"),
-        ],
-    )
-    def test_explicit_endian_encoding_strips_bom(self, mocker, encoding, bom):
-        document = ('<?xml version="1.0"?><html><body><p>café</p></body></html>').encode(encoding)
-        response = self._real_response(bom + document, "utf-8", "text/html")
-        session = requests.Session()
-        session.close = mocker.Mock(wraps=session.close)
-        session.get = mocker.Mock(return_value=response)
-        with WebPageRequests("https://example.com/", encoding=encoding, session=session) as page:
-            assert page.encoding == encoding
-            assert not page.html.startswith("\ufeff")
-            assert page.get("//p")[0].text == "café"
-            assert page.get_html("//p") == ["<p>café</p>"]
-
-    def test_encoding_cache_handles_mutable_bytearray(self):
-        from types import SimpleNamespace
-
-        body = bytearray(
-            "<html><head><meta charset='utf-8'></head><body><p>café</p></body></html>".encode()
-        )
-        page = WebPageRequests("https://example.com/")
-        page.response = SimpleNamespace(
-            content=body,
-            headers={"Content-Type": "text/html"},
-            encoding=None,
-            text="",
-            url="https://example.com/",
-        )
-        assert page.encoding == "utf-8"
-        start = body.index(b"utf-8")
-        body[start : start + 5] = b"ascii"
-        assert page.encoding == "ascii"
-
-    def test_dump_01(self, web_page_instance):
-        files = web_page_instance.dump()
-        assert isinstance(files, list)
-        assert files
-        for f in files:
-            assert f.exists()
-            f.unlink()
-
-    def test_dump_with_file_stem(self, web_page_instance):
-        files = web_page_instance.dump(file_stem="requests_dump")
-        assert files
-        assert files[0].name == "requests_dump.html"
-        for f in files:
-            f.unlink()
-
-    def test_dump_html_with_file_stem(self, tmp_path, monkeypatch):
-        from pyscraper.webpage.helpers import dump_html
-
-        monkeypatch.chdir(tmp_path)
-        path = dump_html("<html></html>", file_stem="page_dump")
-        assert path.resolve() == (tmp_path / "page_dump.html").resolve()
-        assert path.exists()
-
-    def test_headers_close(self, web_page_class):
-        assert (
-            web_page_class("https://httpbin.org/headers", headers={"test": "test"}).headers["test"]
-            == "test"
-        )
-
-    def test_headers_open(self, web_page_class):
-        with web_page_class("https://httpbin.org/headers", headers={"test": "test"}) as wp:
-            assert wp.headers["test"] == "test"
-
-    def test_session(self, web_page_class):
-        session = requests.Session()
-        session.headers["test"] = "test"
-        assert (
-            web_page_class("https://httpbin.org/headers", session=session).headers["test"]
-            == "test"
-        )
-
-    def _exists_session(self, mocker, mock_http_response, status_code):
-        session = requests.Session()
-        session.close = mocker.Mock(wraps=session.close)
-        session.get = mocker.Mock(
-            return_value=mock_http_response(
-                status_code, b"<html></html>", url="https://example.com/"
-            )
-        )
-        return session
-
-    def test_exists_true(self, mocker, mock_http_response):
-        session = self._exists_session(mocker, mock_http_response, 200)
-        page = WebPageRequests("https://example.com/", session=session)
-
-        assert page.exists() is True
-        assert page.response is None
-        session.get.assert_called_once()
-
-    def test_exists_false_client_error(self, mocker, mock_http_response):
-        session = self._exists_session(mocker, mock_http_response, 404)
-        page = WebPageRequests("https://example.com/", session=session)
-
-        assert page.exists() is False
-        assert page.response is None
-
-    def test_exists_server_error_returns_false(self, mocker, mock_http_response):
-        session = self._exists_session(mocker, mock_http_response, 503)
-        page = WebPageRequests("https://example.com/", session=session)
-
-        assert page.exists() is False
-        assert page.response is None
-
-    def test_exists_open_reuses_response(self, mocker, mock_http_response):
-        session = self._exists_session(mocker, mock_http_response, 200)
-        page = WebPageRequests("https://example.com/", session=session)
-        page.open()
-        response = page.response
-
-        assert page.exists() is True
-        assert page.response is response
-        session.get.assert_called_once()
-        page.close()
-
-    def test_exists_open_client_error_reuses_response(self, mocker, mock_http_response):
-        session = self._exists_session(mocker, mock_http_response, 404)
-        page = WebPageRequests("https://example.com/", session=session)
-        page.open()
-        response = page.response
-
-        assert page.exists() is False
-        assert page.response is response
-        session.get.assert_called_once()
-        page.close()
 
 
 @pytest.mark.integration
@@ -798,40 +500,6 @@ class TestWebPageSeleniumChrome(
     def web_page_instance(self, web_page_class, url):
         with web_page_class(url) as wp:
             yield wp
-
-
-@pytest.mark.integration
-class TestWebPageCurl(MixinTestWebPage):
-    """Integration tests for WebPageCurl using actual curl command.
-
-    WebPageCurl is a thin wrapper around subprocess.run(['curl', '--', url]).
-    These tests execute real curl commands and may fail in environments
-    where test URLs are inaccessible (e.g., firewall restrictions).
-
-    Run with: pytest tests/test_webpage.py::TestWebPageCurl -m integration -v
-    """
-
-    @pytest.fixture
-    def web_page_class(self):
-        return WebPageCurl
-
-    @pytest.fixture
-    def web_page_instance(self, web_page_class, url):
-        with web_page_class(url) as wp:
-            yield wp
-
-
-class TestWebPageCurlCommand:
-    """Unit checks for how WebPageCurl invokes curl (no real network)."""
-
-    def test_html_passes_check_and_captures_stderr(self):
-        with patch("pyscraper.webpage.curl.subprocess.run") as run:
-            run.return_value.stdout = b"<html></html>"
-            assert WebPageCurl("https://example.com").html == "<html></html>"
-        assert run.call_args.args[0] == ["curl", "--", "https://example.com"]
-        kwargs = run.call_args.kwargs
-        assert kwargs["check"] is True
-        assert kwargs["stderr"] == subprocess.PIPE
 
 
 @pytest.fixture
@@ -1652,146 +1320,3 @@ class TestSeleniumWaits:
             page.click("//a", timeout=0)
         assert exc.value.__cause__ is timeout
         page.driver.find_element.return_value.click.assert_not_called()
-
-
-class TestWebPageMutableDefaults:
-    def test_request_headers_not_shared(self):
-        w1 = WebPageRequests("https://a.com")
-        w2 = WebPageRequests("https://b.com")
-        w1.request_headers["X"] = "1"
-        assert "X" not in w2.request_headers
-
-    def test_cookies_not_shared(self):
-        from pyscraper import Cookie
-
-        w1 = WebPageRequests("https://a.com", cookies={"session": "abc"})
-        w2 = WebPageRequests("https://b.com", cookies={"other": "1"})
-        assert w1.cookies.get_dict() == {"session": "abc"}
-        assert w2.cookies.get_dict() == {"other": "1"}
-        view = w1.cookies
-        view.add(Cookie("mutated", "1", domain="a.com"))
-        assert "mutated" not in w1.cookies.get_dict()
-
-
-class TestWebPageElementInnerText:
-    def test_inner_text_includes_child_tail(self):
-        import lxml.html
-
-        from pyscraper.webpage import WebPageElement
-
-        html = "<div>Hello <b>World</b> and more</div>"
-        element = lxml.html.fromstring(html)
-        wp_element = WebPageElement(element)
-        assert "and more" in wp_element.inner_text
-
-    def test_inner_text_includes_nested_text(self):
-        import lxml.html
-
-        from pyscraper.webpage import WebPageElement
-
-        html = "<div>Hello <b><i>deep</i> world</b></div>"
-        element = lxml.html.fromstring(html)
-        assert WebPageElement(element).inner_text == "Hello deep world"
-
-    def test_outer_html_excludes_tail(self):
-        import lxml.html
-
-        from pyscraper.webpage import WebPageElement, WebPageParserMixin
-
-        class Page(WebPageParserMixin):
-            html = "<div><p>inside</p>outside</div>"
-
-        assert Page().get_html("//p") == ["<p>inside</p>"]
-        element = lxml.html.fromstring("<div><p>inside</p>outside</div>")
-        assert WebPageElement(element.find("p")).html == "<p>inside</p>"
-
-    def test_inner_html_includes_child_tail(self):
-        import lxml.html
-
-        from pyscraper.webpage import WebPageElement
-
-        html = "<div>Hello <b>World</b> and more</div>"
-        element = lxml.html.fromstring(html)
-        wp_element = WebPageElement(element)
-        assert "and more" in wp_element.inner_html
-
-    def test_inner_html_escapes_text_nodes(self):
-        import lxml.html
-
-        from pyscraper.webpage import WebPageElement
-        from pyscraper.webpage.base import WebPageParserMixin
-
-        html = "<html><body><div>x &lt; y &amp; z &gt; w <b>a &amp; b</b></div></body></html>"
-        element = lxml.html.fromstring(html).xpath("//div")[0]
-        expected = "x &lt; y &amp; z &gt; w <b>a &amp; b</b>"
-        assert WebPageElement(element).inner_html == expected
-
-        Page = type("Page", (WebPageParserMixin,), {"html": html})
-        page = Page()
-        assert page.get_innerhtml("//div") == [expected]
-
-    @pytest.mark.parametrize(
-        ("method_name", "expected"),
-        [
-            ("get_html", ["<p>ok</p>"]),
-            ("get_innerhtml", ["ok"]),
-            ("xpath", ["ok"]),
-        ],
-    )
-    def test_parser_evaluates_lxml_html_once(self, method_name, expected):
-        from pyscraper.webpage.base import WebPageParserMixin
-
-        class CountingPage(WebPageParserMixin):
-            html = "<html><body><p>ok</p></body></html>"
-            calls = 0
-
-            @property
-            def lxml_html(self):
-                type(self).calls += 1
-                return super().lxml_html
-
-        page = CountingPage()
-        xpath = "//p/text()" if method_name == "xpath" else "//p"
-        assert getattr(page, method_name)(xpath) == expected
-        assert CountingPage.calls == 1
-
-    def test_unicode_output_encoding_falls_back_to_utf8(self):
-        import lxml.html
-
-        from pyscraper.webpage import WebPageElement
-
-        element = WebPageElement(lxml.html.fromstring("<p>café</p>"), encoding="unicode")
-        assert element.html == "<p>café</p>"
-        assert element.inner_html == "café"
-
-
-class TestWebPageParserXMLDeclarationOnly:
-    def test_xml_declaration_only_returns_empty_results(self):
-        from pyscraper.webpage.base import WebPageParserMixin
-
-        class Page(WebPageParserMixin):
-            html = "<?xml version='1.0'?>"
-
-        page = Page()
-        assert page.lxml_html is None
-        assert page.get("//p") == []
-        assert page.get_html("//p") == []
-        assert page.get_innerhtml("//p") == []
-
-    def test_xml_declaration_is_removed_but_stylesheet_pi_is_kept(self):
-        from pyscraper.webpage.base import _XML_DECLARATION_RE, _parse_html
-
-        declaration = '<?xml version="1.0" encoding="UTF-8"?><html><body><p>ok</p></body></html>'
-        assert _parse_html(declaration).xpath("string(//p)") == "ok"
-
-        stylesheet = "<?xml-stylesheet type='text/xsl' href='s.xsl'?><p>ok</p>"
-        assert _XML_DECLARATION_RE.sub("", stylesheet, count=1) == stylesheet
-
-
-class TestWebPageGetInnerhtml:
-    def test_get_innerhtml_includes_child_tail(self, url):
-        with WebPageRequests(url) as wp:
-            results = wp.get_innerhtml("//p")
-            assert results
-            for result in results:
-                assert isinstance(result, str)

@@ -1,11 +1,19 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import requests
 
+from pyscraper import Cookie, CookieJar
+from pyscraper.cookies import coerce_cookie_jar
 from pyscraper.hlsfile import HlsFile, HlsFileError
 from pyscraper.hlsfile.paths import _validate_temp_directory
 from pyscraper.webfile import WebFile
+
+
+def _cookie(name, value="v", **kwargs):
+    kwargs.setdefault("domain", "example.com")
+    return Cookie(name=name, value=value, **kwargs)
 
 
 @pytest.fixture(scope="session")
@@ -1475,3 +1483,124 @@ class TestHlsFileExtensibility:
 
         assert "custom_cache" not in hls.__dict__
         assert hls.manual_attribute == "keep"
+
+
+class _FakeWebFile:
+    def __init__(self, cookies=None):
+        self._cookie_jar = coerce_cookie_jar(cookies)
+
+    @property
+    def cookies(self):
+        return self._cookie_jar.copy()
+
+    def _replace_cookie_jar(self, value):
+        self._cookie_jar = coerce_cookie_jar(value)
+
+    def __enter__(self):
+        self._cookie_jar.add(Cookie(name="server", value="yes", domain="origin.example", path="/"))
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        return False
+
+
+@pytest.mark.skipif(HlsFile is None, reason="hls extra not installed")
+class TestHlsCookies:
+    def test_child_web_file_receives_cookie_jar_attributes(self, tmp_path):
+        jar = CookieJar(
+            [
+                _cookie("sid", domain="origin.example", path="/hls", secure=True),
+                _cookie("other", domain="cdn.example"),
+            ]
+        )
+        hls = HlsFile("https://origin.example/playlist.m3u8", cookies=jar)
+        hls.__dict__["_uri_to_local_name"] = {"https://origin.example/seg.ts": "seg.ts"}
+        child = hls._make_resource_file("https://origin.example/seg.ts", tmp_path)
+
+        by_name = {cookie.name: cookie for cookie in child.cookies}
+        assert by_name["sid"].domain == "origin.example"
+        assert by_name["sid"].path == "/hls"
+        assert by_name["sid"].secure is True
+        assert by_name["other"].domain == "cdn.example"
+        child_jar = child.cookies
+        child_jar.add(Cookie("extra", "1", domain="origin.example"))
+        assert "extra" not in child.cookies.get_dict()
+        assert "extra" not in hls.cookies.get_dict()
+
+    def test_resource_cookies_propagate_between_requests(self):
+        hls = HlsFile("https://origin.example/playlist.m3u8")
+        fake = _FakeWebFile()
+        with hls._open_resource(fake) as opened:
+            assert opened.cookies.get_dict()["server"] == "yes"
+        server = next(c for c in hls.cookies if c.name == "server")
+        assert server.domain == "origin.example"
+
+    def test_unbound_external_session_does_not_mark_resource_open(self):
+        class UnboundFake(_FakeWebFile):
+            session = object()
+
+        fake = UnboundFake(cookies=[_cookie("stale")])
+        hls = HlsFile("https://origin.example/playlist.m3u8", cookies=[_cookie("parent")])
+        with hls._open_resource(fake):
+            pass
+        assert set(hls.cookies.get_dict()) == {"parent", "server"}
+
+    def test_open_child_jar_is_merged_not_overwritten(self):
+        class OpenFake(_FakeWebFile):
+            response = object()
+
+        fake = OpenFake(cookies=[_cookie("child")])
+        hls = HlsFile("https://origin.example/playlist.m3u8", cookies=[_cookie("parent")])
+        with hls._open_resource(fake):
+            pass
+        assert set(hls.cookies.get_dict()) == {"parent", "child", "server"}
+
+    def test_deleted_resource_cookie_is_removed(self):
+        class DeletingFake(_FakeWebFile):
+            def __enter__(self):
+                self._cookie_jar = CookieJar()
+                return self
+
+        hls = HlsFile("https://origin.example/playlist.m3u8", cookies=[_cookie("old")])
+        with hls._open_resource(DeletingFake()):
+            pass
+        assert hls.cookies.get_dict() == {}
+
+    def test_closed_borrowed_session_resource_is_not_treated_as_open(self):
+        class ClosedBorrowedFake(_FakeWebFile):
+            def __init__(self, cookies=None):
+                super().__init__(cookies)
+                self.session = object()
+                self._cookie_session = self.session
+                self.response = None
+
+            def __enter__(self):
+                self._cookie_jar = CookieJar()
+                return self
+
+        hls = HlsFile("https://origin.example/playlist.m3u8", cookies=[_cookie("old")])
+        with hls._open_resource(ClosedBorrowedFake()):
+            pass
+        assert hls.cookies.get_dict() == {}
+
+    def test_playlist_response_cookies_are_retained(self, mocker):
+        content = b"#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10,\nseg.ts\n#EXT-X-ENDLIST\n"
+
+        class PlaylistFake(_FakeWebFile):
+            def __init__(self, url, session=None, headers=None, cookies=None, **kwargs):
+                super().__init__(cookies)
+                self.url = url
+                self.response = SimpleNamespace(url=url)
+
+            def read(self, size=None):
+                return content
+
+        mocker.patch("pyscraper.hlsfile.core.WebFile", PlaylistFake)
+        jar = CookieJar([_cookie("initial", domain="origin.example")])
+        hls = HlsFile("https://origin.example/playlist.m3u8", cookies=jar)
+        assert hls.m3u8_obj is not None
+
+        by_name = {cookie.name: cookie for cookie in hls.cookies}
+        assert set(by_name) >= {"initial", "server"}
+        assert by_name["initial"].domain == "origin.example"
+        assert by_name["server"].domain == "origin.example"
