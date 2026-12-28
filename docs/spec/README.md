@@ -9,8 +9,8 @@ truth for the topics below.
 - [Cookies](cookies.md) - `Cookie` / `CookieJar` model, inputs, getters, and
   transport ownership
 - [Transport](transport.md) - transport definition, transport-neutral session
-  state, lifecycle, owned vs borrowed sessions, cookie access, factories,
-  adoption, and extension points
+  state, lifecycle, owned vs borrowed sessions, cookie access, and extension
+  points
 - [Downloads](downloads.md) - `WebFile` / `HlsFile` temporary paths,
   cleanup, retries, filename resolution, and safety guards
 - [Errors](errors.md) - exception hierarchy, translation rules, status codes,

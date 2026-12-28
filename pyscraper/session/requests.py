@@ -1,31 +1,38 @@
 import requests
+from requests.sessions import merge_setting
+from requests.structures import CaseInsensitiveDict
 
-from pyscraper.cookies.requests_adapter import _apply_host_only_cookie_policy
+from pyscraper.cookies.model import HostOnlyCookiePolicy
 from pyscraper.session.lifecycle import HTTPSessionLifecycleMixin
 
 from .cookies import SessionCookieMixin
 
 
-def _requests_keep_cookie_header(session, request):
-    return any(str(key).lower() == "cookie" for key in getattr(request, "headers", ())) or any(
-        str(key).lower() == "cookie" for key in session.headers
+def _has_explicit_cookie_header(request, session):
+    merged_headers = merge_setting(
+        getattr(request, "headers", {}),
+        session.headers,
+        dict_class=CaseInsensitiveDict,
     )
-
-
-def apply_requests_cookie_policy(session, request, prepare):
-    keep_header = _requests_keep_cookie_header(session, request)
-    prepared = prepare(request)
-    _apply_host_only_cookie_policy(prepared, keep_existing_header=keep_header)
-    return prepared
+    return "Cookie" in merged_headers
 
 
 class Session(SessionCookieMixin, requests.Session):
     """requests.Session owned by pyscraper with host-only cookie preparation."""
 
-    _pyscraper_cookie_policy_adopted = True
-
     def prepare_request(self, request):
-        return apply_requests_cookie_policy(self, request, super().prepare_request)
+        # Check before super() because afterwards a generated Cookie header cannot be
+        # distinguished from one explicitly supplied by the caller.
+        has_explicit_cookie = _has_explicit_cookie_header(request, self)
+        prepared = super().prepare_request(request)
+        cookies = getattr(prepared, "_cookies", None)
+        if cookies is None:
+            return prepared
+        cookies.set_policy(HostOnlyCookiePolicy())
+        if not has_explicit_cookie:
+            prepared.headers.pop("Cookie", None)
+            prepared.prepare_cookies(cookies)
+        return prepared
 
 
 class RequestsMixin(HTTPSessionLifecycleMixin):

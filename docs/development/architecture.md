@@ -17,12 +17,11 @@ pyscraper/
   constants.py             Shared constants
   utils.py                 URL and file-name helpers
   session/
-    __init__.py            Public session exports and lazy optional factories
-    _api.py                Public session adoption and factory implementations
+    __init__.py            Public session exports
     cookies.py             Known-session cookie adapters and SessionCookieMixin
     lifecycle.py           Consumer-side HTTP session lifecycle/headers/UA mixin
     state.py               Consumer-side canonical cookie and bound-session state
-    requests.py            Owned requests Session and cookie-policy helpers
+    requests.py            Owned requests Session and host-only preparation
     curl_cffi.py           Optional owned curl_cffi session subclass
   webfile/
     __init__.py            Public WebFile exports
@@ -63,7 +62,7 @@ pyscraper/
     model.py               Canonical model and stdlib conversion
     selenium.py            Selenium cookie conversion
     playwright.py          Playwright cookie conversion
-    requests_adapter.py    requests jar and prepared-request host-only policy
+    requests.py            requests cookie jar conversion
 ```
 
 ### Public API
@@ -130,8 +129,8 @@ pyscraper/
 - `HTTPSessionLifecycleMixin` owns the consumer-side HTTP session lifecycle,
   request headers, and default User-Agent handling. Canonical cookie and
   bound-session state is owned by `SessionCookieState` and accessed through
-  lifecycle methods. `RequestsMixin` subclasses the lifecycle mixin to supply a
-  requests session factory. The requests backend, `WebFile`, and `HlsFile` use
+  lifecycle methods. `RequestsMixin` subclasses the lifecycle mixin to create
+  the owned requests session. The requests backend, `WebFile`, and `HlsFile` use
   `RequestsMixin`; the curl_cffi backend uses `HTTPSessionLifecycleMixin`
   directly.
   The full contract is in [Transport](../spec/transport.md).

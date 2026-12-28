@@ -1,7 +1,7 @@
 """Session-owned cookie access for known HTTP transports.
 
 pyscraper's canonical :class:`CookieJar` is a value object. Reading and atomically
-updating cookies stored by a transport session is the session's responsibility:
+replacing cookies stored by a transport session is the session's responsibility:
 the built-in requests and curl_cffi adapters below know each transport's cookie
 container, lock, and write-back rules. Unknown sessions are rejected instead of
 being guessed from arbitrary ``.cookies`` attributes.
@@ -82,21 +82,17 @@ def _resolve_session_cookie_adapter(session):
 
 
 class SessionCookieMixin:
-    """Public cookie-access methods for pyscraper HTTP sessions.
+    """Public cookie-read methods for pyscraper HTTP sessions.
 
     Mix this into a known ``requests.Session`` or
-    ``curl_cffi.requests.Session`` subclass to expose the session methods.
-    External sessions of those known types can instead use the module-level
-    helpers without adding methods to them.
+    ``curl_cffi.requests.Session`` subclass to expose
+    ``read_cookie_jar()``. External sessions of those known types can instead
+    use the module-level helpers without adding methods to them.
     """
 
     def read_cookie_jar(self, *, url=None, domain=None) -> CookieJar:
         """Return a detached canonical snapshot of this session's cookies."""
         return _resolve_session_cookie_adapter(self).read(url=url, domain=domain)
-
-    def transform_cookie_jar(self, transform, *, url=None, domain=None) -> CookieJar:
-        """Atomically update this session's cookies under its transport lock."""
-        return _resolve_session_cookie_adapter(self).transform(transform, url=url, domain=domain)
 
 
 def read_session_cookie_jar(session, *, url=None, domain=None) -> CookieJar:
@@ -112,28 +108,15 @@ def read_session_cookie_jar(session, *, url=None, domain=None) -> CookieJar:
     return _resolve_session_cookie_adapter(session).read(url=url, domain=domain)
 
 
-def transform_session_cookie_jar(session, transform, *, url=None, domain=None) -> CookieJar:
-    """Atomically update a known session's cookies and return the resulting jar.
-
-    ``transform`` receives a detached snapshot and returns its replacement as a
-    :class:`CookieJar`. The transport cookie lock is held from snapshot creation
-    through write-back, and the existing cookie container identity and cookie
-    attributes are preserved. Callback errors leave the session unchanged and
-    write failures restore the previous cookies. Raises
-    :class:`UnsupportedCookieSessionError` for unknown sessions, unsupported
-    containers, or containers without a usable transport lock.
-    """
-    return _resolve_session_cookie_adapter(session).transform(transform, url=url, domain=domain)
-
-
 def apply_cookie_jar(session, cookies, *, url=None, domain=None) -> CookieJar:
     """Replace a known session's cookies from canonical-shaped input.
 
     The session cookie container is updated under its transport lock while
     preserving the container identity and transport-only metadata. Mapping
-    inputs are bound as host-only cookies using ``url`` or ``domain``. The
-    returned snapshot is detached from the session. Unsupported sessions or
-    containers raise :class:`UnsupportedCookieSessionError`.
+    inputs are bound as host-only cookies using ``url`` or ``domain``. Write
+    failures restore the previous cookies. The returned snapshot is detached
+    from the session. Unsupported sessions or containers raise
+    :class:`UnsupportedCookieSessionError`.
     """
     jar = coerce_cookie_jar(cookies, url=url, domain=domain)
     result = _resolve_session_cookie_adapter(session).transform(lambda _: jar)
@@ -145,5 +128,4 @@ __all__ = [
     "UnsupportedCookieSessionError",
     "apply_cookie_jar",
     "read_session_cookie_jar",
-    "transform_session_cookie_jar",
 ]

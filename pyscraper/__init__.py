@@ -11,25 +11,13 @@ from .cookies import (
 )
 from .errors import PyscraperError as PyscraperError
 from .session import (
-    adopt_cookie_policy as adopt_cookie_policy,
+    UnsupportedCookieSessionError as UnsupportedCookieSessionError,
 )
 from .session import (
-    create_curl_cffi_session as create_curl_cffi_session,
-)
-from .session import (
-    create_requests_session as create_requests_session,
+    apply_cookie_jar as apply_cookie_jar,
 )
 from .session import (
     read_session_cookie_jar as read_session_cookie_jar,
-)
-from .session import (
-    transform_session_cookie_jar as transform_session_cookie_jar,
-)
-from .session.cookies import (
-    UnsupportedCookieSessionError as UnsupportedCookieSessionError,
-)
-from .session.cookies import (
-    apply_cookie_jar as apply_cookie_jar,
 )
 from .webfile import WebFile as WebFile
 from .webfile import WebFileClientError as WebFileClientError
@@ -96,10 +84,6 @@ _CORE_EXPORTS = [
     "UnsupportedCookieSessionError",
     "apply_cookie_jar",
     "read_session_cookie_jar",
-    "transform_session_cookie_jar",
-    "adopt_cookie_policy",
-    "create_requests_session",
-    "create_curl_cffi_session",
     "WebPage",
     "WebPageError",
     "WebPageRequestError",

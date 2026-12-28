@@ -244,13 +244,10 @@ def test_missing_curl_cffi_reports_extra_hint():
         _BLOCKER
         + """
 sys.meta_path.insert(0, _Block(["curl_cffi"]))
-import pyscraper
-
-from pyscraper import create_curl_cffi_session
 
 for accessor in (
     lambda: __import__("pyscraper.webpage.curl_cffi"),
-    lambda: create_curl_cffi_session(),
+    lambda: __import__("pyscraper.session.curl_cffi"),
 ):
     try:
         accessor()

@@ -46,9 +46,25 @@ tag.
 - Removed exception translator APIs: `ExceptionTranslator`,
   `ExceptionTranslatedSession`, `compose_exception_translators()`,
   `adopt_exception_translator()`, and the `exception_translator=` argument on
-  `WebPage`, `WebFile`, `HlsFile`, owned session constructors, and session
-  factories. Built-in typed exception translation replaces them; map to
-  application-specific exceptions in caller code.
+  `WebPage`, `WebFile`, `HlsFile`, and owned session constructors. Built-in
+  typed exception translation replaces them; map to application-specific
+  exceptions in caller code.
+- Removed the `create_requests_session()` and `create_curl_cffi_session()`
+  factories. Construct `pyscraper.session.requests.Session` and
+  `pyscraper.session.curl_cffi.Session` directly; configure headers with
+  `session.headers.update()` and initial cookies with `apply_cookie_jar()`.
+- Removed `adopt_cookie_policy()`. Externally supplied `requests.Session`
+  objects remain borrowed transports with their own cookie policy (including
+  `apply_cookie_jar()` writes, which do not install host-only enforcement); use
+  `pyscraper.session.requests.Session` for pyscraper's host-only cookie policy.
+- Removed the public `HostOnlyRequestsCookieJar` export;
+  `CookieJar.to_requests_jar()` still returns a requests jar configured with
+  `HostOnlyCookiePolicy`.
+- Removed the public `transform_session_cookie_jar()` and
+  `SessionCookieMixin.transform_cookie_jar()` APIs; `apply_cookie_jar()` remains
+  the public replacement helper.
+- Renamed `pyscraper.cookies.requests_adapter` to
+  `pyscraper.cookies.requests`.
 - Removed compatibility aliases and shims: `WebPageRequests`, `WebPageCurl`,
   `WebPageCurlCffi`, `WebPageSelenium*`, `WebPagePlaywright*`,
   `PyscraperRequestsSession`, `PyscraperCurlCffiSession`, top-level

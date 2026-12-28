@@ -1,8 +1,8 @@
 # Transport specification
 
 Transport definition, transport-neutral session state, session lifecycle, cookie
-policy ownership, factories, adoption, and extension points shared by the HTTP
-page backends and file handlers.
+policy ownership, and extension points shared by the HTTP page backends and
+file handlers.
 
 Implementation: the [`pyscraper/session/`](../../pyscraper/session) package.
 See [Architecture](../development/architecture.md#module-responsibilities) for
@@ -69,7 +69,7 @@ session lifecycle management.
 
 ### Borrowed sessions
 
-Sessions supplied through `session=` without `adopt_cookie_policy()` remain
+Sessions supplied through `session=` remain
 [borrowed transport](transport.md#transport): pyscraper reads and writes their
 cookies without replacing
 `prepare_request`, changing their cookie policy, or guaranteeing outbound
@@ -77,12 +77,18 @@ host-only enforcement. `close()` never closes a borrowed session and keeps it
 available for later `open()` / `exists()` calls. Sessions owned by pyscraper
 are closed and detached on `close()`.
 
+Borrowed `requests.Session` instances retain their normal requests cookie
+policy. `apply_cookie_jar()` writes host-only canonical cookies into the session
+container but does not make that session enforce host-only scoping; use
+`pyscraper.session.requests.Session` when pyscraper's host-only policy is
+required.
+
 Known borrowed sessions support session cookie access without policy changes.
 See [Transport cookie access](#transport-cookie-access).
 
 ## Transport cookie access
 
-Reading and atomically updating a transport's stored cookies belongs to the
+Reading and atomically replacing a transport's stored cookies belongs to the
 session layer. Cookie meaning and conversion remain in `pyscraper.cookies`;
 low-level container access, locking, and write-back helpers live in
 `pyscraper.cookies.containers`, while session adapters live in
@@ -99,54 +105,34 @@ Supported session types are explicit:
 
 Browser sessions are excluded: Selenium and Playwright expose cookie RPCs
 rather than a lockable local cookie jar and cannot provide the same atomic
-read-transform-write contract. Arbitrary requests-like objects and replaced or
+cookie update contract. Arbitrary requests-like objects and replaced or
 unknown cookie containers raise `UnsupportedCookieSessionError`.
 
 pyscraper-owned sessions mix in `pyscraper.session.cookies.SessionCookieMixin`,
-which provides
-`read_cookie_jar(url=None, domain=None)` and
-`transform_cookie_jar(transform, url=None, domain=None)`. `transform` receives
-a detached canonical `CookieJar` and returns its replacement. The transport
-cookie lock is held from snapshot creation through write-back; callback errors
-leave the session unchanged, and write failures restore the previous cookies.
-The existing `session.cookies` container (and curl_cffi's nested `.jar`) keeps
-its identity and cookie attributes.
+which provides `read_cookie_jar(url=None, domain=None)`. Replacing cookies uses
+`apply_cookie_jar(session, cookies, ...)`. The transport cookie lock is held
+from snapshot creation through write-back, and write failures restore the
+previous cookies. The existing `session.cookies` container (and curl_cffi's
+nested `.jar`) keeps its identity and cookie attributes.
 
 External sessions of the known types cannot have methods added implicitly.
 Use `read_session_cookie_jar(session, ...)` and
-`transform_session_cookie_jar(session, ...)` from `pyscraper` or
-`pyscraper.session`; they resolve the same known-type adapters. A custom
-session class can inherit `pyscraper.session.requests.Session`, inherit
+`apply_cookie_jar(session, ...)` from `pyscraper` or `pyscraper.session`; they
+resolve the same known-type adapters. A custom session class can inherit
+`pyscraper.session.requests.Session`, inherit
 `pyscraper.session.cookies.SessionCookieMixin` alongside a known transport
 base, or remain a plain known
-subclass and use the helpers without gaining methods. Session factories do not
-wrap or subclass a supplied `session_class`; they instantiate that class
-directly and apply the requested setup.
+subclass and use the helpers without gaining methods.
 
 Direct construction of `pyscraper.session.requests.Session` and
-`pyscraper.session.curl_cffi.Session` is the standard Python API when no setup
-options are needed. Page and file cookie state uses the same known-session
+`pyscraper.session.curl_cffi.Session` is the standard Python API. Configure
+headers with `session.headers.update()` and initial cookies with
+`apply_cookie_jar()`. Page and file cookie state uses the same known-session
 adapters: unsupported session objects and unsupported cookie containers raise
 `UnsupportedCookieSessionError`. `apply_cookie_jar()` uses the same adapters and
 transport cookie locks.
 
-## Adoption and factories
-
-Session factories provide optional setup helpers and extension points; direct
-session construction remains available without them.
-
-`adopt_cookie_policy(session)` explicitly adopts an external `requests.Session`,
-preserving its class, cookie container identity, custom request preparation, and
-ownership, and installs pyscraper's host-only requests cookie policy. It is
-idempotent and returns the same session; first adoption rejects sessions
-containing domainless cookies.
-
-`create_requests_session()` defaults to `pyscraper.session.requests.Session`
-and adds `response_class` / adapter factories and initial cookie/header setup.
-`create_curl_cffi_session()` defaults to `pyscraper.session.curl_cffi.Session`
-and instantiates custom `session_class` values directly. Both default classes
-provide the session cookie methods; plain known subclasses passed by callers
-work with the module-level cookie helpers.
+## Cookie replacement
 
 `apply_cookie_jar()` is the explicit helper for replacing an existing session's
 cookie store and returns a detached canonical snapshot. Transport-owned

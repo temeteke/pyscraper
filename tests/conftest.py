@@ -584,7 +584,6 @@ def mock_external_http(
 
     # Save original Session class
     OriginalSession = requests_module.Session
-    import pyscraper.session._api as session_api
     import pyscraper.session.requests as pyscraper_session_requests
 
     OriginalPyscraperSession = pyscraper_session_requests.Session
@@ -613,15 +612,6 @@ def mock_external_http(
     )
     mocker.patch(
         "pyscraper.session.requests.Session",
-        side_effect=mock_pyscraper_session_factory,
-    )
-    mocker.patch(
-        "pyscraper.session._api.RequestsSession",
-        side_effect=mock_pyscraper_session_factory,
-    )
-    mocker.patch.object(
-        session_api,
-        "RequestsSession",
         side_effect=mock_pyscraper_session_factory,
     )
 

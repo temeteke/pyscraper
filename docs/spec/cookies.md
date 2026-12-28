@@ -20,8 +20,10 @@ helpers live in
 Session-oriented cookie application, including `apply_cookie_jar()` and
 `UnsupportedCookieSessionError`, lives in
 [`pyscraper/session/cookies.py`](../../pyscraper/session/cookies.py).
-Requests-specific jar conversion and prepared-request host-only policy live in
-[`pyscraper/cookies/requests_adapter.py`](../../pyscraper/cookies/requests_adapter.py).
+Requests jar conversion lives in
+[`pyscraper/cookies/requests.py`](../../pyscraper/cookies/requests.py), and
+prepared-request host-only policy lives in
+[`pyscraper/session/requests.py`](../../pyscraper/session/requests.py).
 
 ## Construction inputs
 
@@ -48,13 +50,12 @@ mapping/jar inputs as constructors.
 Public cookie imports: `Cookie`, `CookieJar`, and `coerce_cookie_jar` are
 exported from `pyscraper.cookies` (`Cookie` and `CookieJar` also from
 `pyscraper`). Session-oriented `apply_cookie_jar`,
-`read_session_cookie_jar`, `transform_session_cookie_jar`, and
-`UnsupportedCookieSessionError` are exported from `pyscraper`,
-`pyscraper.session`, and `pyscraper.session.cookies`. Live transport-session
-cookie access is specified in [Transport](transport.md#transport-cookie-access).
-Conversion/typing helpers (`CookieInput`, `HostOnlyCookiePolicy`,
-`HostOnlyRequestsCookieJar`, `coerce_cookie_jar`) are available from
-`pyscraper.cookies`.
+`read_session_cookie_jar`, and `UnsupportedCookieSessionError` are exported
+from `pyscraper`, `pyscraper.session`, and `pyscraper.session.cookies`. Live
+transport-session cookie access is specified in
+[Transport](transport.md#transport-cookie-access).
+Additional typing and policy helpers (`CookieInput`,
+`HostOnlyCookiePolicy`) are available from `pyscraper.cookies`.
 
 ## Reading cookies
 
@@ -80,7 +81,7 @@ The [transport](transport.md#transport) owns its cookie store, including
 `HttpOnly` / `SameSite` parsing, storage, and enforcement. The canonical
 `CookieJar` is a snapshot/conversion model covering name, value, domain, path,
 host-only, secure, and expiry; it is not a full transport cookie
-representation. Session policy ownership and adoption are specified in
+representation. Session policy ownership is specified in
 [Transport](transport.md).
 `apply_cookie_jar(session, cookies, url=...)` (in `pyscraper.session.cookies`)
 returns a detached snapshot and raises `UnsupportedCookieSessionError` when the

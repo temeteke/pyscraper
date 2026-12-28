@@ -52,8 +52,7 @@ Covered areas (see `tests/` for the current files):
 - `WebPage`, requests and curl_cffi backends (fake curl_cffi module),
   Selenium, and Playwright backends (HTML, XPath, encoding, frame
   scope, profiles, `storage_state`, proxy, routing)
-- Cookies, sessions/factories/adoption, error translation, and optional-extra
-  import behavior
+- Cookies, sessions, error translation, and optional-extra import behavior
 - Console rendering/UI wiring, Playwright Hub/node/session manager, and
   Selenium session manager
 

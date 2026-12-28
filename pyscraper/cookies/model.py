@@ -429,7 +429,7 @@ class CookieJar:
 
     def to_requests_jar(self):
         """Convert this jar to a host-only requests cookie jar."""
-        from .requests_adapter import to_requests_jar
+        from .requests import to_requests_jar
 
         return to_requests_jar(self)
 
