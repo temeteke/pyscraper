@@ -13,26 +13,14 @@ from .requests import (
 
 
 def _validate_adoptable_cookies(session):
-    from collections.abc import Mapping
-
     from pyscraper.cookies.containers import resolve_http_cookie_jar
 
-    raw = getattr(session, "cookies", None)
-    native = resolve_http_cookie_jar(raw)
-    if native is not None:
-        cookies = list(native)
-    elif isinstance(raw, Mapping):
-        if raw:
-            raise ValueError(
-                "Cannot adopt a session with domainless mapping cookies; "
-                "apply cookies with a domain or URL first"
-            )
-        return
-    else:
+    native = resolve_http_cookie_jar(getattr(session, "cookies", None))
+    if native is None:
         return
     domainless = [
         getattr(cookie, "name", "")
-        for cookie in cookies
+        for cookie in list(native)
         if not (getattr(cookie, "domain", "") or "")
     ]
     if domainless:

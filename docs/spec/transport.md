@@ -127,8 +127,8 @@ Direct construction of `pyscraper.session.requests.Session` and
 `pyscraper.session.curl_cffi.Session` is the standard Python API when no setup
 options are needed. Page and file cookie state uses the same known-session
 adapters: unsupported session objects and unsupported cookie containers raise
-`UnsupportedCookieSessionError`. This is narrower than the explicit
-`apply_cookie_jar()` helper, which can also write to a plain writable mapping.
+`UnsupportedCookieSessionError`. `apply_cookie_jar()` uses the same adapters and
+transport cookie locks.
 
 ## Adoption and factories
 

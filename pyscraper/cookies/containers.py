@@ -1,8 +1,5 @@
 """Low-level HTTP cookie container access helpers."""
 
-from collections.abc import Mapping
-from contextlib import nullcontext
-
 from .model import (
     CookieJar,
     cookie_to_http_cookie,
@@ -64,29 +61,3 @@ def replace_http_cookies(jar, cookie_jar: CookieJar):
         for cookie in old:
             jar.set_cookie(cookie)
         raise
-
-
-def write_cookie_container(container, jar: CookieJar) -> bool:
-    """Replace cookies in a raw jar-backed or writable mapping container.
-
-    Returns False when the container is not writable/supported.
-    """
-    store = resolve_http_cookie_jar(container)
-    if store is not None:
-        lock = resolve_cookie_lock(store, container)
-        with lock if lock is not None else nullcontext():
-            replace_http_cookies(store, jar)
-        return True
-    if isinstance(container, Mapping):
-        if not (hasattr(container, "clear") and hasattr(container, "update")):
-            return False
-        old = dict(container)
-        try:
-            container.clear()
-            container.update(jar.get_dict())
-        except Exception:
-            container.clear()
-            container.update(old)
-            raise
-        return True
-    return False

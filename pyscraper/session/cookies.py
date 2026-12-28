@@ -17,7 +17,6 @@ from requests.sessions import Session as RequestsSession
 from pyscraper.cookies.containers import (
     replace_http_cookies,
     resolve_cookie_lock,
-    write_cookie_container,
 )
 from pyscraper.cookies.model import CookieJar, coerce_cookie_jar, is_http_cookie_jar
 
@@ -128,28 +127,17 @@ def transform_session_cookie_jar(session, transform, *, url=None, domain=None) -
 
 
 def apply_cookie_jar(session, cookies, *, url=None, domain=None) -> CookieJar:
-    """Replace a session's cookies while preserving cookie attributes.
+    """Replace a known session's cookies from canonical-shaped input.
 
-    Jar-backed containers preserve attributes and same-name
-    cookies from different domains or paths. Plain mappings store names and
-    values only, so they cannot retain those attributes or separate scopes;
-    mapping inputs are bound as host-only cookies using ``url`` or ``domain``.
-    The session's cookie container object is kept whenever possible. The
-    returned snapshot is detached from the session. This never installs a
-    request-policy wrapper on the session.
+    The session cookie container is updated under its transport lock while
+    preserving the container identity and transport-only metadata. Mapping
+    inputs are bound as host-only cookies using ``url`` or ``domain``. The
+    returned snapshot is detached from the session. Unsupported sessions or
+    containers raise :class:`UnsupportedCookieSessionError`.
     """
     jar = coerce_cookie_jar(cookies, url=url, domain=domain)
-    try:
-        written = write_cookie_container(getattr(session, "cookies", None), jar)
-    except (AttributeError, TypeError) as e:
-        raise UnsupportedCookieSessionError(
-            f"Session {type(session).__name__} has no writable cookies container"
-        ) from e
-    if not written:
-        raise UnsupportedCookieSessionError(
-            f"Session {type(session).__name__} has no writable cookies container"
-        )
-    return jar.copy()
+    result = _resolve_session_cookie_adapter(session).transform(lambda _: jar)
+    return result.copy()
 
 
 __all__ = [

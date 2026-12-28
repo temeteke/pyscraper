@@ -28,10 +28,6 @@ class Session(SessionCookieMixin, requests.Session):
         return apply_requests_cookie_policy(self, request, super().prepare_request)
 
 
-def _create_requests_session():
-    return Session()
-
-
 class RequestsMixin(HTTPSessionLifecycleMixin):
     """Public consumer-side requests lifecycle mixin.
 
@@ -41,7 +37,7 @@ class RequestsMixin(HTTPSessionLifecycleMixin):
     """
 
     def _create_session(self):
-        return _create_requests_session()
+        return Session()
 
 
 __all__ = ["Session", "RequestsMixin"]

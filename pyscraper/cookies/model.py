@@ -428,7 +428,7 @@ class CookieJar:
         return jar
 
     def to_requests_jar(self):
-        """Compatibility wrapper for the requests cookie adapter."""
+        """Convert this jar to a host-only requests cookie jar."""
         from .requests_adapter import to_requests_jar
 
         return to_requests_jar(self)
@@ -443,7 +443,7 @@ class CookieJar:
     def to_selenium_cookies(
         self, url: str | None = None, now: float | None = None
     ) -> list[dict[str, Any]]:
-        """Compatibility wrapper for Selenium cookie conversion."""
+        """Convert this jar to Selenium cookie dictionaries."""
         from .selenium import dump_selenium_cookies
 
         return dump_selenium_cookies(self, url=url, now=now)
@@ -458,7 +458,7 @@ class CookieJar:
     def to_playwright_cookies(
         self, url: str | None = None, now: float | None = None
     ) -> list[dict[str, Any]]:
-        """Compatibility wrapper for Playwright cookie conversion."""
+        """Convert this jar to Playwright cookie dictionaries."""
         from .playwright import dump_playwright_cookies
 
         return dump_playwright_cookies(self, url=url, now=now)

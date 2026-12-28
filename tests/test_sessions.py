@@ -239,11 +239,19 @@ class _FakeCurlResponse:
         pass
 
 
-class _FakeCurlSession:
-    def __init__(self, **kwargs):
+class _FakeCurlCookies:
+    def __init__(self):
         from http.cookiejar import CookieJar as HttpCookieJar
 
-        self.cookies = HttpCookieJar()
+        self.jar = HttpCookieJar()
+
+    def __iter__(self):
+        return iter(self.jar)
+
+
+class _FakeCurlSession:
+    def __init__(self, **kwargs):
+        self.cookies = _FakeCurlCookies()
         self.headers = {}
         self.init_kwargs = kwargs
         self.closed = False
@@ -258,6 +266,7 @@ def fake_curl(monkeypatch):
 
     module = SimpleNamespace()
     module.Session = _FakeCurlSession
+    module.Cookies = _FakeCurlCookies
     module.exceptions = SimpleNamespace(
         RequestException=Exception,
         ConnectionError=ConnectionError,
