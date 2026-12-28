@@ -6,7 +6,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Sections are numbered by version without dates; the release date is the Git
 tag.
 
-## [Unreleased]
+## [6.0.0]
 
 ### Added
 
@@ -32,9 +32,9 @@ tag.
 ### Changed
 
 - `WebPage*` exception definitions moved from `pyscraper.webpage.base` to
-  `pyscraper.webpage.errors`. Public exports from `pyscraper` and
-  `pyscraper.webpage` remain available, but direct imports from the internal
-  `pyscraper.webpage.base` module are no longer supported.
+  `pyscraper.webpage.errors`. They remain exported from `pyscraper.webpage`;
+  family base errors remain exported from `pyscraper`. Direct imports from the
+  internal `pyscraper.webpage.base` module are no longer supported.
 - `WebPage.exists()` / `WebFile.exists()` are simple reachability checks
   independent of automatic status checking: 2xx/3xx responses return `True`,
   and 4xx/5xx responses return `False`. Previously 5xx responses raised
@@ -94,11 +94,10 @@ tag.
   `mark_cookie_attributes`, `sync_response_cookies`, `SameSite`). Cookie
   attributes beyond name/value/domain/path/host-only/secure/expiry stay with
   the transport or browser.
-- Moved session-oriented `apply_cookie_jar` and
-  `UnsupportedCookieSessionError` out of `pyscraper.cookies`; they remain
-  exported from `pyscraper`, `pyscraper.session`, and
-  `pyscraper.session.cookies`. Removed internal modules
-  `pyscraper.cookies.store` and `pyscraper.cookies.http_headers`.
+- Moved session-oriented `apply_cookie_jar`, `read_session_cookie_jar`, and
+  `UnsupportedCookieSessionError` out of `pyscraper.cookies`; they are exported
+  from `pyscraper.session` and `pyscraper.session.cookies`. Removed internal
+  modules `pyscraper.cookies.store` and `pyscraper.cookies.http_headers`.
 
 ## [5.2.0]
 
