@@ -2,7 +2,6 @@ import importlib
 from importlib.metadata import PackageNotFoundError, version
 from importlib.util import find_spec
 
-from .constants import HEADERS as HEADERS
 from .cookies import (
     Cookie as Cookie,
 )
@@ -117,11 +116,8 @@ _CORE_EXPORTS = [
     "WebFileClientError",
     "WebFileServerError",
     "WebFileSeekError",
-    "HEADERS",
     "__version__",
 ]
-
-_OPTIONAL_EXPORTS = (("hls", ("m3u8", "ffmpy"), ("HlsFile", "HlsFileError")),)
 
 
 def _optional_available(module_name):
@@ -131,9 +127,6 @@ def _optional_available(module_name):
         return False
 
 
-__all__ = _CORE_EXPORTS + [
-    name
-    for _extra, modules, names in _OPTIONAL_EXPORTS
-    if all(_optional_available(module) for module in modules)
-    for name in names
-]
+__all__ = list(_CORE_EXPORTS)
+if all(_optional_available(module) for module in ("m3u8", "ffmpy")):
+    __all__.extend(("HlsFile", "HlsFileError"))

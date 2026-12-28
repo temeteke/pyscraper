@@ -1,4 +1,3 @@
-import logging
 import subprocess
 from functools import cached_property
 
@@ -6,8 +5,6 @@ from pyscraper.webpage.base import (
     WebPage as BaseWebPage,
 )
 from pyscraper.webpage.errors import WebPageConnectionError, WebPageError
-
-logger = logging.getLogger(__name__)
 
 
 class WebPage(BaseWebPage):

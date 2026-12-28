@@ -2,7 +2,7 @@
 
 pyscraper's canonical :class:`CookieJar` is a value object. Reading and atomically
 replacing cookies stored by a transport session is the session's responsibility:
-the built-in requests and curl_cffi adapters below know each transport's cookie
+the built-in requests and curl_cffi handling below knows each transport's cookie
 container, lock, and write-back rules. Unknown sessions are rejected instead of
 being guessed from arbitrary ``.cookies`` attributes.
 """

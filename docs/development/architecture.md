@@ -14,15 +14,14 @@ after refactors. Use `pytest --collect-only -q` for the current test inventory.
 pyscraper/
   __init__.py              Public API (lazy optional exports)
   errors.py                Common PyscraperError base for all families
-  constants.py             Shared constants
   utils.py                 URL and file-name helpers
   session/
     __init__.py            Public session exports
-    cookies.py             Known-session cookie adapters and SessionCookieMixin
+    cookies.py             Known-session cookie access and SessionCookieMixin
     lifecycle.py           Consumer-side HTTP session lifecycle/headers/UA mixin
     state.py               Consumer-side canonical cookie and bound-session state
     requests.py            Owned requests Session and host-only preparation
-    curl_cffi.py           Optional owned curl_cffi session subclass
+    curl_cffi.py           Optional owned curl_cffi session subclass and import guard
   webfile/
     __init__.py            Public WebFile exports
     errors.py              WebFile* exception hierarchy
@@ -44,7 +43,7 @@ pyscraper/
     helpers.py             Generic URL, proxy, dump, and scroll helpers
     requests.py            requests-based backend (WebPage)
     curl.py                curl subprocess backend (WebPage)
-    curl_cffi.py           Optional curl_cffi backend (guarded import; WebPage)
+    curl_cffi.py           Optional curl_cffi backend (WebPage)
     selenium/
       __init__.py          Selenium package loader for variant submodules
       base.py              Shared Selenium helpers, element, SeleniumWebPage base

@@ -57,9 +57,12 @@ tag.
   objects remain borrowed transports with their own cookie policy (including
   `apply_cookie_jar()` writes, which do not install host-only enforcement); use
   `pyscraper.session.requests.Session` for pyscraper's host-only cookie policy.
+- Removed the unused `HEADERS` constant and `pyscraper.constants` module.
 - Removed the public `HostOnlyRequestsCookieJar` export;
   `CookieJar.to_requests_jar()` still returns a requests jar configured with
-  `HostOnlyCookiePolicy`.
+  the internal host-only policy.
+- Removed the public `HostOnlyCookiePolicy` export; it remains internal to
+  cookie conversions and owned requests sessions.
 - Removed the public `transform_session_cookie_jar()` and
   `SessionCookieMixin.transform_cookie_jar()` APIs; `apply_cookie_jar()` remains
   the public replacement helper.

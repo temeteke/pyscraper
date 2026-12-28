@@ -1,5 +1,3 @@
-import logging
-
 from pyscraper.session.curl_cffi import Session as CurlCffiSession
 from pyscraper.session.lifecycle import HTTPSessionLifecycleMixin
 from pyscraper.webpage.base import (
@@ -16,20 +14,6 @@ from pyscraper.webpage.errors import (
     WebPageSSLError,
 )
 from pyscraper.webpage.http import WebPageHTTPMixin
-
-logger = logging.getLogger(__name__)
-
-_CURL_CFFI_INSTALL_HINT = (
-    "curl_cffi support requires the optional 'curl-cffi' extra. "
-    'Install it with: pip install "pyscraper[curl-cffi]"'
-)
-
-try:
-    import curl_cffi.requests
-except ImportError as exc:
-    if (exc.name or "").split(".")[0] != "curl_cffi":
-        raise
-    raise ImportError(_CURL_CFFI_INSTALL_HINT) from exc
 
 
 class WebPage(WebPageHTTPMixin, HTTPSessionLifecycleMixin, BaseWebPage):
@@ -94,6 +78,8 @@ class WebPage(WebPageHTTPMixin, HTTPSessionLifecycleMixin, BaseWebPage):
         return self.session.get(self.request_url, timeout=self.timeout)
 
     def _translate_request_exception(self, exc):
+        import curl_cffi.requests
+
         exceptions = curl_cffi.requests.exceptions
 
         def matches(*names):

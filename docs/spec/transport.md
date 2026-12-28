@@ -41,10 +41,10 @@ they use the browser's own cookie and session APIs.
 
 ### Shared session lifecycle
 
-Owned requests sessions apply `HostOnlyCookiePolicy` when preparing each
-request. For curl_cffi, request/redirect/cookie matching is delegated to
-curl_cffi/libcurl; pyscraper converts the canonical jar into curl_cffi's
-container and refreshes its canonical cookie view. HTTP pages using curl_cffi
+Owned requests sessions apply pyscraper's internal host-only cookie policy when
+preparing each request. For curl_cffi, request/redirect/cookie matching is
+delegated to curl_cffi/libcurl; pyscraper converts the canonical jar into
+curl_cffi's container and refreshes its canonical cookie view. HTTP pages using curl_cffi
 sessions avoid injecting the default User-Agent when `impersonate=` is active
 so impersonation headers are not overridden.
 
@@ -91,7 +91,7 @@ See [Transport cookie access](#transport-cookie-access).
 Reading and atomically replacing a transport's stored cookies belongs to the
 session layer. Cookie meaning and conversion remain in `pyscraper.cookies`;
 low-level container access, locking, and write-back helpers live in
-`pyscraper.cookies.containers`, while session adapters live in
+`pyscraper.cookies.containers`, while session cookie helpers live in
 `pyscraper.session.cookies`.
 
 Supported session types are explicit:
@@ -118,7 +118,7 @@ nested `.jar`) keeps its identity and cookie attributes.
 External sessions of the known types cannot have methods added implicitly.
 Use `read_session_cookie_jar(session, ...)` and
 `apply_cookie_jar(session, ...)` from `pyscraper` or `pyscraper.session`; they
-resolve the same known-type adapters. A custom session class can inherit
+resolve the same known session types. A custom session class can inherit
 `pyscraper.session.requests.Session`, inherit
 `pyscraper.session.cookies.SessionCookieMixin` alongside a known transport
 base, or remain a plain known
@@ -128,8 +128,8 @@ Direct construction of `pyscraper.session.requests.Session` and
 `pyscraper.session.curl_cffi.Session` is the standard Python API. Configure
 headers with `session.headers.update()` and initial cookies with
 `apply_cookie_jar()`. Page and file cookie state uses the same known-session
-adapters: unsupported session objects and unsupported cookie containers raise
-`UnsupportedCookieSessionError`. `apply_cookie_jar()` uses the same adapters and
+handling: unsupported session objects and unsupported cookie containers raise
+`UnsupportedCookieSessionError`. `apply_cookie_jar()` uses the same handling and
 transport cookie locks.
 
 ## Cookie replacement

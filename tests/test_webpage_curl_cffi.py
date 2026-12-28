@@ -201,11 +201,6 @@ class FakeCurlCffi:
             {},
         )
         monkeypatch.setattr(
-            "pyscraper.webpage.curl_cffi.curl_cffi",
-            module,
-            raising=False,
-        )
-        monkeypatch.setattr(
             "pyscraper.webpage.curl_cffi.CurlCffiSession",
             fake_owned_session,
             raising=False,
