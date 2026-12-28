@@ -6,6 +6,22 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Sections are numbered by version without dates; the release date is the Git
 tag.
 
+## [6.0.2]
+
+### Changed
+
+- Owned `pyscraper.session.requests.Session` and
+  `pyscraper.session.curl_cffi.Session` instances now initialize a random
+  desktop `User-Agent` instead of sending the transport default. Explicit
+  `User-Agent` headers remain authoritative, and curl_cffi sessions keep
+  `impersonate=` headers and TLS fingerprints aligned.
+- `HTTPSessionLifecycleMixin.open_session()` no longer overwrites or
+  double-injects the default `User-Agent` for owned sessions; borrowed
+  sessions still receive the default only when they have no `User-Agent`
+  header.
+- Shared desktop User-Agent generation and case-insensitive header helpers live
+  in `pyscraper.session.user_agent` and `pyscraper.session.headers`.
+
 ## [6.0.0]
 
 ### Added
